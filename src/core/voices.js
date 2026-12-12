@@ -1,0 +1,102 @@
+// Voice settings: the saved choice, the automatic voice pick, language names and
+// preview sentences. Pure logic, no Electron: main.js stores the settings, the overlay
+// and the Voice window pick a voice from speechSynthesis.getVoices() with pickVoice().
+// Loads with require() and with a <script> tag.
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory();
+  else root.NpcVoices = factory();
+})(typeof self !== 'undefined' ? self : this, function () {
+  // voiceURI '' = pick automatically; lang '' = the system language.
+  const DEFAULTS = Object.freeze({ voiceURI: '', lang: '', rate: 1.0, pitch: 1.0, volume: 1.0 });
+  const RANGES = Object.freeze({ rate: [0.7, 1.4], pitch: [0.6, 1.4], volume: [0, 1] });
+
+  // The voice Ai-01 prefers among English ones when nothing is saved: cmc chose Microsoft
+  // Mark at pitch 1.0 and speed 1.0 after hearing David, Mark and Zira (S12, 2026-12-12).
+  const FAVOURITE = /\bmark\b/i;
+  // Today's English fallback when no voice matches the language: male-sounding names first.
+  const ENGLISH_MALE = /david|mark|guy|daniel|alex|fred/i;
+
+  const clamp = (n, [lo, hi], fallback) => {
+    const v = Number(n);
+    return Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : fallback;
+  };
+
+  // Whatever was saved or sent from the form, made safe: known fields, numbers in range.
+  function normalize(cfg) {
+    const c = cfg && typeof cfg === 'object' ? cfg : {};
+    return {
+      voiceURI: typeof c.voiceURI === 'string' ? c.voiceURI.slice(0, 300) : '',
+      lang: typeof c.lang === 'string' && /^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$/.test(c.lang) ? c.lang : '',
+      rate: clamp(c.rate, RANGES.rate, DEFAULTS.rate),
+      pitch: clamp(c.pitch, RANGES.pitch, DEFAULTS.pitch),
+      volume: clamp(c.volume, RANGES.volume, DEFAULTS.volume),
+    };
+  }
+
+  // 'pt-BR' -> 'pt'; voices report 'en-US' or sometimes 'en_US'.
+  const base = (tag) => String(tag || '').toLowerCase().replace('_', '-').split('-')[0];
+  const sameTag = (a, b) => String(a || '').toLowerCase().replace('_', '-') === String(b || '').toLowerCase().replace('_', '-');
+  const isEnglish = (tag) => !tag || base(tag) === 'en';
+
+  // voices: SpeechSynthesisVoice-like { voiceURI, name, lang, default };
+  // systemLang: the system language ('en-US'), used when cfg.lang is empty.
+  // Returns a voice or null.
+  function pickVoice(voices, cfg, systemLang) {
+    const list = Array.isArray(voices) ? voices : [];
+    if (!list.length) return null;
+    const c = normalize(cfg);
+    if (c.voiceURI) {
+      const saved = list.find((v) => v.voiceURI === c.voiceURI);
+      if (saved) return saved; // a saved voice that's gone falls through to the automatic pick
+    }
+    const want = c.lang || systemLang || 'en';
+    const matching = list.filter((v) => base(v.lang) === base(want));
+    if (matching.length) {
+      return (isEnglish(want) && matching.find((v) => FAVOURITE.test(v.name)))
+        || matching.find((v) => v.default)
+        || matching.find((v) => sameTag(v.lang, want))
+        || matching[0];
+    }
+    const english = list.filter((v) => isEnglish(v.lang));
+    return english.find((v) => FAVOURITE.test(v.name)) || english.find((v) => ENGLISH_MALE.test(v.name))
+      || english[0] || list.find((v) => v.default) || list[0];
+  }
+
+  // 'es-ES' -> 'Spanish (Spain)'; 'es' -> 'Spanish'. The tag itself if Intl can't name it.
+  function languageName(tag) {
+    if (!tag) return '';
+    try {
+      return new Intl.DisplayNames(['en'], { type: 'language', languageDisplay: 'standard' }).of(String(tag).replace('_', '-')) || tag;
+    } catch {
+      return tag;
+    }
+  }
+
+  // The languages the voices speak, for the picker: [{ tag, name }] sorted by name.
+  function languagesOf(voices) {
+    const seen = new Map();
+    for (const v of Array.isArray(voices) ? voices : []) {
+      const tag = String(v.lang || '').replace('_', '-');
+      if (tag && !seen.has(tag.toLowerCase())) seen.set(tag.toLowerCase(), { tag, name: languageName(tag) });
+    }
+    return [...seen.values()].sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  // The line for the model when Ai-01 should speak something other than English; '' for English.
+  function languageLine(tag) {
+    if (isEnglish(tag)) return '';
+    return `Speak to the user in ${languageName(base(tag))}.`;
+  }
+
+  const SAMPLES = {
+    en: "Hello! I'm Ai-01. This is how I sound.",
+    es: '¡Hola! Soy Ai-01. Así es como sueno.',
+    de: 'Hallo! Ich bin Ai-01. So klinge ich.',
+    fr: 'Bonjour ! Je suis Ai-01. Voici ma voix.',
+    pt: 'Olá! Eu sou o Ai-01. É assim que eu falo.',
+    nl: 'Hallo! Ik ben Ai-01. Zo klink ik.',
+  };
+  const sampleFor = (tag) => SAMPLES[base(tag)] || SAMPLES.en;
+
+  return { DEFAULTS, RANGES, normalize, pickVoice, languageName, languagesOf, languageLine, isEnglish, sampleFor, SAMPLES };
+});

@@ -23,6 +23,9 @@ contextBridge.exposeInMainWorld('npc', {
   brainSave: (form) => ipcRenderer.invoke('brain:save', form),
   brainSaveIdle: (form) => ipcRenderer.invoke('brain:save-idle', form),
   brainTestIdle: (form) => ipcRenderer.invoke('brain:test-idle', form),
+  // Voice settings window
+  voiceGet: () => ipcRenderer.invoke('voice:get'),
+  voiceSave: (form) => ipcRenderer.invoke('voice:save', form),
   // Activity window
   activityGet: () => ipcRenderer.invoke('activity:get'),
   // Setup check window

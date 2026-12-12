@@ -414,3 +414,29 @@ test('think() returns token usage and whether a picture was sent (S11)', async (
   const blind = await brain.think({ kind: 'tick', text: '60', image: 'AAAA', camera: 'fresh' }, body, rt);
   assert.equal(blind.image, false); // a model without vision is never sent the picture
 });
+
+test('a non-English language adds its line right after the note (S12)', async (t) => {
+  t.after(() => brain.setLanguage(''));
+  const requests = stubFetch(okReply());
+  brain.setLanguage('Speak to the user in Spanish.');
+  await brain.think({ ...typed('hola'), camera: 'none' }, body, rt);
+  const lines = lastUser(requests[0]).split('\n');
+  assert.match(lines[0], /^\[position: /);
+  assert.equal(lines[1], '[language: Speak to the user in Spanish.]');
+  assert.equal(lines[2], brain.CAMERA_NONE);
+});
+
+test('back to English after another language: told plainly until that history is gone (S12)', async (t) => {
+  t.after(() => brain.setLanguage(''));
+  const requests = stubFetch(okReply(), okReply(), okReply(), okReply());
+  await brain.think(typed('hello'), body, rt);
+  assert.doesNotMatch(lastUser(requests[0]), /\[language:/); // English from the start: no line
+  brain.setLanguage('Speak to the user in Spanish.');
+  await brain.think(typed('hola'), body, rt);
+  brain.setLanguage('');
+  await brain.think(typed('hello again'), body, rt);
+  assert.equal(lastUser(requests[2]).split('\n')[1], '[language: Speak to the user in English.]');
+  brain.forget();
+  await brain.think(typed('fresh start'), body, rt);
+  assert.doesNotMatch(lastUser(requests[3]), /\[language:/);
+});

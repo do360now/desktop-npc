@@ -123,6 +123,7 @@ The tray menu (menu bar on a Mac) has the rest:
 | --- | --- |
 | Alive | The model decides what Ai-01 does on its own. Off: it only acts when spoken to. |
 | Speak aloud | Replies are spoken as well as shown. |
+| Voice settings... | Pick the language, voice, speed, pitch and volume, and press Preview to hear them. Ai-01 answers in the language you pick ("Automatic" uses the system language). It uses the voices installed on your computer; on Windows, Settings > Time & language > Speech adds more. Saved in `voice.json`. |
 | Listen (microphone) | Ai-01 hears what you say. |
 | Look now (one picture) | Opens the text box with `/look ` typed: one camera picture for one question. |
 | See (camera) | Ai-01 sees you through the camera: a picture goes with everything you say, and with its own thoughts only when the scene has changed (at most one every 5 minutes otherwise). Needs a model that understands images. |

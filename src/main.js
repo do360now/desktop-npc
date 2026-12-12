@@ -9,6 +9,7 @@ const doctor = require('./doctor.js');
 const Presence = require('./core/presence.js');
 const Commands = require('./core/commands.js');
 const Activity = require('./core/activity.js');
+const Voices = require('./core/voices.js');
 
 const HOTKEY_SUMMON = 'Control+Alt+N';
 const HOTKEY_TALK = 'Control+Alt+T';
@@ -30,6 +31,7 @@ let settingsWin = null;
 let doctorWin = null;
 let setupWin = null;
 let activityWin = null;
+let voiceWin = null;
 let tray = null;
 let listener = null; // speech-recognition child process while the microphone is on
 let present = false; // is Ai-01 on screen (or on the way in)?
@@ -62,6 +64,32 @@ function loadBrainCfg() {
     if (saved.idle && brain.PRESETS[saved.idle.id]) brainCfg.idle = { id: saved.idle.id, model: String(saved.idle.model || '') };
     Object.assign(brainCfg.providers, saved.providers);
   } catch { /* first run: keep the defaults */ }
+}
+
+// ---- voice settings (S12), saved between runs in voice.json ----
+const voiceFile = () => path.join(app.getPath('userData'), 'voice.json');
+let voiceCfg = { ...Voices.DEFAULTS };
+// The system language: what "Automatic" means for the voice and for the model.
+const systemLang = () => (app.getPreferredSystemLanguages()[0] || app.getLocale() || 'en-US');
+
+function loadVoiceCfg() {
+  try {
+    voiceCfg = Voices.normalize(JSON.parse(fs.readFileSync(voiceFile(), 'utf8')));
+  } catch { /* no voice.json yet: the defaults */ }
+  applyLanguage();
+}
+
+// The model answers in the voice's language: the chosen one, or the system's.
+function applyLanguage() {
+  brain.setLanguage(Voices.languageLine(voiceCfg.lang || systemLang()));
+}
+
+function saveVoiceCfg(form) {
+  voiceCfg = Voices.normalize(form);
+  fs.writeFileSync(voiceFile(), JSON.stringify(voiceCfg, null, 2));
+  applyLanguage();
+  pushPrefs();
+  return voiceCfg;
 }
 
 // API keys, one per provider, encrypted with Windows DPAPI via safeStorage.
@@ -256,6 +284,17 @@ function openSettings() {
   settingsWin.on('closed', () => { settingsWin = null; });
 }
 
+function openVoice() {
+  if (voiceWin) return voiceWin.focus();
+  voiceWin = new BrowserWindow({
+    width: 500, height: 680, resizable: false, minimizable: false, maximizable: false,
+    title: 'Ai-01 - Voice settings', autoHideMenuBar: true,
+    webPreferences: { preload: path.join(__dirname, 'preload.js') },
+  });
+  voiceWin.loadFile(path.join(__dirname, 'renderer', 'voice.html'));
+  voiceWin.on('closed', () => { voiceWin = null; });
+}
+
 function openActivity() {
   if (activityWin) return activityWin.focus();
   activityWin = new BrowserWindow({
@@ -392,7 +431,7 @@ function send(channel, arg) {
 
 function pushPrefs() {
   // listen: the microphone is really running (not just ticked), for the light on its head
-  send('prefs', { alive: prefs.alive, voice: prefs.voice, camera: prefs.camera, listen: Boolean(listener), mac: MAC, debugSpeech: DEBUG_SPEECH });
+  send('prefs', { alive: prefs.alive, voice: prefs.voice, camera: prefs.camera, listen: Boolean(listener), mac: MAC, debugSpeech: DEBUG_SPEECH, voiceCfg, systemLang: systemLang() });
 }
 
 // The overlay ignores the mouse but still receives movement, so the page can tell
@@ -543,6 +582,7 @@ function refreshTray() {
     { type: 'separator' },
     { label: 'Alive (the model decides what it does)', type: 'checkbox', checked: prefs.alive, click: flag('alive') },
     { label: 'Speak aloud', type: 'checkbox', checked: prefs.voice, click: flag('voice') },
+    { label: 'Voice settings...', click: openVoice },
     { label: canListen() ? 'Listen (microphone)' : 'Listen (not available in this build)', type: 'checkbox', checked: prefs.listen, enabled: canListen(), accelerator: HOTKEY_LISTEN, click: (item) => setListening(item.checked) },
     { label: 'See (camera)', type: 'checkbox', checked: prefs.camera, click: (item) => setCamera(item.checked) },
     { type: 'separator' },
@@ -660,6 +700,10 @@ function resetConversation() {
   brain.forget();
   send('reset');
 }
+
+// ---- Voice settings window ----
+ipcMain.handle('voice:get', () => ({ cfg: voiceCfg, defaults: Voices.DEFAULTS, systemLang: systemLang() }));
+ipcMain.handle('voice:save', (_e, form) => saveVoiceCfg(form));
 
 // ---- Brain settings window ----
 ipcMain.handle('brain:get', () => {
@@ -823,6 +867,7 @@ if (DOCTOR_CLI) {
     const firstRun = !fs.existsSync(brainFile());
     loadBrainCfg();
     brain.setLocale(app.getSystemLocale()); // the clock in each event's note
+    loadVoiceCfg();
     warmUpBrains();
     createOverlay();
     watchPresence();

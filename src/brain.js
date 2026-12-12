@@ -16,7 +16,7 @@ const { REASON_TEXT } = require('./core/presence.js');
 const { usageFrom } = require('./core/activity.js');
 
 // Review the reply fixtures when changing SYSTEM, JSON_HINT, REPLY_SCHEMA or describe().
-const PROMPT_VERSION = 4;
+const PROMPT_VERSION = 5; // 5: S12 language line after the note
 
 const CLAUDE_MODEL = 'claude-opus-5-5';
 // What the model is shown of the past: at most MAX_EXCHANGES exchanges, of which at
@@ -288,6 +288,19 @@ function localTime(date = new Date(), locale = clockLocale) {
 // The bracketed note that starts every event: where the body is and what time it is.
 const note = (body, date) => `[position: x=${body.x.toFixed(2)}, depth=${body.depth.toFixed(2)} | ${localTime(date)}]`;
 
+// The language Ai-01 speaks (S12): main.js sets "Speak to the user in Spanish." from the
+// Voice settings, or '' for English. It goes on its own bracketed line after the note.
+// English needs no line, unless the history the model sees still holds another
+// language's line: then it is told plainly, or it would carry on in that language.
+let languageText = '';
+const ENGLISH_LINE = 'Speak to the user in English.';
+const setLanguage = (line) => { languageText = String(line || '').trim(); };
+function languageNote() {
+  if (languageText) return `\n[language: ${languageText}]`;
+  const other = history.some((e) => e.user.includes('\n[language: ') && !e.user.includes(`[language: ${ENGLISH_LINE}]`));
+  return other ? `\n[language: ${ENGLISH_LINE}]` : '';
+}
+
 // What the camera gave this event. camera: 'fresh' (a picture is attached), 'none'
 // (the camera is on but no picture this time) or 'off'; only 'none' needs saying.
 const CAMERA_NONE = "[camera: no current picture this time. You can't see anything right now; don't guess what is visible.]";
@@ -356,7 +369,7 @@ function hide(exchange) {
 // a note that they were shared, never the content.
 // A failure comes back { ok: false, say, error: { code, retryAfter } } (see BrainError).
 async function think(event, body, rt, remember = true, signal = undefined) {
-  const base = `${note(body)}${cameraNote(event)}\n${describe(event, remember)}`;
+  const base = `${note(body)}${languageNote()}${cameraNote(event)}\n${describe(event, remember)}`;
   const shared = sharedText(event);
   const text = base + shared.now;
   // usage and image: for the activity panel (tokens, and whether a picture really went).
@@ -446,4 +459,4 @@ function forget() {
 
 const currentEpoch = () => epoch;
 
-module.exports = { think, forget, canSee, CAMERA_NONE, currentEpoch, warmUp, listModels, ollamaCapabilities, parseRetryAfter, describe, localTime, note, setLocale, PRESETS, PROMPT_VERSION, MAX_EXCHANGES, MAX_TICKS };
+module.exports = { think, forget, canSee, CAMERA_NONE, currentEpoch, warmUp, listModels, ollamaCapabilities, parseRetryAfter, describe, localTime, note, setLocale, setLanguage, PRESETS, PROMPT_VERSION, MAX_EXCHANGES, MAX_TICKS };

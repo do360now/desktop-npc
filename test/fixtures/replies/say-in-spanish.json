@@ -1,0 +1,17 @@
+{
+  "name": "say-in-spanish",
+  "kind": "typed",
+  "raw": "{\"say\":\"¡Hola! ¿Qué tal tu día? Estoy aquí si me necesitas.\",\"actions\":[{\"type\":\"wave\",\"x\":0,\"depth\":0}],\"next_check_seconds\":90}",
+  "expect": {
+    "say": "¡Hola! ¿Qué tal tu día? Estoy aquí si me necesitas.",
+    "actions": [
+      {
+        "type": "wave",
+        "x": 0,
+        "depth": 0
+      }
+    ],
+    "next": 90,
+    "fixes": []
+  }
+}

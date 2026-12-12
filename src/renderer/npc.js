@@ -302,10 +302,8 @@ function voicesReady() {
   return voicesReadyP;
 }
 
-function pickVoice() {
-  const voices = window.speechSynthesis.getVoices().filter((v) => v.lang.startsWith('en'));
-  return voices.find((v) => /david|mark|guy|daniel|alex|fred/i.test(v.name)) || voices[0] || null;
-}
+// The voice from Voice settings (S12), or the automatic pick: see src/core/voices.js.
+const pickVoice = () => NpcVoices.pickVoice(window.speechSynthesis.getVoices(), st.voiceCfg, st.systemLang || navigator.language);
 
 // Decides when a sentence may actually be spoken (cancel only when needed, a beat
 // after a real cancel, wake the device after a long silence): see src/core/speech.js.
@@ -324,8 +322,10 @@ const speaker = NpcSpeech.create({
     const utterance = new SpeechSynthesisUtterance(text);
     const voice = pickVoice();
     if (voice) utterance.voice = voice;
-    utterance.rate = 1.05;
-    utterance.pitch = 0.8;
+    const cfg = NpcVoices.normalize(st.voiceCfg);
+    utterance.rate = cfg.rate;
+    utterance.pitch = cfg.pitch;
+    utterance.volume = cfg.volume;
     const called = performance.now();
     const head = text.slice(0, 24);
     utterance.onstart = () => { slog('onstart', { head, latency: Math.round(performance.now() - called) }); if (hooks.onstart) hooks.onstart(); };
@@ -826,6 +826,8 @@ api.on('prefs', (prefs) => {
   st.voice = prefs.voice;
   st.debugSpeech = Boolean(prefs.debugSpeech);
   st.listen = Boolean(prefs.listen);
+  st.voiceCfg = prefs.voiceCfg;
+  st.systemLang = prefs.systemLang;
   if (!prefs.voice) speaker.stop(); // muting mid-sentence stops at once
   if (prefs.camera !== st.camera) {
     st.camera = prefs.camera;
