@@ -1,5 +1,5 @@
-// Renders the sprite to PNG: build/icon.png (installer/app icon) and, with --sheet,
-// a contact sheet of every pose for eyeballing the art.
+// Renders the sprite to PNG: build/icon.png (installer/app icon); with --sheet,
+// a contact sheet of every pose for eyeballing the art; with --strip, the README picture.
 const fs = require('fs');
 const path = require('path');
 const zlib = require('zlib');
@@ -54,6 +54,21 @@ const size = 512, scale = 12; // macOS wants at least 512 px
 const icon = new Uint8ClampedArray(size * size * 4);
 blit(icon, size, Sprite.draw({ dir: 'front' }), (size - Sprite.W * scale) / 2, (size - Sprite.H * scale) / 2 - 12, scale);
 fs.writeFileSync(path.join(outDir, 'icon.png'), png(size, size, icon));
+
+// --strip <png>: a transparent row of poses, used as the picture in the README
+if (process.argv.includes('--strip')) {
+  const poses = [
+    { dir: 'front' }, { dir: 'front', waving: true, frame: 1 }, { dir: 'right', walking: true, frame: 0 },
+    { dir: 'right', walking: true, frame: 2 }, { dir: 'back', walking: true, frame: 0 }, { dir: 'left', walking: true, frame: 0 },
+    { dir: 'front', jumping: true },
+  ];
+  const s = 5, cw = Sprite.W * s + 10, w = poses.length * cw, h = Sprite.H * s;
+  const strip = new Uint8ClampedArray(w * h * 4);
+  poses.forEach((p, i) => blit(strip, w, Sprite.draw(p), i * cw + 5, 0, s));
+  const out = process.argv[process.argv.indexOf('--strip') + 1];
+  fs.mkdirSync(path.dirname(out), { recursive: true });
+  fs.writeFileSync(out, png(w, h, strip));
+}
 
 if (process.argv.includes('--sheet')) {
   const poses = [];

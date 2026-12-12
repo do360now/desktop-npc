@@ -1,62 +1,104 @@
 # Ai-01
 
-A little pixel robot that lives on your desktop (Windows and macOS). It stands on the
-taskbar or Dock,
-walks left and right, jumps, and walks away "into" the monitor and back. An AI model
-decides what it does and says. It can talk aloud, listen through the microphone and,
-with a vision-capable model, look through the camera.
+**A little robot that lives on your desktop, with an AI model for a mind.**
+
+Ai-01 stands on your taskbar or Dock, in front of whatever you're working on. It
+walks, jumps, and wanders off "into" the monitor and back. Nothing it does is
+scripted: an AI model decides when it moves, where it goes, and what it says. You can
+type to it, talk to it, and let it see you through the camera.
+
+<p align="center">
+  <img src="Ai-01.jpg" alt="The toy robot Ai-01 is modelled on" width="300">
+</p>
+<p align="center">
+  <img src="docs/ai-01-sprites.png" alt="Ai-01's pixel-art body: standing, waving, walking, seen from behind, jumping" width="720">
+</p>
+<p align="center"><em>The real robot, and the pixel-art body modelled on it.</em></p>
+
+## What it does
+
+- **Lives on screen.** A transparent overlay that stays out of your way: clicks pass
+  straight through to your apps unless the pointer is on Ai-01 itself.
+- **Moves in depth.** Besides left, right and jumping, it walks away into the screen,
+  shrinking as it goes, and comes back to full size at the front.
+- **Decides for itself.** Every so often the model is asked what Ai-01 does next:
+  stroll, hop, wave, stay put, or say something.
+- **Talks and listens.** Replies appear in a speech bubble and are spoken aloud. It
+  can listen through the microphone, and look through the camera with a model that
+  understands images.
+- **Runs on the model you choose.** A local model through Ollama by default; other
+  local servers and cloud providers are a menu away.
+- **Hands you the controls.** Click it to drive it with the keyboard, or drag it
+  around.
 
 ## Install
 
-**Windows:** run `Ai-01-Setup-<version>.exe`. It is not code-signed, so SmartScreen
-will warn on first run (More info > Run anyway).
+There are no ready-made downloads yet; build a package with the steps under
+[Build from source](#build-from-source), then:
 
-**macOS:** open `Ai-01-<version>-mac-<arch>.dmg` and drag Ai-01 to Applications.
-It is not signed or notarised, so the first time, right-click the app and choose Open.
-Ai-01 lives in the menu bar (no Dock icon). The Mac package has to be built on a Mac;
-see Build from source.
+**Windows:** run `Ai-01-Setup-<version>.exe`. It isn't code-signed, so SmartScreen
+warns on first run (More info > Run anyway). Ai-01 appears in the system tray.
+
+**macOS:** open `Ai-01-<version>-mac-<arch>.dmg` and drag Ai-01 to Applications. It
+isn't signed or notarised, so the first time, right-click the app and choose Open.
+Ai-01 lives in the menu bar and has no Dock icon.
 
 ## Give it a brain
 
-Out of the box Ai-01 looks for [Ollama](https://ollama.com) on this PC and uses
-`qwen3:8b` (about 5 GB, fits an 8 GB graphics card):
+Out of the box Ai-01 looks for [Ollama](https://ollama.com) on your computer and uses
+`qwen3:8b`, which is about 5 GB and fits a graphics card with 8 GB of memory:
 
     ollama pull qwen3:8b
 
-Right-click the tray icon > Brain to switch to any other model Ollama has installed;
-bigger GPUs can run bigger models. Brain settings in the same menu adds:
+To use something else, open the tray menu and choose **Brain**:
 
-- other local servers that speak the OpenAI API (llama.cpp `llama-server`, LM Studio)
-- cloud providers with your own API key: OpenAI, Google Gemini, xAI Grok,
-  OpenRouter, Anthropic Claude
+| Brain | What you need |
+| --- | --- |
+| Any other Ollama model | Pull it with `ollama pull`, then pick it from the Brain menu. Bigger GPUs can run bigger models. |
+| llama.cpp, LM Studio, or another local server that speaks the OpenAI API | Its address, in Brain settings |
+| OpenAI, Google Gemini, xAI Grok, OpenRouter | Your own API key, in Brain settings |
+| Anthropic Claude | Your own API key, in Brain settings |
 
-Keys are stored encrypted for your Windows account. With a local model nothing
-leaves the PC. With a cloud provider, your conversation (and camera frames, if the
-camera is on) is sent to that provider, and each decision Ai-01 makes is a paid call;
-untick Alive in the tray menu to have it act only when spoken to.
+Brain settings can fetch the list of models a provider offers, and has a Test button
+to try a brain before switching to it.
 
 ## Using it
 
 | Do this | To |
 | --- | --- |
-| Ctrl+Alt+N, or click the tray icon (on the Mac: Control+Option+N, or the menu-bar menu) | call Ai-01 or send it away |
+| Ctrl+Alt+N | call Ai-01, or send it away |
 | Ctrl+Alt+T | type to it |
 | Ctrl+Alt+L | switch the microphone on or off |
-| Click Ai-01 | take the controls (click again or Esc to let go) |
-| Arrow keys or WASD | walk; Up walks into the screen, Down comes back |
+| Click Ai-01 | take the controls (click again, or Esc, to let go) |
+| Arrow keys or WASD | walk; Up goes into the screen, Down comes back |
 | Space | jump |
-| Enter (while in control) | open the text box |
+| Enter, while in control | open the text box |
 | Drag Ai-01 | pick it up and drop it |
 
-The tray menu also has: Alive (the model decides what it does), Speak aloud,
-Listen (microphone), See (camera), Show controls, Start with Windows.
+On a Mac the shortcuts use Control+Option in place of Ctrl+Alt.
 
-On the Mac the same shortcuts use Control+Option in place of Ctrl+Alt.
+The tray menu (menu bar on a Mac) has the rest:
 
-Microphone and camera are off until you switch them on. Listening uses Windows'
-built-in offline speech recognition (rough) or Apple's speech recognition on the Mac;
-macOS asks for permission the first time. The camera only does anything
-with a model that can see images.
+| Menu item | What it does |
+| --- | --- |
+| Alive | The model decides what Ai-01 does on its own. Off: it only acts when spoken to. |
+| Speak aloud | Replies are spoken as well as shown. |
+| Listen (microphone) | Ai-01 hears what you say. |
+| See (camera) | Ai-01 gets a camera picture with each thing it's asked. Needs a model that understands images. |
+| Brain | Choose the model. |
+| Show controls | Show the key list for a few seconds. |
+| Start a fresh conversation | Clear what Ai-01 remembers of the conversation. |
+
+## Privacy and cost
+
+- The microphone and camera are off until you switch them on, and the microphone
+  switches off when Ai-01 goes away.
+- With a local model, nothing leaves your computer.
+- With a cloud provider, your conversation is sent to that provider, along with
+  camera pictures if the camera is on.
+- With a cloud provider, every decision Ai-01 makes is a paid request, including the
+  ones it makes on its own. Untick **Alive** to stop those.
+- API keys are stored encrypted for your user account on your computer.
 
 ## Build from source
 
@@ -72,24 +114,42 @@ To build a package into `dist/`:
     npm run dist       # on Windows: the installer (.exe)
     npm run dist:mac   # on a Mac: the .dmg and .zip
 
-A package can only be built on its own system: the Windows installer on Windows,
-the Mac app on a Mac.
+A package can only be built on its own system: the Windows installer on Windows, the
+Mac app on a Mac.
 
-### Setting up on a Mac
+### Extra steps on a Mac
 
-1. Install Node.js 20 or later.
-2. For Listen (microphone), install Apple's command line tools before building:
-   `xcode-select --install`. Without them the app still builds, with Listen
-   unavailable.
-3. Clone, `npm install`, then `npm start` to try it or `npm run dist:mac` to
-   build the app.
-4. For the default brain, install [Ollama](https://ollama.com) and run
-   `ollama pull qwen3:8b`. Any other brain can be chosen in Brain settings.
-5. The built app is not signed, so the first time, right-click it and choose Open.
+- For Listen (microphone), install Apple's command line tools before building:
+  `xcode-select --install`. Without them the app still builds, with Listen
+  unavailable.
+- Listen only works in the packaged app, not under `npm start`.
+- macOS asks for microphone, speech recognition and camera permission the first time
+  each is switched on.
 
-Listen only works in the packaged Mac app, not under `npm start`. macOS asks for
-microphone, speech recognition and camera permission the first time each is
-switched on.
+## Status
 
-The Mac version has not been tested yet. If the build or first run fails, the
-output it prints is the thing to report.
+Early and experimental.
+
+- **Windows** is where it has been developed and run.
+- **macOS** support is new and has had little testing. If the build or first run
+  fails, please open an issue with the output it prints.
+- **Linux** isn't supported yet.
+- Listening on Windows uses the built-in offline speech recognition, which is rough.
+- Small local models sometimes repeat your words back instead of answering. A larger
+  model behaves better.
+
+## How it's put together
+
+Ai-01 is an [Electron](https://www.electronjs.org) app.
+
+| File | What it holds |
+| --- | --- |
+| `src/main.js` | The overlay window, tray menu, shortcuts, settings, and the microphone |
+| `src/brain.js` | The link between a model and the body: what the model is told, and how its answer becomes speech and actions |
+| `src/renderer/npc.js` | The body: movement, depth, jumping, animation, the speech bubble, and the controls |
+| `src/sprite.js` | The pixel art, drawn in code |
+| `mac/listen.swift` | Speech recognition on the Mac |
+
+## License
+
+[MIT](LICENSE)
