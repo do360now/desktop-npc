@@ -14,7 +14,8 @@ function stubFetch(...responses) {
   globalThis.fetch = async (url, init) => {
     requests.push({ url, body: JSON.parse(init.body) });
     const next = responses.shift();
-    if (next.status && next.status !== 200) return new Response(next.text || 'bad request', { status: next.status });
+    if (next.throws) throw next.throws;
+    if (next.status && next.status !== 200) return new Response(next.text || 'bad request', { status: next.status, headers: next.headers });
     return new Response(JSON.stringify({ choices: [{ message: { content: next.content } }] }), { status: 200 });
   };
   return requests;
@@ -190,4 +191,103 @@ test('a brain switch mid-request (forget, then another brain answers) keeps only
   const past = requests[0].body.messages.slice(1, -1);
   assert.equal(past.length, 2);
   assert.match(past[0].content, /new/);
+});
+
+// ---- history trimming (S04) ----
+const tick = (seconds = 60) => ({ kind: 'tick', text: String(seconds) });
+const ok = () => reply({ say: '', actions: [], next_check_seconds: 60 });
+// Runs the events in order and returns the messages sent with the last one.
+async function run(events) {
+  const requests = stubFetch(...events.map(ok));
+  for (const event of events) await brain.think(event, body, rt);
+  return requests.at(-1).body.messages;
+}
+const pastUsers = (messages) => messages.slice(1, -1).filter((m) => m.role === 'user').map((m) => m.content);
+
+test('3 user exchanges then 20 ticks: all 3 user exchanges are still sent', async () => {
+  const events = [typed('one'), typed('two'), typed('three'), ...Array.from({ length: 20 }, () => tick()), typed('now')];
+  const users = pastUsers(await run(events));
+  for (const word of ['one', 'two', 'three']) assert.ok(users.some((u) => u.includes(`"${word}"`)), word);
+  assert.equal(users.filter((u) => u.includes('[tick]')).length, brain.MAX_TICKS);
+});
+
+test('20 user exchanges: only the last 15 are sent', async () => {
+  const events = Array.from({ length: 21 }, (_, i) => typed(`msg${i}`));
+  const messages = await run(events);
+  const users = pastUsers(messages);
+  assert.equal(users.length, brain.MAX_EXCHANGES);
+  assert.match(users[0], /"msg5"/);
+  assert.match(users.at(-1), /"msg19"/);
+  // still strict user/assistant alternation after the system prompt
+  messages.slice(1).forEach((m, i) => assert.equal(m.role, i % 2 ? 'assistant' : 'user'));
+});
+
+test('ticks interleaved with user turns: at most 3 ticks are sent, the newest', async () => {
+  const events = [];
+  for (let i = 0; i < 6; i++) events.push(typed(`u${i}`), tick(i + 100));
+  events.push(typed('last'));
+  const users = pastUsers(await run(events));
+  const ticks = users.filter((u) => u.includes('[tick]'));
+  assert.equal(ticks.length, 3);
+  assert.match(ticks[0], /\[tick\] 103 /);
+  assert.equal(users.length - ticks.length, 6, 'every user turn kept');
+});
+
+test('a tick after trimmed ticks says how many are not shown', async () => {
+  const messages = await run([typed('hi'), tick(), tick(), tick(), tick(), tick(), tick()]);
+  // 5 ticks committed, 2 trimmed, before the 6th was sent
+  assert.match(messages.at(-1).content, /\(2 quiet ticks over 1 minute are not shown\.\)/);
+  assert.doesNotMatch(messages.at(-2).content || '', /are not shown/);
+});
+
+test('a user turn is never given the trimmed-ticks note, and it restarts after one', async () => {
+  const messages = await run([tick(), tick(), tick(), tick(), typed('back'), tick()]);
+  assert.doesNotMatch(messages.at(-1).content, /not shown/);
+  const users = pastUsers(messages);
+  assert.match(users.at(-1), /"back"/);
+});
+
+test('forget() clears the trimmed-ticks count', async () => {
+  await run([tick(), tick(), tick(), tick(), tick()]);
+  brain.forget();
+  const messages = await run([tick()]);
+  assert.doesNotMatch(messages.at(-1).content, /not shown/);
+});
+
+// ---- structured errors (S04) ----
+const codeOf = async (response, runtime = rt) => {
+  stubFetch(response);
+  t_mute();
+  return (await brain.think(typed('hi'), body, runtime)).error;
+};
+const t_mute = () => { console.error = () => {}; };
+const realConsoleError = console.error;
+test.afterEach(() => { console.error = realConsoleError; });
+
+test('HTTP failures come back with a code', async () => {
+  assert.deepEqual(await codeOf({ status: 401 }), { code: 'auth', retryAfter: undefined });
+  assert.deepEqual(await codeOf({ status: 403 }), { code: 'auth', retryAfter: undefined });
+  assert.deepEqual(await codeOf({ status: 404 }), { code: 'model', retryAfter: undefined });
+  assert.deepEqual(await codeOf({ status: 500 }), { code: 'server', retryAfter: undefined });
+  assert.deepEqual(await codeOf({ status: 429, headers: { 'retry-after': '42' } }), { code: 'rate', retryAfter: 42 });
+  assert.deepEqual(await codeOf({ status: 429 }), { code: 'rate', retryAfter: undefined });
+});
+
+test('network failures: unreachable and timeout', async () => {
+  assert.equal((await codeOf({ throws: new TypeError('fetch failed') })).code, 'unreachable');
+  const timeout = new DOMException('timed out', 'TimeoutError');
+  assert.equal((await codeOf({ throws: timeout })).code, 'timeout');
+});
+
+test('no model chosen, and a scrambled reply', async () => {
+  assert.equal((await codeOf(ok(), { ...rt, model: '' })).code, 'model');
+  assert.equal((await codeOf({ content: 'not json at all' })).code, 'scrambled');
+});
+
+test('parseRetryAfter reads seconds and HTTP dates', () => {
+  assert.equal(brain.parseRetryAfter('120'), 120);
+  assert.equal(brain.parseRetryAfter(null), undefined);
+  assert.equal(brain.parseRetryAfter('soon'), undefined);
+  const now = Date.parse('2026-12-12T10:00:00Z');
+  assert.equal(brain.parseRetryAfter('Sat, 12 Dec 2026 10:01:00 GMT', now), 60);
 });

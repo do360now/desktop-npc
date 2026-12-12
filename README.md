@@ -137,6 +137,10 @@ Early and experimental.
 - Listening on Windows uses the built-in offline speech recognition, which is rough.
 - Small local models sometimes repeat your words back instead of answering. A larger
   model behaves better.
+- 0.4.0 made it steadier: nothing you type or say while it thinks is lost, its first
+  word is no longer clipped, it keeps your conversation through long quiet spells, and
+  when its brain stops answering it backs off and offers **Brain: ... (Retry now)** in
+  the tray instead of retrying over and over.
 
 ## How it's put together
 

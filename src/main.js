@@ -309,6 +309,16 @@ function brainMenu() {
   };
 }
 
+// The brain's health as the overlay last reported it: { ok, code }.
+let brainHealth = { ok: true, code: null };
+const BRAIN_TROUBLE = { auth: 'key not accepted', model: 'model not found' };
+
+function brainRetryItem() {
+  if (brainHealth.ok) return [];
+  const what = BRAIN_TROUBLE[brainHealth.code] || 'not responding';
+  return [{ label: `Brain: ${what} (Retry now)`, click: () => send('retry') }];
+}
+
 function refreshTray() {
   if (!tray) return;
   const flag = (name) => (item) => { prefs[name] = item.checked; pushPrefs(); };
@@ -322,6 +332,7 @@ function refreshTray() {
     { label: 'See (camera)', type: 'checkbox', checked: prefs.camera, click: (item) => setCamera(item.checked) },
     { type: 'separator' },
     brainMenu(),
+    ...brainRetryItem(),
     { label: 'Show controls', click: () => { if (!present) summon(); send('controls'); } },
     { label: 'Start a fresh conversation', click: resetConversation },
     { label: MAC ? 'Start at login' : 'Start with Windows', type: 'checkbox', checked: app.getLoginItemSettings().openAtLogin, enabled: app.isPackaged, click: (item) => app.setLoginItemSettings({ openAtLogin: item.checked }) },
@@ -358,6 +369,12 @@ ipcMain.on('npc:gone', () => {
   wentAway();
 });
 
+ipcMain.on('npc:brain-state', (_e, state) => {
+  brainHealth = { ok: Boolean(state?.ok), code: state?.code || null };
+  console.warn('[brain] health', brainHealth.ok ? 'ok' : brainHealth.code);
+  refreshTray();
+});
+
 ipcMain.on('npc:camera-failed', () => {
   prefs.camera = false;
   refreshTray();
@@ -370,7 +387,9 @@ ipcMain.handle('npc:chat', async (_e, event, body, requestId) => {
   const controller = new AbortController();
   controllers.set(requestId, controller);
   try {
-    return await brain.think(event, body, runtime(), true, controller.signal);
+    const result = await brain.think(event, body, runtime(), true, controller.signal);
+    if (result.error) console.warn(`[brain] ${new Date().toISOString().slice(11, 19)} ${event.kind} failed: ${result.error.code}`);
+    return result;
   } finally {
     if (controllers.get(requestId) === controller) controllers.delete(requestId);
   }
@@ -415,7 +434,10 @@ ipcMain.handle('brain:save', (_e, form) => {
   try {
     const rt = fromForm(form);
     if (form.key !== undefined) saveKey(form.id, String(form.key).trim());
-    if (form.keyOnly) return { ok: true };
+    if (form.keyOnly) {
+      send('retry'); // a new key may be what the brain was missing
+      return { ok: true };
+    }
     useBrain(form.id, { baseUrl: rt.baseUrl, model: rt.model, vision: rt.vision });
     if (form.id === 'ollama') refreshOllamaModels();
     return { ok: true };

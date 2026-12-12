@@ -8,9 +8,10 @@ contextBridge.exposeInMainWorld('npc', {
   cameraFailed: () => ipcRenderer.send('npc:camera-failed'),
   chat: (event, body, requestId) => ipcRenderer.invoke('npc:chat', event, body, requestId),
   cancel: (requestId) => ipcRenderer.send('npc:cancel', requestId),
+  brainState: (state) => ipcRenderer.send('npc:brain-state', state),
   // main -> overlay
   on: (channel, handler) => {
-    if (!['summon', 'dismiss', 'talk', 'prefs', 'heard', 'note', 'controls', 'blur', 'reset'].includes(channel)) return;
+    if (!['summon', 'dismiss', 'talk', 'prefs', 'heard', 'note', 'controls', 'blur', 'reset', 'retry'].includes(channel)) return;
     ipcRenderer.on(`npc:${channel}`, (_e, arg) => handler(arg));
   },
   // Brain settings window

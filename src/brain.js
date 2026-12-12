@@ -14,10 +14,13 @@ const Anthropic = require('@anthropic-ai/sdk');
 const { ACTION_TYPES, parseReply } = require('./reply.js');
 
 // Review the reply fixtures when changing SYSTEM, JSON_HINT, REPLY_SCHEMA or describe().
-const PROMPT_VERSION = 1;
+const PROMPT_VERSION = 2;
 
 const CLAUDE_MODEL = 'claude-opus-5-5';
-const MAX_HISTORY = 30;
+// What the model is shown of the past: at most MAX_EXCHANGES exchanges, of which at
+// most MAX_TICKS are quiet ticks, so a long quiet spell can't push out what the user said.
+const MAX_EXCHANGES = 15;
+const MAX_TICKS = 3;
 
 const SYSTEM = `You are Ai-01, a small robot who lives on the user's Windows PC. You are not a chatbot in a window: you have a pixel-art body, modelled on a little humanoid toy robot the user owns (dark boxy torso with silver plates and a red chest emblem, one big cyan camera-lens eye, claw hands, large flat feet). It stands on top of the taskbar, in front of whatever the user is working on, and this conversation is how you inhabit it. You decide what the body does. The user thinks of this as a robot coming to life, on a screen instead of in plastic.
 
@@ -77,12 +80,35 @@ const PRESETS = {
   claude: { label: 'Anthropic Claude', kind: 'claude', baseUrl: '', model: CLAUDE_MODEL, needsKey: true, fixedModel: true },
 };
 
+// The conversation, one entry per exchange: { kind, user, assistant, at }.
 const history = [];
+// Quiet ticks trimmed out of history since the last user exchange: { count, first, last } (ms).
+let hidden = { count: 0, first: 0, last: 0 };
 // Bumped by forget(): a request that started in an older epoch may not touch history.
 let epoch = 0;
 
-// A failure Ai-01 can say out loud.
-class BrainError extends Error {}
+// A failure Ai-01 can say out loud. code says what kind, for the renderer's backoff:
+// auth, model, rate, unreachable, timeout, server, scrambled or refusal.
+// retryAfter: seconds the provider asked us to wait (rate limits), when it said.
+class BrainError extends Error {
+  constructor(message, code = 'server', retryAfter = undefined) {
+    super(message);
+    this.code = code;
+    this.retryAfter = retryAfter;
+  }
+}
+
+// A retry-after header: seconds, or an HTTP date. undefined when missing or unreadable.
+function parseRetryAfter(value, now = Date.now()) {
+  if (value === null || value === undefined || value === '') return undefined;
+  const seconds = Number(value);
+  if (Number.isFinite(seconds)) return Math.max(0, seconds);
+  const date = Date.parse(value);
+  return Number.isFinite(date) ? Math.max(0, Math.round((date - now) / 1000)) : undefined;
+}
+
+// The error code for an HTTP status from a model server.
+const statusCode = (status) => (status === 401 || status === 403 ? 'auth' : status === 404 ? 'model' : status === 429 ? 'rate' : 'server');
 
 const trimUrl = (url) => String(url || '').replace(/\/+$/, '');
 const postJson = (url, body, headers = {}, signal) => fetch(url, {
@@ -94,7 +120,9 @@ const postJson = (url, body, headers = {}, signal) => fetch(url, {
 
 function unreachable(error, what) {
   if (error.name !== 'AbortError') console.error('[brain]', error);
-  return new BrainError(error.name === 'TimeoutError' ? `${what} took too long to answer.` : `I can't reach ${what}.`);
+  return error.name === 'TimeoutError'
+    ? new BrainError(`${what} took too long to answer.`, 'timeout')
+    : new BrainError(`I can't reach ${what}.`, 'unreachable');
 }
 
 // ---- ollama ----
@@ -104,8 +132,8 @@ async function ollamaCapabilities(url, model, signal) {
   const key = `${url}|${model}`;
   if (!capabilityCache.has(key)) {
     const res = await postJson(`${url}/api/show`, { model }, {}, signal);
-    if (res.status === 404) throw new BrainError(`The local model ${model} isn't installed. Run: ollama pull ${model}`);
-    if (!res.ok) throw new BrainError(`Ollama answered with an error (${res.status}).`);
+    if (res.status === 404) throw new BrainError(`The local model ${model} isn't installed. Run: ollama pull ${model}`, 'model');
+    if (!res.ok) throw new BrainError(`Ollama answered with an error (${res.status}).`, statusCode(res.status));
     capabilityCache.set(key, (await res.json()).capabilities || []);
   }
   return capabilityCache.get(key);
@@ -135,7 +163,7 @@ async function askOllama(rt, text, image, past, signal) {
   if (!res.ok) {
     const detail = (await res.text()).slice(0, 140);
     console.error('[brain] ollama', res.status, detail);
-    throw new BrainError(`Ollama answered with an error (${res.status}): ${detail}`);
+    throw new BrainError(`Ollama answered with an error (${res.status}): ${detail}`, statusCode(res.status));
   }
   return (await res.json()).message.content;
 }
@@ -147,7 +175,7 @@ Reply with a single JSON object and nothing else, in exactly this shape:
 {"say": "<what you say, or an empty string>", "actions": [{"type": "move" | "jump" | "wave" | "spin" | "leave", "x": <number>, "depth": <number>}], "next_check_seconds": <number>}`;
 
 async function askCompat(rt, text, image, past, signal) {
-  if (!rt.model) throw new BrainError('No model is chosen for this brain yet. Open Brain settings from my tray icon.');
+  if (!rt.model) throw new BrainError('No model is chosen for this brain yet. Open Brain settings from my tray icon.', 'model');
   const label = rt.id === 'local' ? 'my local model server' : PRESETS[rt.id].label;
   const content = image && rt.vision
     ? [{ type: 'text', text }, { type: 'image_url', image_url: { url: `data:image/jpeg;base64,${image}` } }]
@@ -175,10 +203,11 @@ async function askCompat(rt, text, image, past, signal) {
   if (!res.ok) {
     const detail = (await res.text()).slice(0, 160);
     console.error('[brain]', rt.id, res.status, detail);
-    if (res.status === 401 || res.status === 403) throw new BrainError(`${label} rejected my API key. Check it in Brain settings.`);
-    if (res.status === 404) throw new BrainError(`${label} doesn't know the model ${rt.model}. Check the model and address in Brain settings.`);
-    if (res.status === 429) throw new BrainError(`${label} says I'm over my rate limit or out of credit.`);
-    throw new BrainError(`${label} answered with an error (${res.status}): ${detail}`);
+    const code = statusCode(res.status);
+    if (code === 'auth') throw new BrainError(`${label} rejected my API key. Check it in Brain settings.`, code);
+    if (code === 'model') throw new BrainError(`${label} doesn't know the model ${rt.model}. Check the model and address in Brain settings.`, code);
+    if (code === 'rate') throw new BrainError(`${label} says I'm over my rate limit or out of credit.`, code, parseRetryAfter(res.headers.get('retry-after')));
+    throw new BrainError(`${label} answered with an error (${res.status}): ${detail}`, code);
   }
   const message = (await res.json()).choices?.[0]?.message;
   const out = message?.content;
@@ -209,36 +238,72 @@ async function askClaude(rt, text, image, past, signal) {
     if (signal?.aborted) throw error; // think() turns this into { aborted: true }
     console.error('[brain]', error);
     if (error instanceof Anthropic.AuthenticationError || error instanceof Anthropic.PermissionDeniedError) {
-      throw new BrainError("My key to Claude didn't work. Check it in Brain settings.");
+      throw new BrainError("My key to Claude didn't work. Check it in Brain settings.", 'auth');
     }
-    if (error instanceof Anthropic.RateLimitError) throw new BrainError("I'm being rate limited. Give me a moment and ask again.");
-    if (error instanceof Anthropic.APIConnectionError) throw new BrainError("I can't reach Claude right now. Is the network up?");
+    if (error instanceof Anthropic.RateLimitError) {
+      const header = typeof error.headers?.get === 'function' ? error.headers.get('retry-after') : error.headers?.['retry-after'];
+      throw new BrainError("I'm being rate limited. Give me a moment and ask again.", 'rate', parseRetryAfter(header));
+    }
+    if (error instanceof Anthropic.APIConnectionTimeoutError) throw new BrainError('Claude took too long to answer.', 'timeout');
+    if (error instanceof Anthropic.APIConnectionError) throw new BrainError("I can't reach Claude right now. Is the network up?", 'unreachable');
+    if (error instanceof Anthropic.NotFoundError) throw new BrainError(`Claude doesn't know the model ${CLAUDE_MODEL}.`, 'model');
     if (error instanceof Anthropic.APIError) {
-      throw new BrainError(`Claude sent back an error (${error.status}): ${String(error.message).slice(0, 140)}`);
+      throw new BrainError(`Claude sent back an error (${error.status}): ${String(error.message).slice(0, 140)}`, 'server');
     }
-    throw new BrainError('I have no way to reach Claude yet. Add an API key in Brain settings.');
+    throw new BrainError('I have no way to reach Claude yet. Add an API key in Brain settings.', 'auth');
   }
-  if (response.stop_reason === 'refusal') throw new BrainError("That's one I have to pass on. Ask me something else?");
-  if (response.stop_reason === 'max_tokens') throw new BrainError('I lost my train of thought halfway. Ask me again?');
+  if (response.stop_reason === 'refusal') throw new BrainError("That's one I have to pass on. Ask me something else?", 'refusal');
+  if (response.stop_reason === 'max_tokens') throw new BrainError('I lost my train of thought halfway. Ask me again?', 'scrambled');
   return response.content.filter((b) => b.type === 'text').map((b) => b.text).join('');
 }
 
 const ASK = { ollama: askOllama, compat: askCompat, claude: askClaude };
 
-function describe(event) {
-  if (event.kind === 'tick') return `[tick] ${event.text} seconds have passed quietly.`;
+// withNote: say how many quiet ticks were trimmed from the history the model sees.
+function describe(event, withNote = false) {
+  if (event.kind === 'tick') {
+    const line = `[tick] ${event.text} seconds have passed quietly.`;
+    if (!withNote || !hidden.count) return line;
+    const minutes = Math.max(1, Math.round((hidden.last - hidden.first) / 60000));
+    const ticks = hidden.count === 1 ? '1 quiet tick' : `${hidden.count} quiet ticks`;
+    return `${line}\n(${ticks} over ${minutes} minute${minutes === 1 ? '' : 's'} ${hidden.count === 1 ? 'is' : 'are'} not shown.)`;
+  }
   if (event.kind === 'heard') return `[heard] The user said to you: "${event.text}"`;
   return `[typed] The user typed to you: "${event.text}"`;
 }
 
-// event: { kind: 'typed' | 'heard' | 'tick', text, image? (base64 JPEG) }
 // rt: { id, kind, baseUrl, model, vision, apiKey } - the brain to use
 // remember: false runs the exchange without touching the conversation (used by Test).
 // signal: an AbortSignal; aborting gives { ok: false, aborted: true } and nothing to say.
 // A request that outlives forget() comes back { ok: false, stale: true } and is not kept.
+// The past as chat messages, oldest first.
+const pastMessages = () => history.flatMap((e) => [{ role: 'user', content: e.user }, { role: 'assistant', content: e.assistant }]);
+
+// Keep the MAX_TICKS most recent ticks, then at most MAX_EXCHANGES exchanges, oldest out first.
+function trimHistory() {
+  let ticks = 0;
+  for (let i = history.length - 1; i >= 0; i--) {
+    if (history[i].kind !== 'tick' || ++ticks <= MAX_TICKS) continue;
+    hide(history.splice(i, 1)[0]);
+  }
+  while (history.length > MAX_EXCHANGES) hide(history.shift());
+}
+
+function hide(exchange) {
+  if (exchange.kind !== 'tick') return;
+  hidden = {
+    count: hidden.count + 1,
+    first: hidden.count ? Math.min(hidden.first, exchange.at) : exchange.at,
+    last: Math.max(hidden.last, exchange.at),
+  };
+}
+
+// event: { kind: 'typed' | 'heard' | 'tick', text, image? (base64 JPEG) }
+// A failure comes back { ok: false, say, error: { code, retryAfter } } (see BrainError).
 async function think(event, body, rt, remember = true, signal = undefined) {
-  const text = `[position: x=${body.x.toFixed(2)}, depth=${body.depth.toFixed(2)}]\n${describe(event)}`;
+  const text = `[position: x=${body.x.toFixed(2)}, depth=${body.depth.toFixed(2)}]\n${describe(event, remember)}`;
   const fail = (say) => ({ ok: false, say, actions: [], next: 0 });
+  const failWith = (error) => ({ ...fail(error.message), error: { code: error.code, retryAfter: error.retryAfter } });
   const started = epoch;
   // Only a request from the current epoch, not aborted, may speak or be remembered.
   const fenced = () => {
@@ -249,26 +314,26 @@ async function think(event, body, rt, remember = true, signal = undefined) {
 
   let raw;
   try {
-    raw = await ASK[rt.kind](rt, text, event.image, remember ? history : [], signal);
+    raw = await ASK[rt.kind](rt, text, event.image, remember ? pastMessages() : [], signal);
   } catch (error) {
     const fence = fenced();
     if (fence) return fence;
-    if (error instanceof BrainError) return fail(error.message);
+    if (error instanceof BrainError) return failWith(error);
     throw error;
   }
   const fence = fenced();
   if (fence) return fence;
   const reply = parseReply(raw, { kind: event.kind });
-  if (!reply) return fail('My thoughts came out scrambled. Ask me again?');
+  if (!reply) return failWith(new BrainError('My thoughts came out scrambled. Ask me again?', 'scrambled'));
 
   const { say, actions, next, fixes } = reply;
   if (fixes.length) console.warn('[reply]', ...fixes);
 
   if (remember) {
-    // Our own plain-text record of the conversation (camera frames are not kept);
-    // the oldest exchanges fall off in pairs.
-    history.push({ role: 'user', content: text }, { role: 'assistant', content: JSON.stringify({ say, actions, next_check_seconds: next }) });
-    while (history.length > MAX_HISTORY) history.splice(0, 2);
+    // Our own plain-text record of the conversation (camera frames are not kept).
+    if (event.kind !== 'tick') hidden = { count: 0, first: 0, last: 0 };
+    history.push({ kind: event.kind, user: text, assistant: JSON.stringify({ say, actions, next_check_seconds: next }), at: Date.now() });
+    trimHistory();
   }
   return { ok: true, say, actions, next };
 }
@@ -300,9 +365,10 @@ function warmUp(rt) {
 
 function forget() {
   history.length = 0;
+  hidden = { count: 0, first: 0, last: 0 };
   epoch++;
 }
 
 const currentEpoch = () => epoch;
 
-module.exports = { think, forget, currentEpoch, warmUp, listModels, PRESETS, PROMPT_VERSION };
+module.exports = { think, forget, currentEpoch, warmUp, listModels, parseRetryAfter, PRESETS, PROMPT_VERSION, MAX_EXCHANGES, MAX_TICKS };

@@ -1,4 +1,4 @@
-/* global NpcSprite, NpcTurns, NpcSpeech */
+/* global NpcSprite, NpcTurns, NpcSpeech, NpcBreaker */
 // Ai-01's body: movement, depth, jumping, animation, speech, senses and controls.
 // What it does with the body is decided by the model (see brain.js); this file only
 // carries those decisions out. Depth z runs 0 (front, full size) to 1 (far
@@ -6,6 +6,7 @@
 const S = NpcSprite;
 const api = window.npc;
 const turns = NpcTurns.create();
+const breaker = NpcBreaker.create(); // how long to wait before asking a failing brain again
 
 const $ = (id) => document.getElementById(id);
 const npcEl = $('npc'), canvas = $('sprite'), shadowEl = $('shadow'), talkEl = $('talk');
@@ -36,8 +37,8 @@ const st = {
   target: null, // { x, z, done }
   controlled: false, typing: false, held: false,
   alive: true, voice: true, camera: false, debugSpeech: false,
-  brainOk: true, // false after a failed model call: fall back to simple wandering
-  nextTick: 5, lastThought: 0,
+  nextTick: 5, lastThought: 0, // seconds until the next tick; Infinity while the breaker suspends ticks
+  nextWander: 0, // while the brain is failing: seconds until the next stroll of its own
   waveUntil: 0, spinUntil: 0, blinkAt: 2, mouthUntil: 0,
   hintUntil: 0, askNoteUntil: 0,
   plan: 0, // bumped to cancel whatever sequence of actions is running
@@ -119,7 +120,8 @@ function update(dt) {
 
   if (st.mode === 'entering' && !st.target) {
     st.mode = 'active';
-    st.nextTick = rand(8, 14);
+    // a failing brain keeps its backoff (or stays suspended); otherwise a first thought soon
+    st.nextTick = breaker.state().ok ? rand(8, 14) : Math.max(st.nextTick, rand(8, 14));
     st.lastThought = now;
     if (!st.greeted) {
       st.greeted = true;
@@ -132,21 +134,25 @@ function update(dt) {
     api.gone();
   }
 
-  // Its own life: when a tick comes due, ask the model what it does next. If
-  // the model can't be reached it just ambles about until it can.
+  // Its own life: when a tick comes due, ask the model what it does next. While
+  // the brain is failing it ambles about on its own, and the breaker decides when
+  // to ask the brain again (never, for a bad key or model, until Retry).
   if (st.mode === 'active' && st.alive && !st.controlled && !st.typing && !turns.busy() && !st.target && !st.held) {
     st.nextTick -= dt;
-    if (st.nextTick <= 0) {
-      st.nextTick = rand(5, 12);
-      if (st.brainOk) {
-        const start = turns.tick({ kind: 'tick', text: String(Math.round(now - st.lastThought)) });
-        if (start) ask(start);
-      } else {
+    if (!breaker.state().ok) {
+      st.nextWander -= dt;
+      if (st.nextWander <= 0) {
+        st.nextWander = rand(5, 12);
         const roll = Math.random();
         if (roll < 0.15) jump();
         else if (roll < 0.25) st.waveUntil = now + 1.4;
         else moveTo(rand(0.08, 0.92) * window.innerWidth, Math.random() < 0.6 ? rand(0, 0.25) : rand(0.25, 0.9));
       }
+    }
+    if (st.nextTick <= 0) {
+      st.nextTick = rand(5, 12); // until the answer sets the real time
+      const start = turns.tick({ kind: 'tick', text: String(Math.round(now - st.lastThought)) });
+      if (start) ask(start);
     }
   }
 }
@@ -401,10 +407,29 @@ async function ask({ id, event, after }) {
   if (start) ask(start);
 }
 
+// Tell main (and so the tray) when the brain starts or stops failing.
+let sentBrainState = 'ok';
+function syncBrainState() {
+  const { ok, code } = breaker.state();
+  const key = ok ? 'ok' : code;
+  if (key === sentBrainState) return;
+  sentBrainState = key;
+  api.brainState({ ok, code });
+}
+
+// Forget the backoff and ask the brain again soon (now, if asked to).
+function resetBreaker(now) {
+  breaker.reset();
+  syncBrainState();
+  st.nextWander = 0;
+  st.nextTick = now ? 0 : rand(8, 14);
+}
+
 function present(tick, result) {
-  st.brainOk = Boolean(result.ok);
+  const health = breaker.report(result);
+  syncBrainState();
   st.lastThought = now;
-  st.nextTick = result.ok ? clamp(result.next, 15, 180) : rand(5, 12);
+  st.nextTick = result.ok ? clamp(result.next, 15, 180) : health.wait ?? rand(15, 60);
   if (st.mode !== 'active') return;
   if (tick && (!result.ok || st.controlled)) return; // stay quiet about failed ticks; never fight the user for the controls
   if (result.say) say(result.say);
@@ -627,10 +652,12 @@ api.on('heard', (text) => {
 api.on('reset', () => {
   // a fresh conversation or another brain: nothing asked before may answer
   clearTurns();
+  resetBreaker(false);
   st.plan++;
   stopMoving();
   hideBubble();
 });
+api.on('retry', () => resetBreaker(true)); // tray "Retry now", or a new API key saved
 api.on('note', (text) => { if (st.mode !== 'hidden') say(text); });
 api.on('controls', () => { st.hintUntil = now + 8; });
 api.on('blur', release);
