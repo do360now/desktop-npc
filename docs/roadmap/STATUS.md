@@ -32,4 +32,8 @@ own row and the "Next up" line when it stops.
 
 ## Waiting on cmc
 
-- Nothing yet.
+- Superseded S01 branches, kept until you say: `roadmap-s01-fable` (worktree
+  `../desktop-npc-fable`) and `s01-owner`. `roadmap` already holds S01; delete them or
+  ask the owner to.
+- S01 is verified with a live tick on the local model; a typed turn by eye is still yours
+  to try.

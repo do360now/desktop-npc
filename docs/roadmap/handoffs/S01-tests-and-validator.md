@@ -43,6 +43,16 @@ Nothing. Next is S02.
 
 Nothing.
 
+## Owner verification (Claude Opus 5.5)
+
+Five agents ran S01 at once in this checkout; cmc made Opus 5.5 owner. Kept astra's
+commit as the S01 of record (Fable's `reply.js` with bounded, de-duplicated fix labels).
+Checked: `npm test` 41/41; all 30 fixture expectations against the plan by hand (long
+speech cuts at 597, after the 23rd sentence); the version guard fails when
+`test/fixtures/PROMPT_VERSION` is changed; `npm start` against real Ollama qwen3:8b: a
+tick walked Ai-01 with no `[reply]` notes or errors. Not checked: a typed turn by eye.
+From now on: one owner per checkout, others in worktrees (README rule 6).
+
 ## Next prompt
 
 ```
