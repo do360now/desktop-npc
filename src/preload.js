@@ -6,10 +6,12 @@ contextBridge.exposeInMainWorld('npc', {
   setKeyboard: (on) => ipcRenderer.send('npc:keyboard', on),
   gone: () => ipcRenderer.send('npc:gone'),
   cameraFailed: () => ipcRenderer.send('npc:camera-failed'),
-  chat: (event, body) => ipcRenderer.invoke('npc:chat', event, body),
+  chat: (event, body, requestId) => ipcRenderer.invoke('npc:chat', event, body, requestId),
+  cancel: (requestId) => ipcRenderer.send('npc:cancel', requestId),
+  brainState: (state) => ipcRenderer.send('npc:brain-state', state),
   // main -> overlay
   on: (channel, handler) => {
-    if (!['summon', 'dismiss', 'talk', 'prefs', 'heard', 'note', 'controls', 'blur'].includes(channel)) return;
+    if (!['summon', 'dismiss', 'talk', 'prefs', 'heard', 'note', 'controls', 'blur', 'reset', 'retry'].includes(channel)) return;
     ipcRenderer.on(`npc:${channel}`, (_e, arg) => handler(arg));
   },
   // Brain settings window
@@ -17,4 +19,14 @@ contextBridge.exposeInMainWorld('npc', {
   brainModels: (form) => ipcRenderer.invoke('brain:models', form),
   brainTest: (form) => ipcRenderer.invoke('brain:test', form),
   brainSave: (form) => ipcRenderer.invoke('brain:save', form),
+  // Setup check window
+  doctorRun: () => ipcRenderer.invoke('doctor:run'),
+  openSetup: () => ipcRenderer.send('doctor:setup'),
+  copy: (text) => ipcRenderer.send('app:copy', text),
+  // First-run "Give Ai-01 a brain" window
+  setupGet: () => ipcRenderer.invoke('setup:get'),
+  setupCheck: () => ipcRenderer.invoke('setup:check'),
+  setupOllamaSite: () => ipcRenderer.send('setup:ollama-site'),
+  setupCloud: () => ipcRenderer.send('setup:cloud'),
+  setupLater: () => ipcRenderer.send('setup:later'),
 });

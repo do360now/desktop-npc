@@ -1,0 +1,17 @@
+{
+  "name": "leave-on-heard",
+  "kind": "heard",
+  "raw": "{\"say\":\"See you!\",\"actions\":[{\"type\":\"leave\",\"x\":0,\"depth\":0}],\"next_check_seconds\":60}",
+  "expect": {
+    "say": "See you!",
+    "actions": [
+      {
+        "type": "leave",
+        "x": 0,
+        "depth": 0
+      }
+    ],
+    "next": 60,
+    "fixes": []
+  }
+}

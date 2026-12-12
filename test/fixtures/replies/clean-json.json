@@ -1,0 +1,17 @@
+{
+  "name": "clean-json",
+  "kind": "typed",
+  "raw": "{\"say\":\"Hi there!\",\"actions\":[{\"type\":\"wave\",\"x\":0,\"depth\":0}],\"next_check_seconds\":30}",
+  "expect": {
+    "say": "Hi there!",
+    "actions": [
+      {
+        "type": "wave",
+        "x": 0,
+        "depth": 0
+      }
+    ],
+    "next": 30,
+    "fixes": []
+  }
+}

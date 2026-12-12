@@ -1,0 +1,51 @@
+# Status
+
+**Next up:** S06, Release pipeline
+
+**M1 Reliable daily driver: done** (v0.4.0 on `roadmap`, 2026-12-12).
+
+States: `todo`, `in progress`, `partly done`, `blocked`, `done`. Each session updates its
+own row and the "Next up" line when it stops.
+
+| Session | Milestone | Title | State | Date | Agent | Latest handoff |
+| --- | --- | --- | --- | --- | --- | --- |
+| [S01](sessions/S01-tests-and-validator.md) | M1 | Test harness and reply validator | done | 2026-12-12 | gpt-6.3-astra | [S01](handoffs/S01-tests-and-validator.md) |
+| [S02](sessions/S02-turn-lifecycle.md) | M1 | Turn lifecycle: no lost input, cancellation, epoch fence | done | 2026-12-12 | claude-opus-5.5 | [S02](handoffs/S02-turn-lifecycle.md) |
+| [S03](sessions/S03-first-word.md) | M1 | Clipped first word | done | 2026-12-12 | mistral-vibe | [S03](handoffs/S03-first-word.md) |
+| [S04](sessions/S04-memory-and-backoff.md) | M1 | Tick memory hygiene and error circuit breaker (closes M1) | done | 2026-12-12 | claude-opus-5.5 | [S04](handoffs/S04-memory-and-backoff.md) |
+| [S05](sessions/S05-doctor-first-run.md) | M2 | Setup check and first-run brain setup | done | 2026-12-12 | mistral-vibe | [S05-2](handoffs/S05-doctor-first-run-2.md) |
+| [S06](sessions/S06-release-pipeline.md) | M2 | Release pipeline | todo | | | |
+| [S07](sessions/S07-helloai-page.md) | M2 | helloai.com page (closes M2) | todo | | | |
+| [S08](sessions/S08-idle-pause-clock.md) | M3 | Idle and lock pause, welcome back, clock | todo | | | |
+| [S09](sessions/S09-camera-honesty.md) | M3 | Camera only on change, honest labels, /look and /clip | todo | | | |
+| [S10](sessions/S10-status-cues.md) | M3 | Status on the body | todo | | | |
+| [S11](sessions/S11-idle-brain-activity.md) | M3 | Idle brain and activity panel (closes M3) | todo | | | |
+| [S12](sessions/S12-voice-settings.md) | M4 | Voice settings | todo | | | |
+| [S13](sessions/S13-voice-engines.md) | M4 | Swappable voice engines and Kokoro | todo | | | |
+| [S14](sessions/S14-audio-layer.md) | M4 | Web Audio layer: robot character, real mouth | todo | | | |
+| [S15](sessions/S15-listening.md) | M4 | One-shot listen, wake word, language (closes M4) | todo | | | |
+| [S16](sessions/S16-moods-postures.md) | M5 | Moods and postures | todo | | | |
+| [S17](sessions/S17-long-term-memory.md) | M5 | Long-term memory and export | todo | | | |
+| [S18](sessions/S18-reminders-chips.md) | M5 | Reminders and chips | todo | | | |
+| [S19](sessions/S19-displays-context.md) | M5 | Monitors, full-screen ducking, window context (closes M5) | todo | | | |
+| [S20](sessions/S20-event-bus.md) | M6 | Event bus and mock brain | todo | | | |
+| [S21](sessions/S21-hub-connection.md) | M6 | Hub connection | todo | | | |
+| [S22](sessions/S22-courier.md) | M6 | Courier: messages from agents (closes M6) | todo | | | |
+
+## Waiting on cmc
+
+- One implementer from now on (README rule 6): only claude-opus-5.5 writes to the repo.
+- S05: click tray > Check my setup... once, and try `npm run doctor`.
+- S04 follow-up branches not integrated: `roadmap-04-codex4`, `roadmap-s04-neon4`.
+  Review them in a session of their own, or drop them.
+
+- Review the roadmap branch and merge M1 into main.
+
+- Superseded S01 branches, kept until you say: `roadmap-s01-fable` (worktree
+  `../desktop-npc-fable`) and `s01-owner`. `roadmap` already holds S01; delete them or
+  ask the owner to.
+- S01 is verified with a live tick on the local model; a typed turn by eye is still yours
+  to try.
+- Other S02 branches, not integrated (`roadmap` holds S02): `roadmap-s02-codex`,
+  `roadmap-s02-fable2`, `roadmap-s02-mistral`, each with a `../desktop-npc-<name>` worktree.
+- S02 by ear: type twice quickly while Ai-01 thinks; speak while it ticks (mic).

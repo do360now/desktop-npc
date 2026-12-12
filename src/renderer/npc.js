@@ -1,14 +1,17 @@
-/* global NpcSprite */
+/* global NpcSprite, NpcTurns, NpcSpeech, NpcBreaker */
 // Ai-01's body: movement, depth, jumping, animation, speech, senses and controls.
 // What it does with the body is decided by the model (see brain.js); this file only
 // carries those decisions out. Depth z runs 0 (front, full size) to 1 (far
 // inside the monitor); beyond 1 it fades out, which is how it arrives and leaves.
 const S = NpcSprite;
 const api = window.npc;
+const turns = NpcTurns.create();
+const breaker = NpcBreaker.create(); // how long to wait before asking a failing brain again
 
 const $ = (id) => document.getElementById(id);
 const npcEl = $('npc'), canvas = $('sprite'), shadowEl = $('shadow'), talkEl = $('talk');
 const bubbleEl = $('bubble'), askEl = $('ask'), inputEl = $('ask-input'), hintEl = $('hint');
+const askNoteEl = $('ask-note');
 const ctx = canvas.getContext('2d');
 
 // full size: about 1/8 of the monitor height, snapped to whole sprite pixels
@@ -32,12 +35,12 @@ const st = {
   x: window.innerWidth / 2, z: FAR, air: 0, vy: 0,
   dir: 'front', walking: false, walkPhase: 0, idleFor: 0,
   target: null, // { x, z, done }
-  controlled: false, typing: false, busy: false, held: false,
-  alive: true, voice: true, camera: false,
-  brainOk: true, // false after a failed model call: fall back to simple wandering
-  nextTick: 5, lastThought: 0,
+  controlled: false, typing: false, held: false,
+  alive: true, voice: true, camera: false, debugSpeech: false,
+  nextTick: 5, lastThought: 0, // seconds until the next tick; Infinity while the breaker suspends ticks
+  nextWander: 0, // while the brain is failing: seconds until the next stroll of its own
   waveUntil: 0, spinUntil: 0, blinkAt: 2, mouthUntil: 0,
-  hintUntil: 0,
+  hintUntil: 0, askNoteUntil: 0,
   plan: 0, // bumped to cancel whatever sequence of actions is running
   greeted: false, mac: false,
 };
@@ -117,7 +120,8 @@ function update(dt) {
 
   if (st.mode === 'entering' && !st.target) {
     st.mode = 'active';
-    st.nextTick = rand(8, 14);
+    // a failing brain keeps its backoff (or stays suspended); otherwise a first thought soon
+    st.nextTick = breaker.state().ok ? rand(8, 14) : Math.max(st.nextTick, rand(8, 14));
     st.lastThought = now;
     if (!st.greeted) {
       st.greeted = true;
@@ -126,23 +130,29 @@ function update(dt) {
   } else if (st.mode === 'leaving' && !st.target) {
     st.mode = 'hidden';
     hideBubble();
+    if (audioCtx && audioCtx.state === 'running') audioCtx.suspend(); // let the output device sleep while Ai-01 is away
     api.gone();
   }
 
-  // Its own life: when a tick comes due, ask the model what it does next. If
-  // the model can't be reached it just ambles about until it can.
-  if (st.mode === 'active' && st.alive && !st.controlled && !st.typing && !st.busy && !st.target && !st.held) {
+  // Its own life: when a tick comes due, ask the model what it does next. While
+  // the brain is failing it ambles about on its own, and the breaker decides when
+  // to ask the brain again (never, for a bad key or model, until Retry).
+  if (st.mode === 'active' && st.alive && !st.controlled && !st.typing && !turns.busy() && !st.target && !st.held) {
     st.nextTick -= dt;
-    if (st.nextTick <= 0) {
-      st.nextTick = rand(5, 12);
-      if (st.brainOk) {
-        think({ kind: 'tick', text: String(Math.round(now - st.lastThought)) });
-      } else {
+    if (!breaker.state().ok) {
+      st.nextWander -= dt;
+      if (st.nextWander <= 0) {
+        st.nextWander = rand(5, 12);
         const roll = Math.random();
         if (roll < 0.15) jump();
         else if (roll < 0.25) st.waveUntil = now + 1.4;
         else moveTo(rand(0.08, 0.92) * window.innerWidth, Math.random() < 0.6 ? rand(0, 0.25) : rand(0.25, 0.9));
       }
+    }
+    if (st.nextTick <= 0) {
+      st.nextTick = rand(5, 12); // until the answer sets the real time
+      const start = turns.tick({ kind: 'tick', text: String(Math.round(now - st.lastThought)) });
+      if (start) ask(start);
     }
   }
 }
@@ -191,6 +201,7 @@ function render() {
   const left = clamp(st.x - w / 2, 8, Math.max(8, window.innerWidth - w - 8));
   talkEl.style.transform = `translate(${left}px, ${Math.max(8, top - h)}px)`;
   hintEl.hidden = now > st.hintUntil;
+  askNoteEl.hidden = now > st.askNoteUntil;
   talkEl.style.opacity = visible ? 1 : 0;
 }
 
@@ -209,45 +220,125 @@ requestAnimationFrame(tick);
 let speech = 0;
 let speechDone = Promise.resolve();
 
+// Speech debug log: localStorage.ai01DebugSpeech = '1', or AI01_DEBUG_SPEECH=1 (via prefs).
+function slog(what, extra = {}) {
+  if (!st.debugSpeech && localStorage.getItem('ai01DebugSpeech') !== '1') return;
+  console.log('[speech]', JSON.stringify({ t: Math.round(performance.now()), what, ...extra }));
+}
+
+// The one helper for "is the voice busy": speaking or queued.
+const isSpeaking = () => window.speechSynthesis.speaking || window.speechSynthesis.pending;
+
+// One AudioContext for the page. A sleeping output device (USB and Bluetooth
+// especially) eats the first word(s) of whatever plays next, and on cmc's machine
+// it dozes after a few seconds. A 200 ms silent buffer is not enough to wake it
+// (the wake itself eats the buffer), so instead a zero-gain loop keeps the device
+// awake while Ai-01 is on screen; the device may sleep again once it is hidden.
+// Power cost: the output device stays on while Ai-01 is visible.
+let audioCtx = null;
+let keepAwake = null; // { source, gain } once the loop runs
+async function wakeAudio() {
+  if (!audioCtx) {
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    audioCtx.onstatechange = () => slog('ctxstate', { state: audioCtx.state, t2: Math.round(audioCtx.currentTime * 1000) });
+  }
+  if (audioCtx.state === 'suspended') await audioCtx.resume();
+  if (!keepAwake) {
+    const gain = audioCtx.createGain();
+    gain.gain.value = 0; // silence: only the device staying awake
+    const source = audioCtx.createBufferSource();
+    source.buffer = audioCtx.createBuffer(1, audioCtx.sampleRate, audioCtx.sampleRate); // 1 s of silence
+    source.loop = true;
+    source.connect(gain);
+    gain.connect(audioCtx.destination);
+    source.start();
+    keepAwake = { source, gain };
+    slog('keepawake', { state: audioCtx.state });
+  }
+}
+
+// getVoices() can come back empty until voiceschanged fires; wait for it (at most 1 s).
+let voicesReadyP = null;
+function voicesReady() {
+  if (!voicesReadyP) {
+    voicesReadyP = new Promise((resolve) => {
+      if (window.speechSynthesis.getVoices().length > 0) return resolve();
+      const timeout = setTimeout(resolve, 1000);
+      window.speechSynthesis.addEventListener('voiceschanged', () => { clearTimeout(timeout); resolve(); }, { once: true });
+    });
+  }
+  return voicesReadyP;
+}
+
 function pickVoice() {
   const voices = window.speechSynthesis.getVoices().filter((v) => v.lang.startsWith('en'));
   return voices.find((v) => /david|mark|guy|daniel|alex|fred/i.test(v.name)) || voices[0] || null;
 }
 
-function speakAloud(text) {
-  window.speechSynthesis.cancel();
-  if (!st.voice) return;
-  const utterance = new SpeechSynthesisUtterance(text);
-  const voice = pickVoice();
-  if (voice) utterance.voice = voice;
-  utterance.rate = 1.05;
-  utterance.pitch = 0.8;
-  window.speechSynthesis.speak(utterance);
-}
+// Decides when a sentence may actually be spoken (cancel only when needed, a beat
+// after a real cancel, wake the device after a long silence): see src/core/speech.js.
+const speaker = NpcSpeech.create({
+  now: () => performance.now(),
+  setTimeout: (fn, ms) => setTimeout(fn, ms),
+  clearTimeout: (h) => clearTimeout(h),
+  isBusy: isSpeaking,
+  cancel: () => window.speechSynthesis.cancel(),
+  wake: wakeAudio,
+  onEvent: slog,
+  speak: async (text, hooks) => {
+    await voicesReady();
+    if (!hooks.isCurrent()) return; // replaced while waiting for voices: never start late
+    const synth = window.speechSynthesis;
+    const utterance = new SpeechSynthesisUtterance(text);
+    const voice = pickVoice();
+    if (voice) utterance.voice = voice;
+    utterance.rate = 1.05;
+    utterance.pitch = 0.8;
+    const called = performance.now();
+    const head = text.slice(0, 24);
+    utterance.onstart = () => { slog('onstart', { head, latency: Math.round(performance.now() - called) }); if (hooks.onstart) hooks.onstart(); };
+    utterance.onend = () => { slog('onend', { head }); if (hooks.onend) hooks.onend(); };
+    utterance.onerror = (e) => { slog('onerror', { head, error: e.error }); if (hooks.onerror) hooks.onerror(e); };
+    slog('speak', { head, voices: synth.getVoices().length, voice: voice ? voice.name : null, audio: audioCtx ? `${audioCtx.state}@${Math.round(audioCtx.currentTime * 1000)}` : 'none' });
+    synth.speak(utterance);
+  },
+});
 
 function hideBubble() {
   speech++;
   bubbleEl.hidden = true;
-  window.speechSynthesis.cancel();
+  slog('hide', { speaking: window.speechSynthesis.speaking });
+  speaker.stop();
 }
 
 function say(text) {
   const id = ++speech;
   bubbleEl.hidden = false;
   bubbleEl.textContent = '';
-  speakAloud(text);
-  speechDone = (async () => {
-    for (let i = 1; i <= text.length && id === speech; i++) {
-      bubbleEl.textContent = text.slice(0, i);
-      st.mouthUntil = now + 0.15;
-      await sleep(28);
-    }
-    return id;
-  })();
-  speechDone.then(async () => {
-    await sleep(Math.max(3500, text.length * 70));
-    if (id === speech) bubbleEl.hidden = true;
-  });
+  let typing = false;
+  const startTyping = () => { // the bubble types along once the voice actually starts
+    if (typing || id !== speech) return;
+    typing = true;
+    speechDone = (async () => {
+      for (let i = 1; i <= text.length && id === speech; i++) {
+        bubbleEl.textContent = text.slice(0, i);
+        st.mouthUntil = now + 0.15;
+        await sleep(28);
+      }
+      return id;
+    })();
+    speechDone.then(async () => {
+      await sleep(Math.max(3500, text.length * 70));
+      if (id === speech) bubbleEl.hidden = true;
+    });
+  };
+  if (st.voice) {
+    speaker.say(text, { onstart: startTyping });
+    setTimeout(startTyping, 800); // in case onstart never fires
+  } else {
+    speaker.stop(); // speech just off: anything still playing stops now
+    startTyping(); // no voice: the bubble types at once
+  }
 }
 
 async function showThinking() {
@@ -276,18 +367,30 @@ async function play(actions) {
       st.spinUntil = now + 0.8;
       await sleep(800);
     } else if (a.type === 'leave') {
-      await speechDone;
+      await quiet(); // let a goodbye finish being said before walking off
       await sleep(1200);
       if (plan === st.plan) leave();
     }
   }
 }
 
-// One round trip to the model. event: { kind: 'typed' | 'heard' | 'tick', text }
-async function think(event) {
-  if (st.busy) return;
+// Wait until Ai-01 has finished saying its last reply (bubble typed out, voice quiet).
+async function quiet() {
+  await speechDone;
+  for (let waited = 0; isSpeaking() && waited < 30000; waited += 150) await sleep(150);
+}
+
+let generation = 0; // bumped whenever the turn manager is cleared (reset, leaving)
+
+// One round trip to the model, for a request the turn manager started.
+// start: { id, event: { kind: 'typed' | 'heard' | 'tick', text }, after }
+async function ask({ id, event, after }) {
+  const gen = generation;
+  if (after) { // a queued turn: let the reply before it be heard first
+    await quiet();
+    if (gen !== generation) return;
+  }
   const tick = event.kind === 'tick';
-  st.busy = true;
   if (!tick) {
     st.plan++;
     stopMoving();
@@ -295,19 +398,59 @@ async function think(event) {
   }
   let result;
   try {
-    result = await api.chat({ ...event, image: grabFrame() }, { x: st.x / window.innerWidth, depth: clamp(st.z, 0, 1) });
+    result = await api.chat({ ...event, image: grabFrame() }, { x: st.x / window.innerWidth, depth: clamp(st.z, 0, 1) }, id);
   } catch {
     result = { ok: false, say: 'Something went wrong inside me. Try again?', actions: [] };
   }
-  st.busy = false;
-  st.brainOk = Boolean(result.ok);
+  const { play, start } = turns.settle(id, result);
+  if (play) present(tick, result);
+  if (start) ask(start);
+}
+
+// Tell main (and so the tray) when the brain starts or stops failing.
+let sentBrainState = 'ok';
+function syncBrainState() {
+  const { ok, code } = breaker.state();
+  const key = ok ? 'ok' : code;
+  if (key === sentBrainState) return;
+  sentBrainState = key;
+  api.brainState({ ok, code });
+}
+
+// Forget the backoff and ask the brain again soon (now, if asked to).
+function resetBreaker(now) {
+  breaker.reset();
+  syncBrainState();
+  st.nextWander = 0;
+  st.nextTick = now ? 0 : rand(8, 14);
+}
+
+function present(tick, result) {
+  const health = breaker.report(result);
+  syncBrainState();
   st.lastThought = now;
-  st.nextTick = result.ok ? clamp(result.next, 15, 180) : rand(5, 12);
+  st.nextTick = result.ok ? clamp(result.next, 15, 180) : health.wait ?? rand(15, 60);
   if (st.mode !== 'active') return;
   if (tick && (!result.ok || st.controlled)) return; // stay quiet about failed ticks; never fight the user for the controls
   if (result.say) say(result.say);
   else if (!tick) hideBubble();
   play(result.actions || []);
+}
+
+// Something the user typed or said. Returns the turn manager's decision.
+function userTurn(event) {
+  const decision = turns.user(event);
+  if (decision.cancel) api.cancel(decision.cancel);
+  if (decision.start) ask(decision.start);
+  return decision;
+}
+
+// Drop whatever is asked or waiting. Returns true if a request was in flight.
+function clearTurns() {
+  const { cancel } = turns.clear();
+  generation++;
+  if (cancel) api.cancel(cancel);
+  return Boolean(cancel);
 }
 
 // ---------- senses ----------
@@ -349,6 +492,7 @@ function grabFrame() {
 // ---------- arriving and leaving ----------
 function arrive() {
   if (st.mode === 'active' || st.mode === 'entering') return;
+  wakeAudio(); // start the keep-awake loop now, so the device is up before the greeting
   if (st.mode === 'hidden') { st.z = FAR; st.x = rand(0.3, 0.7) * window.innerWidth; }
   if (st.camera) startCamera();
   // start from a clean slate: nothing held, nothing pressed, not in anyone's hands
@@ -364,6 +508,8 @@ function arrive() {
 
 function leave() {
   if (st.mode === 'hidden' || st.mode === 'leaving') return;
+  if (clearTurns()) hideBubble(); // the answer won't come; stop the thinking dots
+  speaker.stop(); // sent away mid-sentence: stop at once, and nothing may start later
   release();
   stopCamera();
   st.plan++;
@@ -421,7 +567,15 @@ window.addEventListener('keydown', (e) => {
   if (e.target === inputEl) {
     if (e.key === 'Enter') {
       const text = inputEl.value.trim();
-      if (text) { inputEl.value = ''; think({ kind: 'typed', text }); }
+      if (text) {
+        const decision = userTurn({ kind: 'typed', text });
+        if (decision.accepted) inputEl.value = '';
+        else { // never discard it: keep the text in the box and say why
+          askNoteEl.textContent = decision.note;
+          askNoteEl.hidden = false;
+          st.askNoteUntil = now + 2.5;
+        }
+      }
     } else if (e.key === 'Escape') closeInput();
     return;
   }
@@ -482,7 +636,8 @@ api.on('prefs', (prefs) => {
   st.alive = prefs.alive;
   st.mac = prefs.mac;
   st.voice = prefs.voice;
-  if (!prefs.voice) window.speechSynthesis.cancel();
+  st.debugSpeech = Boolean(prefs.debugSpeech);
+  if (!prefs.voice) speaker.stop(); // muting mid-sentence stops at once
   if (prefs.camera !== st.camera) {
     st.camera = prefs.camera;
     if (!st.camera) stopCamera();
@@ -490,10 +645,19 @@ api.on('prefs', (prefs) => {
   }
 });
 api.on('heard', (text) => {
-  // ignore the microphone while it is talking (it would hear its own voice) or thinking
-  if (st.mode !== 'active' || st.busy || window.speechSynthesis.speaking) return;
-  think({ kind: 'heard', text });
+  // ignore the microphone while it is talking: it would hear its own voice
+  if (st.mode !== 'active' || isSpeaking()) return;
+  userTurn({ kind: 'heard', text });
 });
+api.on('reset', () => {
+  // a fresh conversation or another brain: nothing asked before may answer
+  clearTurns();
+  resetBreaker(false);
+  st.plan++;
+  stopMoving();
+  hideBubble();
+});
+api.on('retry', () => resetBreaker(true)); // tray "Retry now", or a new API key saved
 api.on('note', (text) => { if (st.mode !== 'hidden') say(text); });
 api.on('controls', () => { st.hintUntil = now + 8; });
 api.on('blur', release);

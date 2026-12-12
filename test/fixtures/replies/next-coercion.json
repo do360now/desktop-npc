@@ -1,0 +1,13 @@
+{
+  "name": "numeric strings are not delays",
+  "kind": "tick",
+  "raw": "{\"say\":\"\",\"actions\":[],\"next_check_seconds\":\"120\"}",
+  "expect": {
+    "say": "",
+    "actions": [],
+    "next": 45,
+    "fixes": [
+      "defaulted next"
+    ]
+  }
+}

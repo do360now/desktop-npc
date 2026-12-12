@@ -1,0 +1,17 @@
+{
+  "name": "think-tags",
+  "kind": "tick",
+  "raw": "<think>Maybe {walk} somewhere? {\"no\": 1}</think>\n{\"say\":\"\",\"actions\":[{\"type\":\"move\",\"x\":0.25,\"depth\":0.5}],\"next_check_seconds\":60}",
+  "expect": {
+    "say": "",
+    "actions": [
+      {
+        "type": "move",
+        "x": 0.25,
+        "depth": 0.5
+      }
+    ],
+    "next": 60,
+    "fixes": []
+  }
+}

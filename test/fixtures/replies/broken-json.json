@@ -1,0 +1,6 @@
+{
+  "name": "broken-json",
+  "kind": "typed",
+  "raw": "{\"say\": \"Hi\", \"actions\": [",
+  "expect": null
+}

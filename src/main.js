@@ -1,10 +1,11 @@
-const { app, BrowserWindow, Tray, Menu, globalShortcut, ipcMain, nativeImage, screen, safeStorage, session, systemPreferences } = require('electron');
+const { app, BrowserWindow, Tray, Menu, clipboard, globalShortcut, ipcMain, nativeImage, screen, safeStorage, session, shell, systemPreferences } = require('electron');
 const { spawn } = require('child_process');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const Sprite = require('./sprite.js');
 const brain = require('./brain.js');
+const doctor = require('./doctor.js');
 
 const HOTKEY_SUMMON = 'Control+Alt+N';
 const HOTKEY_TALK = 'Control+Alt+T';
@@ -12,11 +13,19 @@ const HOTKEY_LISTEN = 'Control+Alt+L';
 
 // AI01_SELFTEST=<png path>: run beside an installed copy with a throwaway profile.
 if (process.env.AI01_SELFTEST) app.setPath('userData', path.join(os.tmpdir(), 'ai01-selftest'));
+// AI01_PROFILE=<dir>: keep settings and keys in that folder instead (try a first run, or a second profile).
+if (process.env.AI01_PROFILE) app.setPath('userData', path.resolve(process.env.AI01_PROFILE));
+// electron . --doctor: print the setup check and exit (1 if anything failed).
+const DOCTOR_CLI = process.argv.includes('--doctor');
 
 const MAC = process.platform === 'darwin';
+// AI01_DEBUG_SPEECH=1: log speech timings from the overlay to this console.
+const DEBUG_SPEECH = process.env.AI01_DEBUG_SPEECH === '1';
 
 let overlay = null;
 let settingsWin = null;
+let doctorWin = null;
+let setupWin = null;
 let tray = null;
 let listener = null; // speech-recognition child process while the microphone is on
 let present = false; // is Ai-01 on screen (or on the way in)?
@@ -71,11 +80,17 @@ function runtime(id = brainCfg.active, override = {}) {
   return { id, kind: brain.PRESETS[id].kind, ...providerCfg(id), apiKey: loadKeys()[id] || null, ...override };
 }
 
+// Writing brain.json also ends the first run (see firstRunCheck).
+function saveBrainCfg() {
+  fs.writeFileSync(brainFile(), JSON.stringify(brainCfg, null, 2));
+}
+
 function useBrain(id, change) {
   brainCfg.active = id;
   if (change) brainCfg.providers[id] = { ...brainCfg.providers[id], ...change };
-  fs.writeFileSync(brainFile(), JSON.stringify(brainCfg, null, 2));
-  brain.forget(); // a different mind starts with a clean memory
+  saveBrainCfg();
+  closeSetup(true); // a brain was chosen: the first-run window has done its job
+  resetConversation(); // a different mind starts with a clean memory
   brain.warmUp(runtime());
   refreshTray();
 }
@@ -205,13 +220,131 @@ function openSettings() {
   settingsWin.on('closed', () => { settingsWin = null; });
 }
 
+function openDoctor() {
+  if (doctorWin) return doctorWin.focus();
+  doctorWin = new BrowserWindow({
+    width: 620, height: 700, minimizable: false, maximizable: false,
+    title: 'Ai-01 - Check my setup', autoHideMenuBar: true,
+    webPreferences: { preload: path.join(__dirname, 'preload.js') },
+  });
+  doctorWin.loadFile(path.join(__dirname, 'renderer', 'doctor.html'));
+  doctorWin.on('closed', () => { doctorWin = null; });
+}
+
+// ---- first run: no brain.json yet ----
+// If the brain doesn't answer, offer to set one up instead of only saying
+// "I can't reach my local model". brain.json is written once a choice works.
+let setupDone = false;
+
+function openSetup() {
+  if (setupWin) return setupWin.focus();
+  setupDone = false;
+  setupWin = new BrowserWindow({
+    width: 560, height: 680, resizable: false, minimizable: false, maximizable: false,
+    title: 'Ai-01 - Give Ai-01 a brain', autoHideMenuBar: true,
+    webPreferences: { preload: path.join(__dirname, 'preload.js') },
+  });
+  setupWin.loadFile(path.join(__dirname, 'renderer', 'setup.html'));
+  setupWin.on('closed', () => {
+    setupWin = null;
+    if (!setupDone) send('note', 'When you want to give me a brain, open my tray menu and choose Check my setup, or Brain settings.');
+  });
+}
+
+function closeSetup(done) {
+  if (done) setupDone = true;
+  if (setupWin) setupWin.close();
+}
+
+async function firstRunCheck() {
+  const { results } = await doctor.brainChecks(doctorCtx());
+  if (fs.existsSync(brainFile())) return; // chosen meanwhile, from the tray
+  if (doctor.brainWorks(results)) saveBrainCfg();
+  else openSetup();
+}
+
+// ---- the setup check ----
+let hotkeyState = null; // { all, failed } once the hotkeys have been registered
+
+// How many speech voices the system offers, asked from a hidden page.
+async function voiceCount() {
+  const probe = new BrowserWindow({ show: false, webPreferences: { backgroundThrottling: false } });
+  try {
+    await probe.loadURL('about:blank');
+    return await probe.webContents.executeJavaScript(`new Promise((resolve) => {
+      const count = () => speechSynthesis.getVoices().length;
+      if (count() > 0) return resolve(count());
+      speechSynthesis.addEventListener('voiceschanged', () => resolve(count()), { once: true });
+      setTimeout(() => resolve(count()), 2000);
+    })`);
+  } catch {
+    return null;
+  } finally {
+    probe.destroy();
+  }
+}
+
+// Windows: can the built-in recogniser start, and is there a microphone for it?
+const SPEECH_PROBE = `
+try { Add-Type -AssemblyName System.Speech } catch { '#unavailable'; exit }
+try { $engine = New-Object System.Speech.Recognition.SpeechRecognitionEngine } catch { '#norecognizer'; exit }
+try { $engine.SetInputToDefaultAudioDevice(); '#ok' } catch { '#nomicrophone' }
+`;
+
+function speechProbe() {
+  if (MAC) return Promise.resolve(canListen() ? 'ok' : 'unavailable');
+  return new Promise((resolve) => {
+    const encoded = Buffer.from(SPEECH_PROBE, 'utf16le').toString('base64');
+    const child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', encoded], { windowsHide: true });
+    let out = '';
+    const timer = setTimeout(() => { child.kill(); resolve('error'); }, 20000);
+    child.stdout.on('data', (chunk) => { out += chunk; });
+    child.on('error', () => { clearTimeout(timer); resolve('error'); });
+    child.on('close', () => {
+      clearTimeout(timer);
+      const code = (out.match(/#(\w+)/) || [])[1];
+      resolve(['ok', 'nomicrophone', 'norecognizer', 'unavailable'].includes(code) ? code : 'error');
+    });
+  });
+}
+
+function doctorCtx(rt = runtime()) {
+  const preset = brain.PRESETS[rt.id];
+  const osChecks = process.platform === 'win32' || MAC;
+  return {
+    rt, brain, label: preset.label, needsKey: preset.needsKey,
+    camera: prefs.camera, platform: process.platform,
+    voiceCount,
+    speechProbe: osChecks ? speechProbe : undefined,
+    mediaAccess: osChecks ? (type) => systemPreferences.getMediaAccessStatus(type) : undefined,
+    hotkeys: hotkeyState,
+  };
+}
+
+async function runDoctor() {
+  const ctx = doctorCtx();
+  const results = await doctor.runChecks(ctx);
+  const text = doctor.report(results, {
+    version: app.getVersion(), platform: process.platform, arch: process.arch,
+    brain: `${ctx.label}, ${ctx.rt.model || 'no model chosen'}`, secret: ctx.rt.apiKey,
+  });
+  return { results, report: text, brainWorks: doctor.brainWorks(results) };
+}
+
+// Register the hotkeys and remember which ones another app already holds.
+function registerHotkeys(keys) {
+  const failed = keys.filter(([combo, fn]) => !globalShortcut.register(combo, fn)).map(([combo]) => combo);
+  hotkeyState = { all: keys.map(([combo]) => combo), failed };
+  return failed;
+}
+
 // ---- summon / dismiss ----
 function send(channel, arg) {
   if (overlay) overlay.webContents.send(`npc:${channel}`, arg);
 }
 
 function pushPrefs() {
-  send('prefs', { alive: prefs.alive, voice: prefs.voice, camera: prefs.camera, mac: MAC });
+  send('prefs', { alive: prefs.alive, voice: prefs.voice, camera: prefs.camera, mac: MAC, debugSpeech: DEBUG_SPEECH });
 }
 
 // The overlay ignores the mouse but still receives movement, so the page can tell
@@ -307,6 +440,16 @@ function brainMenu() {
   };
 }
 
+// The brain's health as the overlay last reported it: { ok, code }.
+let brainHealth = { ok: true, code: null };
+const BRAIN_TROUBLE = { auth: 'key not accepted', model: 'model not found' };
+
+function brainRetryItem() {
+  if (brainHealth.ok) return [];
+  const what = BRAIN_TROUBLE[brainHealth.code] || 'not responding';
+  return [{ label: `Brain: ${what} (Retry now)`, click: () => send('retry') }];
+}
+
 function refreshTray() {
   if (!tray) return;
   const flag = (name) => (item) => { prefs[name] = item.checked; pushPrefs(); };
@@ -320,8 +463,10 @@ function refreshTray() {
     { label: 'See (camera)', type: 'checkbox', checked: prefs.camera, click: (item) => setCamera(item.checked) },
     { type: 'separator' },
     brainMenu(),
+    ...brainRetryItem(),
+    { label: 'Check my setup...', click: openDoctor },
     { label: 'Show controls', click: () => { if (!present) summon(); send('controls'); } },
-    { label: 'Start a fresh conversation', click: () => brain.forget() },
+    { label: 'Start a fresh conversation', click: resetConversation },
     { label: MAC ? 'Start at login' : 'Start with Windows', type: 'checkbox', checked: app.getLoginItemSettings().openAtLogin, enabled: app.isPackaged, click: (item) => app.setLoginItemSettings({ openAtLogin: item.checked }) },
     { type: 'separator' },
     { label: 'Quit', click: () => app.quit() },
@@ -356,12 +501,41 @@ ipcMain.on('npc:gone', () => {
   wentAway();
 });
 
+ipcMain.on('npc:brain-state', (_e, state) => {
+  brainHealth = { ok: Boolean(state?.ok), code: state?.code || null };
+  console.warn('[brain] health', brainHealth.ok ? 'ok' : brainHealth.code);
+  refreshTray();
+});
+
 ipcMain.on('npc:camera-failed', () => {
   prefs.camera = false;
   refreshTray();
 });
 
-ipcMain.handle('npc:chat', (_e, event, body) => brain.think(event, body, runtime()));
+// One AbortController per request to the model, so the overlay can cancel a turn.
+const controllers = new Map();
+
+ipcMain.handle('npc:chat', async (_e, event, body, requestId) => {
+  const controller = new AbortController();
+  controllers.set(requestId, controller);
+  try {
+    const result = await brain.think(event, body, runtime(), true, controller.signal);
+    if (result.error) console.warn(`[brain] ${new Date().toISOString().slice(11, 19)} ${event.kind} failed: ${result.error.code}`);
+    return result;
+  } finally {
+    if (controllers.get(requestId) === controller) controllers.delete(requestId);
+  }
+});
+
+ipcMain.on('npc:cancel', (_e, id) => controllers.get(id)?.abort());
+
+// Forget the conversation: nothing already asked may answer into the new one.
+function resetConversation() {
+  for (const controller of controllers.values()) controller.abort();
+  controllers.clear();
+  brain.forget();
+  send('reset');
+}
 
 // ---- Brain settings window ----
 ipcMain.handle('brain:get', () => {
@@ -392,7 +566,10 @@ ipcMain.handle('brain:save', (_e, form) => {
   try {
     const rt = fromForm(form);
     if (form.key !== undefined) saveKey(form.id, String(form.key).trim());
-    if (form.keyOnly) return { ok: true };
+    if (form.keyOnly) {
+      send('retry'); // a new key may be what the brain was missing
+      return { ok: true };
+    }
     useBrain(form.id, { baseUrl: rt.baseUrl, model: rt.model, vision: rt.vision });
     if (form.id === 'ollama') refreshOllamaModels();
     return { ok: true };
@@ -401,11 +578,48 @@ ipcMain.handle('brain:save', (_e, form) => {
   }
 });
 
+// ---- setup check and first-run windows ----
+ipcMain.handle('doctor:run', () => runDoctor());
+ipcMain.on('doctor:setup', openSetup);
+ipcMain.on('app:copy', (_e, text) => clipboard.writeText(String(text).slice(0, 20000)));
+ipcMain.on('setup:ollama-site', () => shell.openExternal('https://ollama.com/download'));
+ipcMain.on('setup:cloud', openSettings);
+ipcMain.on('setup:later', () => closeSetup(false));
+// "Check again": does Ollama on this computer answer now? If it does, use it.
+ipcMain.handle('setup:check', async () => {
+  const { results } = await doctor.brainChecks(doctorCtx(runtime('ollama')));
+  const ok = doctor.brainWorks(results);
+  if (ok) {
+    useBrain('ollama'); // saves brain.json and closes this window
+    send('retry');
+    send('note', 'I have a brain now. Thank you!');
+  }
+  return { ok, results, model: providerCfg('ollama').model };
+});
+ipcMain.handle('setup:get', () => ({ model: providerCfg('ollama').model }));
+
+// ---- electron . --doctor ----
+async function doctorCli(alone) {
+  loadBrainCfg();
+  if (alone) {
+    registerHotkeys([[HOTKEY_SUMMON, () => {}], [HOTKEY_TALK, () => {}], [HOTKEY_LISTEN, () => {}]]);
+    globalShortcut.unregisterAll();
+  }
+  const { results, report } = await runDoctor();
+  process.stdout.write(`${report}\n`);
+  app.exit(results.some((r) => r.status === 'fail') ? 1 : 0);
+}
+
 // ---- lifecycle ----
-if (!app.requestSingleInstanceLock()) {
+if (DOCTOR_CLI) {
+  // A running Ai-01 holds the hotkeys, so they are only checked when it isn't running.
+  const alone = app.requestSingleInstanceLock({ doctor: true });
+  app.on('window-all-closed', () => { /* the voice probe window closing must not quit early */ });
+  app.whenReady().then(() => doctorCli(alone));
+} else if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
-  app.on('second-instance', summon);
+  app.on('second-instance', (_e, _argv, _cwd, data) => { if (!data?.doctor) summon(); });
 
   app.whenReady().then(() => {
     // The only web content is our own local pages; the one permission they may
@@ -414,6 +628,7 @@ if (!app.requestSingleInstanceLock()) {
     session.defaultSession.setPermissionCheckHandler((_wc, permission) => permission === 'media' && prefs.camera);
 
     if (MAC) app.dock.hide(); // a menu-bar app: no Dock icon
+    const firstRun = !fs.existsSync(brainFile());
     loadBrainCfg();
     brain.warmUp(runtime());
     createOverlay();
@@ -423,13 +638,16 @@ if (!app.requestSingleInstanceLock()) {
     refreshTray();
     refreshOllamaModels();
 
-    const failed = [[HOTKEY_SUMMON, toggle], [HOTKEY_TALK, talk], [HOTKEY_LISTEN, () => setListening(!prefs.listen)]]
-      .filter(([keys, fn]) => !globalShortcut.register(keys, fn))
-      .map(([keys]) => keys);
+    const failed = registerHotkeys([[HOTKEY_SUMMON, toggle], [HOTKEY_TALK, talk], [HOTKEY_LISTEN, () => setListening(!prefs.listen)]]);
     if (failed.length) console.warn('Could not register hotkeys (in use by another app):', failed.join(', '));
 
     screen.on('display-metrics-changed', fitOverlayToDisplay);
-    overlay.webContents.once('did-finish-load', () => { pushPrefs(); summon(); });
+    overlay.webContents.once('did-finish-load', () => {
+      pushPrefs();
+      summon();
+      if (firstRun && !process.env.AI01_SELFTEST) firstRunCheck();
+    });
+    if (DEBUG_SPEECH) overlay.webContents.on('console-message', (e) => { if (String(e.message).startsWith('[speech]')) console.log(e.message); });
 
     // AI01_SELFTEST=<png path>: start silently, save a picture of the overlay after a few seconds, then quit.
     if (process.env.AI01_SELFTEST) {

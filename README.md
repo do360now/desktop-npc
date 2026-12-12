@@ -33,14 +33,17 @@ type to it, talk to it, and let it see you through the camera.
 
 ## Install
 
-There are no ready-made downloads yet; build a package with the steps under
-[Build from source](#build-from-source), then:
+Download the installer from the [latest release](https://github.com/do360now/desktop-npc/releases/latest),
+or build it yourself with the steps under [Build from source](#build-from-source).
+Each release lists `SHA256SUMS.txt` to check the downloads against.
 
 **Windows:** run `Ai-01-Setup-<version>.exe`. It isn't code-signed, so SmartScreen
 warns on first run (More info > Run anyway). Ai-01 appears in the system tray.
 
 **macOS:** open `Ai-01-<version>-mac-<arch>.dmg` and drag Ai-01 to Applications. It
-isn't signed or notarised, so the first time, right-click the app and choose Open.
+isn't signed or notarised, so the first time, right-click the app and choose Open
+(if macOS still refuses: System Settings > Privacy & Security > Open Anyway). The
+download is for Apple silicon Macs; on an Intel Mac, build from source.
 Ai-01 lives in the menu bar and has no Dock icon.
 
 ## Give it a brain
@@ -61,6 +64,23 @@ To use something else, open the tray menu and choose **Brain**:
 
 Brain settings can fetch the list of models a provider offers, and has a Test button
 to try a brain before switching to it.
+
+The first time Ai-01 starts, if it can't reach a brain, it opens **Give Ai-01 a brain**:
+the Ollama download link and the `ollama pull` command, Brain settings for a cloud
+provider, or Later.
+
+## If something doesn't work
+
+Open the tray menu and choose **Check my setup...**. Ai-01 checks the brain (is it
+running, is the model installed, is there an API key, does it answer a test question),
+the voices, speech recognition, microphone and camera permission, and the hotkeys, and
+says how to fix each problem. **Copy report** copies the result as plain text; it has no
+API keys and no conversation, and nothing is sent anywhere. The only thing the check
+sends is the test question, to the brain you chose.
+
+From source, `npm run doctor` prints the same report and exits with code 1 if anything
+failed. `AI01_PROFILE=<folder>` keeps settings and keys in that folder instead of your
+usual profile, to try a first run.
 
 ## Using it
 
@@ -86,6 +106,7 @@ The tray menu (menu bar on a Mac) has the rest:
 | Listen (microphone) | Ai-01 hears what you say. |
 | See (camera) | Ai-01 gets a camera picture with each thing it's asked. Needs a model that understands images. |
 | Brain | Choose the model. |
+| Check my setup... | See what works and how to fix what doesn't (above). |
 | Show controls | Show the key list for a few seconds. |
 | Start a fresh conversation | Clear what Ai-01 remembers of the conversation. |
 
@@ -137,6 +158,10 @@ Early and experimental.
 - Listening on Windows uses the built-in offline speech recognition, which is rough.
 - Small local models sometimes repeat your words back instead of answering. A larger
   model behaves better.
+- 0.4.0 made it steadier: nothing you type or say while it thinks is lost, its first
+  word is no longer clipped, it keeps your conversation through long quiet spells, and
+  when its brain stops answering it backs off and offers **Brain: ... (Retry now)** in
+  the tray instead of retrying over and over.
 
 ## How it's put together
 
@@ -146,6 +171,7 @@ Ai-01 is an [Electron](https://www.electronjs.org) app.
 | --- | --- |
 | `src/main.js` | The overlay window, tray menu, shortcuts, settings, and the microphone |
 | `src/brain.js` | The link between a model and the body: what the model is told, and how its answer becomes speech and actions |
+| `src/doctor.js` | Check my setup: the checks and the report |
 | `src/renderer/npc.js` | The body: movement, depth, jumping, animation, the speech bubble, and the controls |
 | `src/sprite.js` | The pixel art, drawn in code |
 | `mac/listen.swift` | Speech recognition on the Mac |

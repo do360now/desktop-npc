@@ -1,0 +1,6 @@
+{
+  "name": "missing-say",
+  "kind": "typed",
+  "raw": "{\"actions\":[{\"type\":\"wave\",\"x\":0,\"depth\":0}],\"next_check_seconds\":30}",
+  "expect": null
+}
