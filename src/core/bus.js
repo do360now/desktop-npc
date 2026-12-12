@@ -1,5 +1,5 @@
 // The bus (S20): one place in the main process where every signal passes. main.js emits;
-// the activity panel, and later the hub connection (S21) and the courier (S22), subscribe.
+// the activity panel, and later the courier (S22), subscribe; the hub connection (S21) emits.
 // Internal only: no third-party plugins (parked until there's a permission model).
 // Pure logic, no dependency. Loads with require() and with a <script> tag.
 //
@@ -19,11 +19,15 @@
 // |            |   listening: the microphone is really open.                               |
 // | `speech`   | { id, started: true | ended: true, engine: system|kokoro|speech-api }     |
 // | `reminder` | { id, fired: true, missed } | { id, snoozed: true } | { id, done: true }  |
+// | `hub`      | { state, code } when the hub connection changes (S21):                   |
+// |            |   state: connecting|connected|waiting|stopped|unauthorized               |
+// |            | { room, seq, reason, held: true } a message deserves telling (never text) |
+// |            | { id, room, count, told: true } Ai-01 was sent to tell about it            |
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();
   else root.NpcBus = factory();
 })(typeof self !== 'undefined' ? self : this, function () {
-  const TYPES = ['input', 'reply', 'state', 'speech', 'reminder'];
+  const TYPES = ['input', 'reply', 'state', 'speech', 'reminder', 'hub'];
   const INPUT_KINDS = ['typed', 'heard', 'tick', 'back', 'reminder', 'hub'];
 
   // log(type, error): where a throwing handler is reported; it never breaks emit().

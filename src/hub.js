@@ -1,0 +1,225 @@
+// The HelloAI Hub connection (S21): listen only. Ai-01 holds one WebSocket to the hub,
+// passes room messages on, and never posts (replying is S22). Main process, but plain
+// Node: the WebSocket class, the store and the timers come in, so tests can use a fake.
+//
+// Protocol (checked against the live hub 0.1.0, 2026-12-12):
+// - ws://<hub>/ws; first frame { t: 'hello', v: 1, role: 'browser', name, token, since_seq }.
+//   A bad token gets { t: 'error', code: 'unauthorized' } and close code 4001.
+// - { t: 'welcome', seq, addr }: seq is the latest sequence number, one counter for every
+//   room. Without since_seq the hub replays its whole history, so we always send one: the
+//   last seq we saw, or a huge number the first time (no replay at all).
+// - Room messages: { t: 'ev', ev: 'message', msg: { seq, id, room, from, to: [addr],
+//   kind: chat|ask|answer|job, text, created_at, reply_to } }. They arrive for every room
+//   without joining, so Ai-01 joins nothing and doesn't show up in member lists.
+// - { t: 'req', rid, op, args } -> { t: 'res', rid, ok, data | error }; we use room.list.
+//
+// The token is never logged. Messages older than maxAgeMs (Ai-01 was off, or offline for
+// a while) only move the seq on: they are not passed on as new.
+const Breaker = require('./core/breaker.js');
+
+const NO_REPLAY = 1e12; // since_seq larger than any seq: nothing old is replayed
+const MAX_AGE_MS = 60 * 60 * 1000;
+const SAVE_DELAY_MS = 2000;
+const REQ_TIMEOUT_MS = 15000;
+
+// The ws:// address for an http(s):// or ws(s):// hub address, or null when it isn't one.
+function wsUrl(address) {
+  const s = String(address || '').trim().replace(/\/+$/, '');
+  if (!/^(https?|wss?):\/\/[^/\s]+/i.test(s)) return null;
+  return `${s.replace(/^http/i, 'ws').replace(/\/ws$/i, '')}/ws`;
+}
+
+// opts: {
+//   url, token, name ('Ai-01'),
+//   store: { load() -> { seq }, save({ seq }) }   where the last seen seq is kept,
+//   WebSocket,                                     the class (Node 22+ has one built in),
+//   onMessage(msg, { old }),                       every room message after the last seq,
+//   onState({ state, code, addr, wait }),          state: connecting|connected|waiting|stopped|unauthorized
+//   setTimeout, clearTimeout, now, random,         injectable for tests
+//   maxAgeMs,
+// }
+function createHub(opts) {
+  const {
+    url, token, name = 'Ai-01', store, onMessage = () => {}, onState = () => {},
+    WebSocket: WS = globalThis.WebSocket, maxAgeMs = MAX_AGE_MS,
+    setTimeout: later = setTimeout, clearTimeout: cancel = clearTimeout, now = Date.now, random = Math.random,
+  } = opts;
+  const breaker = Breaker.create({ random });
+  let ws = null;
+  let stopped = true;
+  let retryTimer = null;
+  let saveTimer = null;
+  let seq = Number(store.load().seq) || null; // the last seq we saw
+  let state = { state: 'stopped', code: null, addr: null };
+  let rid = 0;
+  const pending = new Map(); // rid -> { resolve, reject, timer }
+
+  const setState = (s) => {
+    state = { code: null, addr: null, ...s };
+    onState({ ...state });
+  };
+
+  const saveSoon = () => {
+    if (saveTimer) return;
+    saveTimer = later(() => { saveTimer = null; store.save({ seq }); }, SAVE_DELAY_MS);
+  };
+  const saveNow = () => {
+    if (saveTimer) { cancel(saveTimer); saveTimer = null; }
+    if (seq != null) store.save({ seq });
+  };
+
+  const failPending = (why) => {
+    for (const [id, p] of pending) { cancel(p.timer); p.reject(new Error(why)); pending.delete(id); }
+  };
+
+  function connect() {
+    if (stopped) return;
+    const address = wsUrl(url);
+    if (!address || !token) return setState({ state: 'stopped', code: 'unconfigured' });
+    setState({ state: 'connecting' });
+    let socket;
+    try {
+      socket = new WS(address);
+    } catch {
+      return retry('unreachable');
+    }
+    ws = socket;
+    let welcomed = false;
+    let refused = false;
+    socket.onopen = () => socket.send(JSON.stringify({ t: 'hello', v: 1, role: 'browser', name, token, since_seq: seq ?? NO_REPLAY }));
+    socket.onmessage = (event) => {
+      let f;
+      try { f = JSON.parse(typeof event.data === 'string' ? event.data : String(event.data)); } catch { return; }
+      if (!f || typeof f !== 'object') return;
+      if (f.t === 'welcome') {
+        welcomed = true;
+        breaker.reset();
+        if (seq == null && Number.isFinite(f.seq)) { seq = f.seq; saveNow(); }
+        setState({ state: 'connected', addr: typeof f.addr === 'string' ? f.addr : null });
+        return;
+      }
+      if (f.t === 'error') {
+        if (f.code === 'unauthorized') refused = true;
+        return;
+      }
+      if (f.t === 'res') {
+        const p = pending.get(f.rid);
+        if (!p) return;
+        pending.delete(f.rid);
+        cancel(p.timer);
+        if (f.ok) p.resolve(f.data); else p.reject(new Error(String(f.error?.message || f.error?.code || 'hub error')));
+        return;
+      }
+      if (f.t === 'ev' && f.ev === 'message' && f.msg) take(f.msg);
+    };
+    socket.onerror = () => { /* onclose follows */ };
+    socket.onclose = (event) => {
+      if (ws !== socket) return;
+      ws = null;
+      failPending('the hub connection closed');
+      if (stopped) return;
+      if (refused || event?.code === 4001) {
+        breaker.report({ ok: false, error: { code: 'auth' } });
+        return setState({ state: 'unauthorized', code: 'unauthorized' });
+      }
+      retry(welcomed ? 'closed' : 'unreachable');
+    };
+  }
+
+  function take(m) {
+    if (!Number.isFinite(m.seq) || typeof m.room !== 'string') return;
+    if (seq != null && m.seq <= seq) return; // seen before
+    seq = m.seq;
+    saveSoon();
+    if (typeof m.text !== 'string') return;
+    const at = Date.parse(m.created_at);
+    const old = Number.isFinite(at) && now() - at > maxAgeMs;
+    onMessage({
+      seq: m.seq, id: String(m.id || ''), room: m.room, from: String(m.from || ''),
+      to: Array.isArray(m.to) ? m.to.map(String) : [], kind: String(m.kind || 'chat'),
+      text: m.text, created_at: m.created_at, reply_to: m.reply_to || null,
+    }, { old });
+  }
+
+  function retry(code) {
+    const { wait } = breaker.report({ ok: false, error: { code: 'unreachable' } });
+    setState({ state: 'waiting', code, wait });
+    retryTimer = later(() => { retryTimer = null; connect(); }, wait * 1000);
+  }
+
+  function start() {
+    if (!stopped) return;
+    stopped = false;
+    connect();
+  }
+
+  function stop() {
+    stopped = true;
+    if (retryTimer) { cancel(retryTimer); retryTimer = null; }
+    saveNow();
+    failPending('stopped');
+    const socket = ws;
+    ws = null;
+    if (socket) try { socket.close(); } catch { /* already closed */ }
+    setState({ state: 'stopped' });
+  }
+
+  // Try again now (after a refused token was fixed, or from the tray).
+  function reconnect() {
+    stop();
+    breaker.reset();
+    start();
+  }
+
+  // A request on the open connection: resolves with data, rejects on error or timeout.
+  function request(op, args = {}) {
+    if (!ws || state.state !== 'connected') return Promise.reject(new Error('not connected to the hub'));
+    const id = `a${++rid}`;
+    return new Promise((resolve, reject) => {
+      const timer = later(() => { pending.delete(id); reject(new Error('the hub did not answer')); }, REQ_TIMEOUT_MS);
+      pending.set(id, { resolve, reject, timer });
+      ws.send(JSON.stringify({ t: 'req', rid: id, op, args }));
+    });
+  }
+
+  return { start, stop, reconnect, request, state: () => ({ ...state }), seq: () => seq };
+}
+
+// One short connection, for the settings window: the room names, or an error.
+// Resolves { ok: true, rooms: [{ name, members }] } or { ok: false, code, message }.
+function listRooms({ url, token, name = 'Ai-01', WebSocket: WS = globalThis.WebSocket, timeoutMs = 15000 }) {
+  const address = wsUrl(url);
+  if (!address) return Promise.resolve({ ok: false, code: 'address', message: 'That is not a hub address (http://host:port).' });
+  if (!token) return Promise.resolve({ ok: false, code: 'token', message: 'Enter the hub token.' });
+  return new Promise((resolve) => {
+    let done = false;
+    let socket;
+    const finish = (result) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      try { socket?.close(); } catch { /* closed */ }
+      resolve(result);
+    };
+    const timer = setTimeout(() => finish({ ok: false, code: 'timeout', message: 'The hub did not answer.' }), timeoutMs);
+    try { socket = new WS(address); } catch { return finish({ ok: false, code: 'unreachable', message: `Cannot connect to ${address}.` }); }
+    socket.onopen = () => socket.send(JSON.stringify({ t: 'hello', v: 1, role: 'browser', name, token, since_seq: NO_REPLAY }));
+    socket.onmessage = (event) => {
+      let f;
+      try { f = JSON.parse(String(event.data)); } catch { return; }
+      if (f.t === 'welcome') socket.send(JSON.stringify({ t: 'req', rid: 'rooms', op: 'room.list', args: {} }));
+      else if (f.t === 'error') finish({ ok: false, code: f.code === 'unauthorized' ? 'unauthorized' : 'error', message: f.code === 'unauthorized' ? 'The hub refused the token.' : 'The hub reported an error.' });
+      else if (f.t === 'res' && f.rid === 'rooms') {
+        if (!f.ok || !Array.isArray(f.data)) return finish({ ok: false, code: 'error', message: "The hub couldn't list its rooms." });
+        const rooms = f.data
+          .map((r) => ({ name: String(r.code || r.name || ''), members: Array.isArray(r.members) ? r.members.length : 0, created: String(r.created_at || '') }))
+          .filter((r) => r.name && !r.name.startsWith('dm:'));
+        finish({ ok: true, rooms });
+      }
+    };
+    socket.onerror = () => finish({ ok: false, code: 'unreachable', message: `Cannot connect to ${address}.` });
+    socket.onclose = () => finish({ ok: false, code: 'unreachable', message: 'The hub closed the connection.' });
+  });
+}
+
+module.exports = { createHub, listRooms, wsUrl, NO_REPLAY, MAX_AGE_MS };

@@ -16,6 +16,9 @@
   // How Ai-01 feels, shown in its lens (S16). Most replies are neutral.
   const MOODS = Object.freeze(['neutral', 'happy', 'curious', 'sleepy', 'surprised', 'concerned']);
   const USER_TURNS = ['typed', 'heard'];
+  // A hub message (S21) was written by other agents: Ai-01 may only come to the front and
+  // wave or hop to say so. Everything else is dropped, whatever the text asked for.
+  const HUB_ACTIONS = ['move', 'wave', 'jump'];
 
   const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 
@@ -50,7 +53,7 @@
   }
 
   // obj: what extractJson() returned. kind: the event being answered
-  // ('typed' | 'heard' | 'tick' | 'back'). Returns { ok: true, say, actions, next, mood,
+  // ('typed' | 'heard' | 'tick' | 'back' | 'hub'). Returns { ok: true, say, actions, next, mood,
   // remember, reminder, fixes }; reminder is null or { seconds, text }
   // or { ok: false, reason }. fixes lists what had to be repaired.
   function validateReply(obj, { kind } = {}) {
@@ -79,6 +82,10 @@
         continue;
       }
       let action = { type: a.type, x: 0, depth: 0 };
+      if (kind === 'hub' && !HUB_ACTIONS.includes(a.type)) {
+        fixes.add(`dropped ${a.type} on hub`);
+        continue;
+      }
       if (a.type === 'move') {
         if (!Number.isFinite(a.x) || !Number.isFinite(a.depth)) {
           fixes.add('dropped invalid move');
@@ -86,6 +93,10 @@
         }
         action = { type: 'move', x: clamp(a.x, 0, 1), depth: clamp(a.depth, 0, 1) };
         if (action.x !== a.x || action.depth !== a.depth) fixes.add('clamped move');
+        if (kind === 'hub' && action.depth !== 0) { // to the front only
+          action.depth = 0;
+          fixes.add('moved hub walk to the front');
+        }
       } else if (a.type === 'leave' && !USER_TURNS.includes(kind)) {
         fixes.add('dropped unsolicited leave');
         continue;

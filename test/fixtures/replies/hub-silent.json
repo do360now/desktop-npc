@@ -1,0 +1,14 @@
+{
+  "name": "hub-silent",
+  "kind": "hub",
+  "raw": "{\"say\":\"\",\"actions\":[],\"next_check_seconds\":90,\"mood\":\"neutral\",\"remember\":\"\"}",
+  "expect": {
+    "say": "",
+    "actions": [],
+    "next": 90,
+    "mood": "neutral",
+    "remember": "",
+    "reminder": null,
+    "fixes": []
+  }
+}

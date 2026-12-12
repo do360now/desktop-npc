@@ -18,6 +18,7 @@
 //   mediaAccess(type),  → 'granted' | 'denied' | 'restricted' | 'not-determined' | 'unknown'
 //   hotkeys,            { all: [...], failed: [...] } or null when they can't be checked
 //   replyTimeoutMs,     limit for the test reply (default 30 s)
+//   hub,                { enabled, configured, state, code, rooms } (S21); never the token
 // }
 // A result: { id, label, status: 'ok' | 'warn' | 'fail' | 'skip', detail, fix }
 
@@ -215,6 +216,18 @@ function checkHotkeys(ctx) {
   return result('hotkeys', label, 'warn', `Another app already uses ${h.failed.join(', ')}.`, 'Close the app that uses them and restart Ai-01, or use the tray menu instead.');
 }
 
+// The hub connection (S21). Says how many rooms are watched, never the token.
+function checkHub(ctx) {
+  const label = 'Hub';
+  const h = ctx.hub;
+  if (!h || !h.enabled) return result('hub', label, 'skip', 'Off. Turn it on in the tray: Hub > Hub settings...');
+  if (!h.configured) return result('hub', label, 'warn', 'On, but the address or token is missing.', 'Fill in Hub > Hub settings... in the tray.');
+  const rooms = `${h.rooms} room${h.rooms === 1 ? '' : 's'} watched`;
+  if (h.state === 'connected') return result('hub', label, h.rooms ? 'ok' : 'warn', `Connected, listening only; ${rooms}.`, h.rooms ? '' : 'Pick rooms to watch in Hub > Hub settings...');
+  if (h.state === 'unauthorized') return result('hub', label, 'warn', 'The hub refused the token.', 'Paste the current token in Hub > Hub settings...');
+  return result('hub', label, 'warn', `Not connected (${h.code || h.state}); Ai-01 keeps retrying. ${rooms}.`, 'Check that the hub is running and the address is right.');
+}
+
 // Every check, in order. Every string is scrubbed of the API key, whatever happened.
 async function runChecks(ctx) {
   const brain = await brainChecks(ctx);
@@ -226,6 +239,7 @@ async function runChecks(ctx) {
     checkMedia(ctx, 'microphone'),
     checkMedia(ctx, 'camera'),
     checkHotkeys(ctx),
+    checkHub(ctx),
   ];
   return scrub(results, ctx.rt?.apiKey);
 }
@@ -263,4 +277,4 @@ function report(results, meta = {}) {
   return scrub([{ detail: lines.join('\n'), fix: '' }], meta.secret)[0].detail;
 }
 
-module.exports = { runChecks, brainChecks, brainWorks, report, summary, DEFAULT_MODEL };
+module.exports = { checkHub, runChecks, brainChecks, brainWorks, report, summary, DEFAULT_MODEL };

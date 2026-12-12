@@ -20,6 +20,8 @@ const Kokoro = require('./voice/kokoro.js');
 const SpeechApi = require('./voice/speech-api.js');
 const WinCtx = require('./core/winctx.js');
 const { createWindowWatch, helperCommand } = require('./windows.js');
+const Hub = require('./hub.js');
+const HubPolicy = require('./core/hubpolicy.js');
 
 const HOTKEY_SUMMON = 'Control+Alt+N';
 const HOTKEY_TALK = 'Control+Alt+T';
@@ -659,6 +661,7 @@ function doctorCtx(rt = runtime()) {
     listen: { mode: LISTEN_LABELS[listenMode === 'off' ? listenLast : listenMode] + (listenMode === 'off' ? ' when on (now off)' : ''), lang: listenLang(), langName: Voices.languageName(listenLang()) },
     mediaAccess: osChecks ? (type) => systemPreferences.getMediaAccessStatus(type) : undefined,
     hotkeys: hotkeyState,
+    hub: { enabled: hubCfg.enabled, configured: hubConfigured(), state: hubState.state, code: hubState.code, rooms: Object.keys(hubCfg.rooms).length },
   };
 }
 
@@ -883,6 +886,7 @@ function refreshTray() {
       { label: 'App context and private apps...', click: openApps },
     ] : []),
     { type: 'separator' },
+    hubMenu(),
     brainMenu(),
     ...brainRetryItem(),
     { label: 'Activity...', click: openActivity },
@@ -970,9 +974,17 @@ function emitReply(id, event, role, rt, started, result) {
 }
 
 ipcMain.handle('npc:chat', async (_e, event, body, requestId) => {
+  // A hub turn (S21): the overlay names the notice; main fills in the message it holds.
+  // Nothing else from the page goes with it (no picture, no clipboard).
+  if (event?.kind === 'hub') {
+    const n = hubNotes.get(String(event.hub));
+    if (!n) return { ok: false, say: '', actions: [], next: 0, error: { code: 'gone' } };
+    hubNotes.delete(String(event.hub));
+    event = { kind: 'hub', room: n.room, from: n.from, text: n.text, count: n.count };
+  }
   const controller = new AbortController();
   controllers.set(requestId, controller);
-  const role = Activity.roleFor(event.kind); // ticks and welcome-backs: the idle brain
+  const role = Activity.roleFor(event.kind); // ticks, welcome-backs and hub notices: the idle brain
   const rt = runtime(role);
   const started = Date.now();
   bus.emit('input', { id: requestId, kind: event.kind, at: started });
@@ -1390,6 +1402,7 @@ function setDucked(on) {
   ducked = on;
   duckOverride = false;
   console.log(`[screens] full screen ${on ? 'on: stepping out' : 'off'}`);
+  if (!on) setTimeout(pumpHub, 0); // hub notices held during full screen
   if (on) {
     if (present) stepOut(false);
   } else if (present && !stepping) reenter();
@@ -1427,6 +1440,162 @@ ipcMain.handle('apps:save', (_e, form) => {
   return { ok: true, exclusions: screensCfg.exclusions };
 });
 
+// ---- the hub (S21): listen to HelloAI Hub rooms, tell the user when one needs them ----
+// Off until configured. Listen only: Ai-01 joins nothing and posts nothing. The token is
+// kept with the API keys (saveKey('hub', ...)), never logged, never in a report or export.
+// Room text is untrusted: it stays in main (hubNotes) until the brain summarises it, and
+// reply.js lets a hub turn only walk to the front, wave and hop.
+const HUB_DEFAULTS = { enabled: false, url: '', me: 'cmc', handoffs: true, rooms: {}, seq: null };
+let hubCfg = { ...HUB_DEFAULTS };
+let hubStore = null;
+let hub = null;
+let hubState = { state: 'stopped', code: 'unconfigured' };
+let hubTimer = null;
+const hubAuthors = HubPolicy.createAuthors();
+const hubGate = HubPolicy.createGate();
+const hubNotes = new Map(); // id -> { room, from, text, count }: waiting for the overlay to ask about it
+let hubNoteId = 0;
+
+function loadHubCfg() {
+  hubStore = jsonStore(path.join(app.getPath('userData'), 'hub.json'), HUB_DEFAULTS);
+  hubCfg = normalizeHubCfg(hubStore.load());
+}
+
+function normalizeHubCfg(c) {
+  const rooms = {};
+  for (const [name, r] of Object.entries(c?.rooms && typeof c.rooms === 'object' ? c.rooms : {})) {
+    if (typeof name === 'string' && name && !name.startsWith('dm:')) rooms[name.slice(0, 120)] = { mute: Boolean(r?.mute), everything: Boolean(r?.everything) };
+  }
+  return {
+    enabled: Boolean(c?.enabled), url: String(c?.url || '').trim().slice(0, 300), me: String(c?.me ?? 'cmc').slice(0, 300),
+    handoffs: c?.handoffs !== false, rooms, seq: Number.isFinite(c?.seq) ? c.seq : null,
+  };
+}
+
+const saveHubCfg = () => hubStore?.save(hubCfg);
+const hubConfigured = () => Boolean(hubCfg.enabled && Hub.wsUrl(hubCfg.url) && loadKeys().hub);
+const hubPolicyCfg = () => ({ me: hubCfg.me, self: ['Ai-01', hubState.addr].filter(Boolean), handoffs: hubCfg.handoffs, rooms: hubCfg.rooms });
+
+function startHub() {
+  hub?.stop();
+  hub = null;
+  if (!hubConfigured()) {
+    setHubState({ state: 'stopped', code: hubCfg.enabled ? 'unconfigured' : 'off' });
+    return;
+  }
+  hub = Hub.createHub({
+    url: hubCfg.url, token: loadKeys().hub, name: 'Ai-01',
+    store: { load: () => ({ seq: hubCfg.seq }), save: ({ seq }) => { hubCfg.seq = seq; saveHubCfg(); } },
+    onState: setHubState,
+    onMessage: onHubMessage,
+  });
+  hub.start();
+}
+
+function setHubState(s) {
+  const changed = s.state !== hubState.state || s.code !== hubState.code;
+  hubState = { ...hubState, ...s };
+  if (!changed) return;
+  if (s.state !== 'connecting') console.log(`[hub] ${s.state}${s.code ? ` (${s.code})` : ''}${s.wait ? `, retry in ${Math.round(s.wait)}s` : ''}`);
+  bus.emit('hub', { state: s.state, code: s.code || null });
+  refreshTray();
+}
+
+function onHubMessage(msg, { old }) {
+  hubAuthors.add(msg.id, msg.from);
+  if (old) return; // from before Ai-01 was listening: not news
+  const reason = HubPolicy.reason(msg, hubPolicyCfg(), hubAuthors.get);
+  if (!reason) return;
+  console.log(`[hub] #${msg.seq} in ${msg.room}: ${reason}`); // never the text
+  bus.emit('hub', { room: msg.room, seq: msg.seq, reason, held: true });
+  hubGate.push({ room: msg.room, reason, from: msg.from, text: msg.text, seq: msg.seq });
+  pumpHub();
+}
+
+// Hand what may be told now to the overlay; wait while the user is away or a full-screen
+// app is up. A room told about less than 10 minutes ago waits its turn (hubpolicy.js).
+function pumpHub() {
+  if (hubTimer) { clearTimeout(hubTimer); hubTimer = null; }
+  const blocked = presence.state.state === 'away' || ducked || !overlay;
+  for (const { room, count, item } of hubGate.due(Date.now(), { blocked })) {
+    const id = `h${++hubNoteId}`;
+    hubNotes.set(id, { room, from: item.from, text: item.text, count });
+    if (hubNotes.size > 10) hubNotes.delete(hubNotes.keys().next().value);
+    bus.emit('hub', { id, room, count, told: true });
+    if (!present) summon({ auto: true });
+    // the overlay gets the room and a plain fallback line, never the message text
+    const who = String(item.from).split('@')[0].replace(/^guest-/, '');
+    send('hub', { id, room, fallback: count > 1 ? `${count} new messages in ${room}.` : `New message in ${room} from ${who}.` });
+  }
+  const at = hubGate.nextAt();
+  if (at !== null && !blocked) hubTimer = setTimeout(pumpHub, Math.max(1000, at - Date.now()));
+}
+
+function setHubRoom(room, change) {
+  if (!hubCfg.rooms[room]) return;
+  hubCfg.rooms[room] = { ...hubCfg.rooms[room], ...change };
+  if (change.mute) hubGate.mute(room);
+  saveHubCfg();
+  refreshTray();
+}
+
+function hubLabel() {
+  if (!hubCfg.enabled) return 'off';
+  const s = hubState;
+  if (s.code === 'unconfigured') return 'not set up';
+  return { connected: 'connected', connecting: 'connecting', waiting: 'offline, retrying', unauthorized: 'token refused', stopped: 'off' }[s.state] || s.state;
+}
+
+function hubMenu() {
+  const rooms = Object.keys(hubCfg.rooms).sort();
+  return {
+    label: `Hub: ${hubLabel()}`,
+    submenu: [
+      { label: 'Hub settings...', click: openHub },
+      ...(hubState.state === 'waiting' || hubState.state === 'unauthorized' ? [{ label: 'Try the hub again now', click: () => hub?.reconnect() }] : []),
+      { type: 'separator' },
+      { label: 'Tell me about handoffs', type: 'checkbox', checked: hubCfg.handoffs, click: (item) => { hubCfg.handoffs = item.checked; saveHubCfg(); } },
+      ...(rooms.length ? [{ label: 'Mute a room:', enabled: false }] : [{ label: 'No rooms watched yet', enabled: false }]),
+      ...rooms.map((room) => ({ label: room, type: 'checkbox', checked: hubCfg.rooms[room].mute, click: (item) => setHubRoom(room, { mute: item.checked }) })),
+    ],
+  };
+}
+
+let hubWin = null;
+function openHub() {
+  if (hubWin) return hubWin.focus();
+  hubWin = new BrowserWindow({
+    width: 560, height: 760, minimizable: false, maximizable: false,
+    title: 'Ai-01 - Hub', autoHideMenuBar: true,
+    webPreferences: { preload: path.join(__dirname, 'preload.js') },
+  });
+  hubWin.loadFile(path.join(__dirname, 'renderer', 'hub.html'));
+  hubWin.on('closed', () => { hubWin = null; });
+}
+
+ipcMain.handle('hub:get', () => ({
+  enabled: hubCfg.enabled, url: hubCfg.url, me: hubCfg.me, handoffs: hubCfg.handoffs, rooms: hubCfg.rooms,
+  hasToken: Boolean(loadKeys().hub), state: hubLabel(), addr: hubState.addr || null,
+}));
+// form: { url, token? } (no token: the saved one). The room list, for the picker.
+ipcMain.handle('hub:rooms', (_e, form) => Hub.listRooms({
+  url: String(form?.url || hubCfg.url), token: form?.token ? String(form.token).trim() : loadKeys().hub,
+}));
+// form: { enabled, url, token? ('' clears it, undefined keeps it), me, handoffs, rooms }
+ipcMain.handle('hub:save', (_e, form) => {
+  if (form?.token !== undefined) saveKey('hub', String(form.token).trim());
+  const next = normalizeHubCfg({ ...form, seq: hubCfg.seq });
+  if (next.enabled && !Hub.wsUrl(next.url)) return { ok: false, message: 'That is not a hub address (for example http://192.168.1.71:3300).' };
+  hubCfg = next;
+  for (const room of Object.keys(hubCfg.rooms)) if (hubCfg.rooms[room].mute) hubGate.mute(room);
+  saveHubCfg();
+  startHub();
+  refreshTray();
+  return { ok: true };
+});
+
+ipcMain.on('npc:hub-done', () => pumpHub());
+
 // ---- presence: pause when nobody's there (S08) ----
 // Locked, asleep or idle 20 minutes: away, and the overlay stops thinking; idle 10
 // minutes: slow. Idle time counts only keyboard and mouse, so a long video looks idle.
@@ -1437,6 +1606,7 @@ function applyPresence(change) {
   console.warn(`[presence] ${new Date().toISOString().slice(11, 19)} ${change.state} (${change.reason}, away ${change.awaySeconds}s${change.back ? ', back' : ''})`);
   send('presence', change);
   reportState();
+  if (change.state !== 'away') pumpHub(); // what waited while the user was away
 }
 
 // true when the session is locked; Windows and macOS report it, elsewhere only "locked" is trusted.
@@ -1496,6 +1666,7 @@ if (DOCTOR_CLI) {
     loadListenCfg();
     loadMemory();
     loadScreensCfg();
+    loadHubCfg();
     warmUpBrains();
     createOverlay();
     watchPresence();
@@ -1516,6 +1687,7 @@ if (DOCTOR_CLI) {
       pushPrefs();
       summon();
       loadReminders(); // after the overlay is up: overdue ones are delivered now
+      startHub();
       if (firstRun && !process.env.AI01_SELFTEST) firstRunCheck();
     });
     if (DEBUG_SPEECH) overlay.webContents.on('console-message', (e) => { if (String(e.message).startsWith('[speech]')) console.log(e.message); });
@@ -1531,6 +1703,6 @@ if (DOCTOR_CLI) {
     }
   });
 
-  app.on('will-quit', () => { globalShortcut.unregisterAll(); stopListening(); windowWatch.stop(); reminders?.stop(); if (kokoro) kokoro.stop(); });
+  app.on('will-quit', () => { globalShortcut.unregisterAll(); stopListening(); hub?.stop(); windowWatch.stop(); reminders?.stop(); if (kokoro) kokoro.stop(); });
   app.on('window-all-closed', () => { /* keep running in the tray */ });
 }

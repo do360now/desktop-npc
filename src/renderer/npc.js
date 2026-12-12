@@ -196,7 +196,7 @@ function update(dt) {
 const cameraLive = () => Boolean(cameraStream) || st.looking;
 function thinking() {
   const turn = turns.inflight;
-  return Boolean(turn) && turn.kind !== 'tick' && turn.kind !== 'back';
+  return Boolean(turn) && turn.kind !== 'tick' && turn.kind !== 'back' && turn.kind !== 'hub';
 }
 function bodyStatus() {
   const sensing = st.listen || cameraLive();
@@ -639,7 +639,8 @@ async function ask({ id, event, after }) {
     if (gen !== generation) return;
   }
   const tick = event.kind === 'tick' || event.kind === 'back'; // Ai-01's own turns: no thinking dots, quiet failures
-  if (!tick) {
+  const hub = event.kind === 'hub'; // a hub notice (S21): no thinking dots, a plain line if the brain fails
+  if (!tick && !hub) {
     st.plan++;
     stopMoving();
     showThinking();
@@ -651,7 +652,11 @@ async function ask({ id, event, after }) {
     result = { ok: false, say: 'Something went wrong inside me. Try again?', actions: [] };
   }
   const { play, start } = turns.settle(id, result);
-  if (play) present(tick, result);
+  if (hub) {
+    if (play) presentHub(event, result);
+    else if (st.mode === 'active') showNote(event.fallback); // cut short by the user: still say there was something
+    api.hubDone();
+  } else if (play) present(tick, result);
   if (start) ask(start);
 }
 
@@ -696,6 +701,24 @@ function present(tick, result) {
   else if (result.reminderAt === 0) showNote("I couldn't set that reminder (too many waiting)");
   if (!tick) quiet().then(() => api.replied()); // wake mode listens without the wake word a while (S15)
   play(result.actions || []);
+}
+
+// A hub notice answered (S21): the summary in the bubble, the room under it. The brain's
+// actions were already cut to walk-to-the-front, wave and hop (reply.js). A failed brain
+// gives the plain line main sent; a summary of "" (not worth telling) only shows the note.
+function presentHub(event, result) {
+  if (result.error?.code !== 'gone') { // 'gone': main no longer held the notice, not the brain failing
+    breaker.report(result);
+    syncBrainState();
+  }
+  if (st.mode !== 'active') return;
+  if (result.ok) setMood(result.mood);
+  const text = result.ok ? result.say : event.fallback;
+  showNote(text ? `From the hub: ${event.room}` : event.fallback, 10);
+  if (!text) return;
+  sfx('blip');
+  say(text);
+  play(result.ok ? result.actions || [] : [{ type: 'wave' }]);
 }
 
 // Something the user typed or said. Returns the turn manager's decision.
@@ -830,6 +853,45 @@ function endReminder() {
   if (satDown && st.presence === 'away') setResting(true);
 }
 
+// ---------- hub notices (S21) ----------
+// Main sends { id, room, fallback } when a watched room needs the user (never the message
+// text: main gives that to the brain itself). Ai-01 waits until it's free, walks to the
+// front, and asks the brain for a one-sentence summary.
+const hubQueue = [];
+let hubbing = false;
+
+function queueHub(n) {
+  if (!n || typeof n.id !== 'string' || typeof n.room !== 'string' || typeof n.fallback !== 'string') return;
+  hubQueue.push(n);
+  if (hubQueue.length > 5) hubQueue.shift();
+  deliverHub();
+}
+
+const hubFree = () => st.mode === 'active' && st.presence !== 'away' && !turns.busy() && !st.reminder
+  && !st.typing && !st.held && !isSpeaking() && bubbleEl.hidden;
+
+async function deliverHub() {
+  if (hubbing) return;
+  hubbing = true;
+  try {
+    while (hubQueue.length) {
+      while (!hubFree()) await sleep(400);
+      const n = hubQueue.shift();
+      const plan = ++st.plan;
+      if (!st.controlled) {
+        await moveTo(clamp(st.x, 0.08 * window.innerWidth, 0.92 * window.innerWidth), 0);
+        if (st.mode !== 'active' || plan !== st.plan) { hubQueue.unshift(n); continue; } // interrupted: try again when free
+      }
+      st.dir = 'front';
+      const start = turns.tick({ kind: 'hub', hub: n.id, room: n.room, fallback: n.fallback });
+      if (!start) { hubQueue.unshift(n); continue; }
+      await ask(start);
+    }
+  } finally {
+    hubbing = false;
+  }
+}
+
 // ---------- senses ----------
 const video = document.createElement('video');
 const frameCanvas = document.createElement('canvas');
@@ -881,6 +943,7 @@ function thumbNow() {
 // User turns always get a picture; ticks and [back] only when the scene changed (or
 // the last picture sent is 5 minutes old). A /look event brings its own picture.
 function cameraFor(event) {
+  if (event.kind === 'hub') return {}; // a hub notice is about the room, not the desk (S21)
   if (event.image) return { camera: 'fresh' };
   if (!st.camera) return { camera: 'off' };
   if (!cameraStream || !video.videoWidth) return { camera: 'none' };
@@ -1234,6 +1297,7 @@ api.on('reset', () => {
 });
 api.on('presence', onPresence);
 api.on('reminder', queueReminder);
+api.on('hub', queueHub);
 api.on('look', () => { // tray "Look now": the text box, with /look typed
   const open = () => {
     if (st.mode === 'entering') return setTimeout(open, 100);

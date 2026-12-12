@@ -49,8 +49,20 @@ passed explicitly, not broadcast.
 | `state` | `{ presence, brain, listen, listening, camera, present }` | `reportState()`, from `refreshTray()` and `applyPresence()`; only on change |
 | `speech` | `{ id, started \| ended, engine }` | `npc:speech`, sent by the overlay's speaker when a reply's voice starts and stops |
 | `reminder` | `{ id, fired, missed }` / `{ id, snoozed }` / `{ id, done }` | `deliverReminder`, `reminder:act` |
+| `hub` | `{ state, code }` / `{ room, seq, reason, held }` / `{ id, room, count, told }` | `setHubState`, `onHubMessage`, `pumpHub` (S21) |
 
 `AI01_DEBUG_BUS=1` prints every event to the terminal.
+
+## The hub (S21)
+
+`src/hub.js` holds one WebSocket to the HelloAI Hub (listen only; it joins no room).
+Every room message goes to `onHubMessage` in main, which asks `core/hubpolicy.js`
+whether it needs the user and holds it in the policy's gate (one notice per room per 10
+minutes, none while away or full screen). `pumpHub` sends the overlay only
+`{ id, room, fallback }`; the overlay walks to the front and asks `npc:chat` with
+`{ kind: 'hub', hub: id }`, and main swaps in the message it holds. `brain.js` fences the
+text (`hubLine`) and keeps only a stand-in in history; `reply.js` allows a hub turn only
+`move` (to the front), `wave` and `jump`, and no `remember`.
 
 The activity panel is a subscriber (`Activity.subscribe(bus, log)`): one entry per
 `reply`, and its log keeps only its own fields, so ids, actions and moods never reach the

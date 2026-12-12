@@ -12,7 +12,7 @@
 
   // Which brain answers an event: quiet ticks and welcome-backs go to the idle brain,
   // anything the user typed or said to the main one.
-  const IDLE_KINDS = ['tick', 'back'];
+  const IDLE_KINDS = ['tick', 'back', 'hub']; // hub (S21): cheap summarising
   const roleFor = (kind) => (IDLE_KINDS.includes(kind) ? 'idle' : 'main');
 
   // Which provider and model a role uses. cfg: { active, idle: null | { id, model } }.
