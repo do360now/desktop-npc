@@ -1,4 +1,4 @@
-/* global NpcSprite, NpcTurns, NpcSpeech, NpcBreaker, NpcFrames, NpcCommands, NpcStatus, NpcAudioFx */
+/* global NpcSprite, NpcPixels, NpcTurns, NpcSpeech, NpcBreaker, NpcFrames, NpcCommands, NpcStatus, NpcAudioFx */
 // Ai-01's body: movement, depth, jumping, animation, speech, senses and controls.
 // What it does with the body is decided by the model (see brain.js); this file only
 // carries those decisions out. Depth z runs 0 (front, full size) to 1 (far
@@ -15,17 +15,25 @@ const bubbleEl = $('bubble'), askEl = $('ask'), inputEl = $('ask-input'), hintEl
 const askNoteEl = $('ask-note'), statusEl = $('status');
 const ctx = canvas.getContext('2d');
 
-// full size: about 1/8 of the monitor height, snapped to whole sprite pixels
-const PX = Math.max(2, Math.round(window.screen.height / 8 / S.CHAR_H));
-const CHAR = S.CHAR_H * PX;
+// Full size: about 1/8 of the monitor height. Sizes are worked out in device pixels
+// (S16b), so each art pixel is a whole number of them at every Windows scale.
+// CHAR (CSS px) is the full-size height used for movement and physics.
+const P = NpcPixels;
+let dpr = 1, PX_DEV = 2, CHAR = 0, GRAVITY = 0, JUMP_V = 0;
 canvas.width = S.W;
 canvas.height = S.H;
-canvas.style.width = `${S.W * PX}px`;
-canvas.style.height = `${S.H * PX}px`;
+function measure() {
+  dpr = window.devicePixelRatio || 1;
+  PX_DEV = P.basePx(window.screen.height * dpr, S.CHAR_H);
+  CHAR = (S.CHAR_H * PX_DEV) / dpr;
+  GRAVITY = 7 * CHAR;
+  JUMP_V = 3.55 * CHAR;
+  drawnPx = 0; // resize the canvas on the next render
+}
+let drawnPx = 0; // device pixels per art pixel the canvas is sized for now
+measure(); // again from render() when devicePixelRatio changes (Windows scale, another monitor)
 
 const FAR = 1.3; // depth at which Ai-01 has fully vanished
-const GRAVITY = 7 * CHAR;
-const JUMP_V = 3.55 * CHAR;
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const rand = (lo, hi) => lo + Math.random() * (hi - lo);
@@ -220,6 +228,7 @@ function glance() {
 
 let lastPose = '';
 function render() {
+  if ((window.devicePixelRatio || 1) !== dpr) measure();
   const visible = st.mode !== 'hidden';
   const scale = scaleAt(st.z);
   const ground = groundAt(st.z);
@@ -260,7 +269,17 @@ function render() {
   }
 
   npcEl.style.opacity = opacity;
-  npcEl.style.transform = `translate(${st.x}px, ${ground - st.air * scale}px) translate(-50%, -100%) scale(${scale})`;
+  // Drawn size: whole device pixels per art pixel; position on the device-pixel grid.
+  const px = Math.round(P.snapScale(scale, PX_DEV) * PX_DEV);
+  if (px !== drawnPx) {
+    drawnPx = px;
+    canvas.style.width = `${(S.W * px) / dpr}px`;
+    canvas.style.height = `${(S.H * px) / dpr}px`;
+  }
+  const drawnH = (S.H * px) / dpr;
+  const left = P.snap(st.x - (S.W * px) / dpr / 2, dpr);
+  const topY = P.snap(ground - st.air * scale, dpr) - drawnH;
+  npcEl.style.transform = `translate(${left}px, ${topY}px)`;
   npcEl.style.filter = `brightness(${1 - 0.28 * Math.min(st.z, 1)}) saturate(${1 - 0.3 * Math.min(st.z, 1)})`;
 
   const squash = clamp(1 - st.air / (2.5 * CHAR), 0.35, 1);
@@ -270,10 +289,10 @@ function render() {
   shadowEl.style.opacity = opacity * squash;
   shadowEl.style.transform = `translate(${st.x - sw / 2}px, ${ground - sw * 0.14}px)`;
 
-  const top = ground - st.air * scale - CHAR * scale - 12;
+  const top = ground - st.air * scale - (S.CHAR_H * px) / dpr - 12; // above the drawn head
   const w = talkEl.offsetWidth, h = talkEl.offsetHeight;
-  const left = clamp(st.x - w / 2, 8, Math.max(8, window.innerWidth - w - 8));
-  talkEl.style.transform = `translate(${left}px, ${Math.max(8, top - h)}px)`;
+  const talkLeft = clamp(st.x - w / 2, 8, Math.max(8, window.innerWidth - w - 8));
+  talkEl.style.transform = `translate(${talkLeft}px, ${Math.max(8, top - h)}px)`;
   hintEl.hidden = now > st.hintUntil;
   askNoteEl.hidden = now > st.askNoteUntil;
   statusEl.hidden = now > st.statusUntil;
