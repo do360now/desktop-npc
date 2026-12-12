@@ -19,4 +19,14 @@ contextBridge.exposeInMainWorld('npc', {
   brainModels: (form) => ipcRenderer.invoke('brain:models', form),
   brainTest: (form) => ipcRenderer.invoke('brain:test', form),
   brainSave: (form) => ipcRenderer.invoke('brain:save', form),
+  // Setup check window
+  doctorRun: () => ipcRenderer.invoke('doctor:run'),
+  openSetup: () => ipcRenderer.send('doctor:setup'),
+  copy: (text) => ipcRenderer.send('app:copy', text),
+  // First-run "Give Ai-01 a brain" window
+  setupGet: () => ipcRenderer.invoke('setup:get'),
+  setupCheck: () => ipcRenderer.invoke('setup:check'),
+  setupOllamaSite: () => ipcRenderer.send('setup:ollama-site'),
+  setupCloud: () => ipcRenderer.send('setup:cloud'),
+  setupLater: () => ipcRenderer.send('setup:later'),
 });

@@ -371,4 +371,4 @@ function forget() {
 
 const currentEpoch = () => epoch;
 
-module.exports = { think, forget, currentEpoch, warmUp, listModels, parseRetryAfter, PRESETS, PROMPT_VERSION, MAX_EXCHANGES, MAX_TICKS };
+module.exports = { think, forget, currentEpoch, warmUp, listModels, ollamaCapabilities, parseRetryAfter, PRESETS, PROMPT_VERSION, MAX_EXCHANGES, MAX_TICKS };
