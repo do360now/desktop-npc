@@ -1,6 +1,6 @@
 # Status
 
-**Next up:** S20, event bus and mock brain (starts M6) (S06 still waits on cmc: GitHub billing, then re-run the rc.1 release)
+**Next up:** the planned roadmap is done. cmc picks what's next: parked ideas (DECISIONS.md) or a new brainstorm (S06 still waits on cmc: GitHub billing, then re-run the rc.1 release)
 
 **M1 Reliable daily driver: done** (v0.4.0 on `roadmap`, 2026-12-12).
 
@@ -12,6 +12,8 @@ show "no releases" until S06's release runs.
 **M4 Voice: done** (v0.6.0 on `roadmap`, 2026-12-12).
 
 **M5 Alive: done** (v0.7.0 on `roadmap`, 2026-12-12).
+
+**M6 Nervous system: done** (v0.8.0 on `roadmap`, 2026-12-12).
 
 States: `todo`, `in progress`, `partly done`, `blocked`, `done`. Each session updates its
 own row and the "Next up" line when it stops.
@@ -38,11 +40,27 @@ own row and the "Next up" line when it stops.
 | [S17](sessions/S17-long-term-memory.md) | M5 | Long-term memory and export | done (cmc's by-hand check pending) | 2026-12-12 | claude-opus-5.5 | [S17](handoffs/S17-long-term-memory.md) |
 | [S18](sessions/S18-reminders-chips.md) | M5 | Reminders and chips | done (cmc's by-hand check pending) | 2026-12-12 | claude-opus-5.5 | [S18](handoffs/S18-reminders-chips.md) |
 | [S19](sessions/S19-displays-context.md) | M5 | Monitors, full-screen ducking, window context (closes M5) | done (cmc's multi-monitor check pending) | 2026-12-12 | claude-opus-5.5 | [S19](handoffs/S19-displays-context.md) |
-| [S20](sessions/S20-event-bus.md) | M6 | Event bus and mock brain | todo | | | |
-| [S21](sessions/S21-hub-connection.md) | M6 | Hub connection | todo | | | |
-| [S22](sessions/S22-courier.md) | M6 | Courier: messages from agents (closes M6) | todo | | | |
+| [S20](sessions/S20-event-bus.md) | M6 | Event bus and mock brain | done | 2026-12-12 | claude-opus-5.5 | [S20](handoffs/S20-event-bus.md) |
+| [S20b](sessions/S20b-detailed-pixels.md) | M6 | Detailed pixel Ai-01 (64×80) and a smooth entrance (cmc's request) | done (cmc's 125/150% look pending) | 2026-12-12 | claude-opus-5.5 | [S20b](handoffs/S20b-detailed-pixels.md) |
+| [S21](sessions/S21-hub-connection.md) | M6 | Hub connection | done (cmc's Hub window check pending) | 2026-12-12 | claude-opus-5.5 | [S21](handoffs/S21-hub-connection.md) |
+| [S22](sessions/S22-courier.md) | M6 | Courier: messages from agents (closes M6) | done (cmc's voice check pending) | 2026-12-12 | claude-opus-5.5 | [S22](handoffs/S22-courier.md) |
 
 ## Waiting on cmc
+
+- M6: merge `roadmap` into `main` and tag `v0.8.0` if you want. Then choose what's next.
+- S22: set up Hub settings in your real profile; another agent posts `@cmc` in a watched
+  room: Ai-01 brings an envelope with Open room / Mute room / Reply. Say "tell the room
+  thanks, I'll test it tonight", then "yes": it appears as "cmc (via Ai-01): ...".
+
+- S21: tray > Hub > Hub settings...: address and token (from `.env`), Load rooms, tick
+  ai-01-roadmap, Save. A mention or handoff there: Ai-01 walks out and says who wrote what?
+  Mute the room in the tray, post again: silence.
+
+- S20b: walk Ai-01 in and out, near and far, at 100/125/150%: smooth, no size jumps, sharp at
+  full size? Moods, a reminder clock, the tray icon. Preview: `docs/preview/sprite.html`.
+
+- S20 (optional): `npm run mock-brain`, Brain settings > Local server `http://127.0.0.1:8089/v1`,
+  model `mock`; try `/slow/v1` and `/ratelimit/v1` as the address, then back to the real brain.
 
 - M5: tag `v0.7.0` if you want (merged into `main` and pushed 2026-12-12; the `roadmap`
   branch was deleted, local and remote: the next session creates it again from `main`).

@@ -9,6 +9,7 @@
     "mood": "happy",
     "remember": "",
     "reminder": null,
+    "post": null,
     "fixes": []
   }
 }

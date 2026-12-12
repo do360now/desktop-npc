@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const Chips = require('../src/core/chips.js');
 
 test('chips come only from the fixed list, with fixed labels', () => {
-  assert.deepEqual(Object.keys(Chips.KINDS), ['snooze', 'done', 'copy']);
+  assert.deepEqual(Object.keys(Chips.KINDS), ['snooze', 'done', 'copy', 'open', 'mute', 'reply', 'post', 'cancel']);
   assert.equal(Chips.make('open-url', 'https://example.com'), null);
   assert.equal(Chips.make('__proto__'), null);
   assert.equal(Chips.make('toString'), null);
@@ -29,4 +29,11 @@ test('Copy only on answers longer than about 25 words; the label never comes fro
   assert.equal(copy.kind, 'copy');
   assert.equal(copy.label, 'Copy');
   assert.equal(copy.arg, long);
+});
+
+test('a hub notice gets Open room, Mute room and Reply for its room; an offer Post and Cancel (S22)', () => {
+  assert.deepEqual(Chips.forHub('ai-01-features').map((c) => [c.kind, c.label, c.arg]),
+    [['open', 'Open room', 'ai-01-features'], ['mute', 'Mute room', 'ai-01-features'], ['reply', 'Reply', 'ai-01-features']]);
+  assert.deepEqual(Chips.forPost('p1').map((c) => [c.kind, c.label, c.arg]), [['post', 'Post', 'p1'], ['cancel', 'Cancel', 'p1']]);
+  assert.deepEqual(Chips.row([['open-url', 'https://evil.example'], ['post', 'p2']]).map((c) => c.kind), ['post']);
 });

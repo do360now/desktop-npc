@@ -12,6 +12,7 @@
       "seconds": 600,
       "text": "first"
     },
+    "post": null,
     "fixes": [
       "dropped extra remind"
     ]

@@ -10,6 +10,11 @@
     snooze: 'Snooze 10 min', // a delivered reminder, again in 10 minutes
     done: 'Done', // a delivered reminder, finished
     copy: 'Copy', // Ai-01's last answer, to the clipboard
+    open: 'Open room', // a hub notice (S22): the room's page, from the hub address in settings
+    mute: 'Mute room', // a hub notice: no more notices from that room
+    reply: 'Reply', // a hub notice: the text box with @room filled in
+    post: 'Post', // an answer to a room, shown word for word: post it
+    cancel: 'Cancel', // ...or don't
   });
   const MAX = 3;
   const COPY_WORDS = 25; // answers longer than this offer Copy
@@ -20,6 +25,7 @@
     return Object.freeze({ kind, label: KINDS[kind], arg: arg == null ? '' : String(arg) });
   }
 
+  // arg: the room for open, mute and reply; the offer id for post and cancel.
   // A row from [kind, arg] pairs: unknown kinds dropped, at most MAX.
   function row(pairs) {
     return (pairs || []).map(([kind, arg]) => make(kind, arg)).filter(Boolean).slice(0, MAX);
@@ -27,9 +33,12 @@
 
   const forReminder = (id) => row([['snooze', id], ['done', id]]);
 
+  const forHub = (room) => row([['open', room], ['mute', room], ['reply', room]]);
+  const forPost = (id) => row([['post', id], ['cancel', id]]);
+
   const words = (text) => String(text || '').trim().split(/\s+/).filter(Boolean).length;
   // A user's answer worth copying: longer than about COPY_WORDS words.
   const forReply = (say) => (words(say) > COPY_WORDS ? row([['copy', say]]) : []);
 
-  return { KINDS, MAX, COPY_WORDS, make, row, forReminder, forReply, words };
+  return { KINDS, MAX, COPY_WORDS, make, row, forReminder, forReply, forHub, forPost, words };
 });

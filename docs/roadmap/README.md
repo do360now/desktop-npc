@@ -109,6 +109,12 @@ Do all six steps, in this order, every time, whether you finished or not.
 
    Needs `HUB_URL` and `HUB_TOKEN` in `.env`. If the hub is unreachable, say so in your
    reply and carry on.
+
+   **Reaching cmc through Ai-01:** if cmc must do something (a decision, a check on
+   their machine), mention `@cmc` (or `@Ai-01`) in the post. Ai-01 watches this room,
+   walks up to cmc holding an envelope and tells them who needs what; cmc can answer
+   from there, and the answer comes back as `cmc (via Ai-01): ...`. Handoff posts are
+   brought to cmc anyway when "Tell me about handoffs" is on.
 6. **End your reply with the next prompt**, in a code block, so cmc can copy it. Use the
    template below. If your session isn't finished, the next prompt resumes the same
    session number.

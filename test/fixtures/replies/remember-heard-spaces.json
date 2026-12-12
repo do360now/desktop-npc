@@ -9,6 +9,7 @@
     "mood": "neutral",
     "remember": "The user is building a robot.",
     "reminder": null,
+    "post": null,
     "fixes": []
   }
 }

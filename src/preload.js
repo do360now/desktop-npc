@@ -13,10 +13,16 @@ contextBridge.exposeInMainWorld('npc', {
   lookOnce: () => ipcRenderer.invoke('npc:look-once'),
   readClipboard: () => ipcRenderer.invoke('npc:clipboard'),
   replied: () => ipcRenderer.send('npc:replied'), // S15: a reply finished: wake mode's follow-up window
+  speech: (info) => ipcRenderer.send('npc:speech', info), // S20: { id, started | ended, engine } for the bus
   reminderAct: (id, what) => ipcRenderer.invoke('reminder:act', id, what), // S18 chips: 'snooze' | 'done'
+  hubDone: () => ipcRenderer.send('npc:hub-done'), // S21: a hub notice was told (or dropped)
+  hubAct: (what, room) => ipcRenderer.invoke('hub:act', what, room), // S22 chips: 'open' | 'mute'
+  hubPropose: (text) => ipcRenderer.invoke('hub:propose', text), // S22: /reply or @room -> an offer to confirm
+  hubPost: (id) => ipcRenderer.invoke('hub:post', id), // S22: the user said yes
+  hubCancel: (id) => ipcRenderer.invoke('hub:cancel', id),
   // main -> overlay
   on: (channel, handler) => {
-    if (!['summon', 'dismiss', 'talk', 'prefs', 'heard', 'note', 'controls', 'blur', 'reset', 'retry', 'presence', 'look', 'voice-progress', 'voice-status', 'cue', 'stop-talking', 'reminder', 'step-out'].includes(channel)) return;
+    if (!['summon', 'dismiss', 'talk', 'prefs', 'heard', 'note', 'controls', 'blur', 'reset', 'retry', 'presence', 'look', 'voice-progress', 'voice-status', 'cue', 'stop-talking', 'reminder', 'step-out', 'hub'].includes(channel)) return;
     ipcRenderer.on(`npc:${channel}`, (_e, arg) => handler(arg));
   },
   // Brain settings window
@@ -44,6 +50,10 @@ contextBridge.exposeInMainWorld('npc', {
   memoryEnable: (on) => ipcRenderer.invoke('memory:enable', on),
   onMemoryChanged: (handler) => ipcRenderer.on('memory:changed', () => handler()),
   // Reminders window (S18)
+  // Hub window (S21)
+  hubGet: () => ipcRenderer.invoke('hub:get'),
+  hubRooms: (form) => ipcRenderer.invoke('hub:rooms', form),
+  hubSave: (form) => ipcRenderer.invoke('hub:save', form),
   remindersGet: () => ipcRenderer.invoke('reminders:get'),
   remindersCancel: (id) => ipcRenderer.invoke('reminders:cancel', id),
   onRemindersChanged: (handler) => ipcRenderer.on('reminders:changed', () => handler()),

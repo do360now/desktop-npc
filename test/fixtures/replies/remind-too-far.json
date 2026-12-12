@@ -12,6 +12,7 @@
       "seconds": 604800,
       "text": "renew the domain"
     },
+    "post": null,
     "fixes": [
       "clamped remind"
     ]

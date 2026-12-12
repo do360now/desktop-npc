@@ -189,3 +189,16 @@ test('speech (S15): reports the listen mode and language, warns when its recogni
   assert.equal(fine.status, 'ok');
   assert.match(fine.detail, /Recognition language: German/);
 });
+
+// ---- the hub (S21) ----
+const { checkHub } = require('../src/doctor.js');
+test('hub check: off, unconfigured, connected, refused, offline', () => {
+  assert.equal(checkHub({}).status, 'skip');
+  assert.equal(checkHub({ hub: { enabled: true, configured: false } }).status, 'warn');
+  assert.equal(checkHub({ hub: { enabled: true, configured: true, state: 'connected', rooms: 2 } }).status, 'ok');
+  assert.equal(checkHub({ hub: { enabled: true, configured: true, state: 'connected', rooms: 0 } }).status, 'warn');
+  assert.match(checkHub({ hub: { enabled: true, configured: true, state: 'unauthorized', rooms: 1 } }).detail, /refused the token/);
+  assert.match(checkHub({ hub: { enabled: true, configured: true, state: 'waiting', code: 'unreachable', rooms: 1 } }).detail, /unreachable/);
+  // S22: npm run doctor (no running app) doesn't pretend the hub is down
+  assert.equal(checkHub({ hub: { enabled: true, configured: true, state: 'stopped', code: 'cli', rooms: 1 } }).status, 'skip');
+});

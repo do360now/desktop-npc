@@ -9,6 +9,7 @@
     "mood": "neutral",
     "remember": "",
     "reminder": null,
+    "post": null,
     "fixes": [
       "shortened speech"
     ]

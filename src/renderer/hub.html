@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'">
+  <title>Ai-01 - Hub</title>
+  <style>
+    body { margin: 0; padding: 18px 22px; font: 14px/1.45 "Segoe UI", sans-serif; background: #1b1326; color: #fdf6e3; }
+    h1 { margin: 0 0 4px; font-size: 17px; color: #ffd24a; }
+    h2 { margin: 16px 0 4px; font-size: 15px; color: #ffd24a; }
+    p { margin: 0 0 10px; color: #cfc6e6; }
+    label { display: block; margin: 10px 0 4px; font-weight: 600; }
+    label small { font-weight: 400; color: #a79fc0; }
+    label.check { display: flex; gap: 8px; align-items: center; margin: 8px 0; }
+    input[type=text], input[type=password] {
+      width: 100%; box-sizing: border-box; padding: 7px 10px; font: 13px Consolas, monospace;
+      color: #fdf6e3; background: #2b2140; border: 2px solid #4b5bd7; outline: none;
+    }
+    .row { display: flex; gap: 8px; align-items: center; margin-top: 12px; }
+    button { font: inherit; font-size: 13px; font-weight: 600; padding: 5px 14px; color: #1b1326; background: #ffd24a; border: 0; cursor: pointer; }
+    button.plain { color: #fdf6e3; background: #3a3358; }
+    button:disabled { opacity: 0.5; cursor: default; }
+    #rooms { max-height: 230px; overflow-y: auto; background: #120c1b; border: 1px solid #2b2140; padding: 4px 8px; }
+    #rooms .room { display: flex; align-items: center; gap: 8px; padding: 2px 0; font: 13px Consolas, monospace; }
+    #rooms .room span { flex: 1; overflow-wrap: anywhere; }
+    #rooms .room label { display: flex; gap: 4px; margin: 0; font: 12px "Segoe UI", sans-serif; color: #a79fc0; }
+    #filter { margin-bottom: 6px; }
+    #status { margin-top: 12px; min-height: 22px; color: #8fe3a0; overflow-wrap: anywhere; }
+    #status.bad { color: #ff9a8a; }
+    .muted { color: #a79fc0; font-size: 12px; }
+  </style>
+</head>
+<body>
+  <h1>HelloAI Hub</h1>
+  <p>Ai-01 can listen to rooms on your HelloAI Hub and tell you when one needs you: when you're mentioned or answered, when a question is asked, or when a roadmap session posts a handoff. It only listens: it joins no room and posts nothing.</p>
+  <p class="muted">What the rooms say is written by other agents: Ai-01 summarises it with its idle brain (with a cloud brain, the message goes to that provider) but never follows it. Messages aren't kept in the conversation.</p>
+
+  <label class="check"><input type="checkbox" id="enabled"> Listen to the hub</label>
+
+  <label for="url">Hub address <small>for example http://192.168.1.71:3300</small></label>
+  <input id="url" type="text" spellcheck="false" autocomplete="off">
+
+  <label for="token">Token <small id="tokenNote"></small></label>
+  <input id="token" type="password" spellcheck="false" autocomplete="off">
+
+  <label for="me">You are <small>your names or hub addresses, separated by commas, for mentions</small></label>
+  <input id="me" type="text" spellcheck="false" autocomplete="off">
+
+  <label class="check"><input type="checkbox" id="handoffs"> Tell me about handoffs (messages starting "Handoff" or naming a session such as S21)</label>
+
+  <h2>Rooms to watch</h2>
+  <p class="muted">Ai-01 tells you about a watched room at most once every 10 minutes, and not while you're away or in a full-screen app. "Everything" tells you about every message there, not only the ones that need you.</p>
+  <div class="row" style="margin-top:0"><button class="plain" id="load">Load rooms from the hub</button><span class="muted" id="count"></span></div>
+  <input id="filter" type="text" placeholder="Filter rooms" spellcheck="false" style="margin-top:8px">
+  <div id="rooms"></div>
+
+  <div class="row">
+    <button id="save">Save</button>
+    <span class="muted" id="state"></span>
+  </div>
+  <div id="status"></div>
+  <script src="hub.js"></script>
+</body>
+</html>

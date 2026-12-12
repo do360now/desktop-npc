@@ -1,4 +1,4 @@
-/* global NpcSprite, NpcPixels, NpcTurns, NpcSpeech, NpcBreaker, NpcFrames, NpcCommands, NpcStatus, NpcAudioFx, NpcChips */
+/* global NpcSprite, NpcPixels, NpcTurns, NpcSpeech, NpcBreaker, NpcFrames, NpcCommands, NpcStatus, NpcAudioFx, NpcChips, NpcCourier */
 // Ai-01's body: movement, depth, jumping, animation, speech, senses and controls.
 // What it does with the body is decided by the model (see brain.js); this file only
 // carries those decisions out. Depth z runs 0 (front, full size) to 1 (far
@@ -16,12 +16,17 @@ const askNoteEl = $('ask-note'), statusEl = $('status'), chipsEl = $('chips'), n
 const ctx = canvas.getContext('2d');
 
 // Full size: about 1/8 of the monitor height. Sizes are worked out in device pixels
-// (S16b), so each art pixel is a whole number of them at every Windows scale.
+// (S16b), so at full size each art pixel is a whole number of them at every Windows scale.
 // CHAR (CSS px) is the full-size height used for movement and physics.
+// S20b: the pose is drawn into `art` (one pixel per art pixel), blown up onto the visible
+// canvas by a whole number of device pixels per art pixel without smoothing, then shown at
+// the exact size for its depth: crisp at full size, and no size jumps on the way in or out.
 const P = NpcPixels;
 let dpr = 1, PX_DEV = 2, CHAR = 0, GRAVITY = 0, JUMP_V = 0;
-canvas.width = S.W;
-canvas.height = S.H;
+const art = document.createElement('canvas');
+art.width = S.W;
+art.height = S.H;
+const artCtx = art.getContext('2d');
 function measure() {
   dpr = window.devicePixelRatio || 1;
   PX_DEV = P.basePx(window.screen.height * dpr, S.CHAR_H);
@@ -30,7 +35,7 @@ function measure() {
   JUMP_V = 3.55 * CHAR;
   drawnPx = 0; // resize the canvas on the next render
 }
-let drawnPx = 0; // device pixels per art pixel the canvas is sized for now
+let drawnPx = 0; // device pixels per art pixel the visible canvas is drawn at now
 measure(); // again from render() when devicePixelRatio changes (Windows scale, another monitor)
 window.addEventListener('resize', measure); // the overlay moved to another screen (S19)
 
@@ -63,6 +68,7 @@ const st = {
   spokeAt: -Infinity, // last moment its voice or an effect was playing (S14)
   prop: null, // what it holds in its claw: null | 'clock' | 'envelope' (S18)
   reminder: null, // the reminder on show: { id, satDown }, while its chips are up (S18)
+  hub: null, // the hub notice on show: { room, shown }, while Ai-01 holds the envelope (S22)
 };
 const MOOD_HOLD = 20; // seconds a mood shows before easing back to neutral
 const GLANCE_EVERY = 0.3; // seconds between glance changes
@@ -191,7 +197,7 @@ function update(dt) {
 const cameraLive = () => Boolean(cameraStream) || st.looking;
 function thinking() {
   const turn = turns.inflight;
-  return Boolean(turn) && turn.kind !== 'tick' && turn.kind !== 'back';
+  return Boolean(turn) && turn.kind !== 'tick' && turn.kind !== 'back' && turn.kind !== 'hub';
 }
 function bodyStatus() {
   const sensing = st.listen || cameraLive();
@@ -267,21 +273,25 @@ function render() {
     prop: st.prop,
   };
   const key = JSON.stringify(pose);
-  if (key !== lastPose) {
+  const k = P.drawPx(scale, PX_DEV); // whole device pixels per art pixel on the visible canvas
+  if (key !== lastPose || k !== drawnPx) {
+    if (key !== lastPose) artCtx.putImageData(new ImageData(S.draw(pose), S.W, S.H), 0, 0);
     lastPose = key;
-    ctx.putImageData(new ImageData(S.draw(pose), S.W, S.H), 0, 0);
+    if (k !== drawnPx) { drawnPx = k; canvas.width = S.W * k; canvas.height = S.H * k; }
+    ctx.imageSmoothingEnabled = false; // resizing the canvas resets it
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(art, 0, 0, canvas.width, canvas.height);
   }
 
   npcEl.style.opacity = opacity;
-  // Drawn size: whole device pixels per art pixel; position on the device-pixel grid.
-  const px = Math.round(P.snapScale(scale, PX_DEV) * PX_DEV);
-  if (px !== drawnPx) {
-    drawnPx = px;
-    canvas.style.width = `${(S.W * px) / dpr}px`;
-    canvas.style.height = `${(S.H * px) / dpr}px`;
-  }
-  const drawnH = (S.H * px) / dpr;
-  const left = P.snap(st.x - (S.W * px) / dpr / 2, dpr);
+  // Shown size: exact for the depth. While it walks in or out the browser shrinks the
+  // canvas a little (smoothly); at full size k = PX_DEV and nothing is resampled.
+  // Position on the device-pixel grid.
+  const px = scale * PX_DEV;
+  const drawnW = (S.W * px) / dpr, drawnH = (S.H * px) / dpr;
+  canvas.style.width = `${drawnW}px`;
+  canvas.style.height = `${drawnH}px`;
+  const left = P.snap(st.x - drawnW / 2, dpr);
   const topY = P.snap(ground - st.air * scale, dpr) - drawnH;
   npcEl.style.transform = `translate(${left}px, ${topY}px)`;
   npcEl.style.filter = `brightness(${1 - 0.28 * Math.min(st.z, 1)}) saturate(${1 - 0.3 * Math.min(st.z, 1)})`;
@@ -512,6 +522,7 @@ function sfx(name, { cue = false } = {}) {
 
 // Decides when a sentence may actually be spoken (cancel only when needed, a beat
 // after a real cancel, wake the device after a long silence): see src/core/speech.js.
+let spoken = 0; // ids for the speech events (S20)
 const speaker = NpcSpeech.create({
   now: () => performance.now(),
   setTimeout: (fn, ms) => setTimeout(fn, ms),
@@ -523,10 +534,19 @@ const speaker = NpcSpeech.create({
   speak: async (text, hooks) => {
     const ctl = new AbortController();
     speakCtl = ctl;
+    // S20: started/ended on main's bus (metadata only, never the text)
+    const id = ++spoken;
+    const engine = NpcVoices.normalize(st.voiceCfg).engine;
+    let started = false;
+    const onstart = () => {
+      if (!started) { started = true; api.speech({ id, started: true, engine }); }
+      if (hooks && hooks.onstart) hooks.onstart();
+    };
     try {
-      await voiceEngines.speak(text, st.voiceCfg, ctl.signal, hooks);
+      await voiceEngines.speak(text, st.voiceCfg, ctl.signal, { ...hooks, onstart });
     } finally {
       if (speakCtl === ctl) speakCtl = null;
+      if (started) api.speech({ id, ended: true, engine });
     }
   },
 });
@@ -620,7 +640,8 @@ async function ask({ id, event, after }) {
     if (gen !== generation) return;
   }
   const tick = event.kind === 'tick' || event.kind === 'back'; // Ai-01's own turns: no thinking dots, quiet failures
-  if (!tick) {
+  const hub = event.kind === 'hub'; // a hub notice (S21): no thinking dots, a plain line if the brain fails
+  if (!tick && !hub) {
     st.plan++;
     stopMoving();
     showThinking();
@@ -632,7 +653,12 @@ async function ask({ id, event, after }) {
     result = { ok: false, say: 'Something went wrong inside me. Try again?', actions: [] };
   }
   const { play, start } = turns.settle(id, result);
-  if (play) present(tick, result);
+  if (hub) {
+    if (play) presentHub(event, result);
+    else if (st.mode === 'active') showNote(event.fallback); // cut short by the user: still say there was something
+    if (!st.hub?.shown) endHub(); // nothing on show: put the envelope away
+    api.hubDone();
+  } else if (play) present(tick, result);
   if (start) ask(start);
 }
 
@@ -669,14 +695,92 @@ function present(tick, result) {
   if (tick && st.reminder) return; // a reminder is on show: don't talk or wander over it
   if (result.ok) setMood(result.mood);
   if (!tick && result.ok) sfx('blip');
-  if (result.say) say(result.say);
+  if (!tick && result.postOffer) showPostOffer(result.postOffer); // S22: "tell the room ...": the exact text, to confirm
+  else if (result.say) say(result.say);
   else if (!tick) hideBubble();
-  if (!tick && result.ok && result.say) setChips(NpcChips.forReply(result.say)); // a long answer: Copy
+  if (!tick && result.ok && result.say && !result.postOffer) setChips(NpcChips.forReply(result.say)); // a long answer: Copy
   // the time the harness set, whatever the reply says, so a wrong one shows (S18)
   if (result.reminderAt) showNote(`Reminder set for ${dueLabel(result.reminderAt)}`);
   else if (result.reminderAt === 0) showNote("I couldn't set that reminder (too many waiting)");
   if (!tick) quiet().then(() => api.replied()); // wake mode listens without the wake word a while (S15)
   play(result.actions || []);
+}
+
+// A hub notice answered (S21): the summary in the bubble, the room under it. The brain's
+// actions were already cut to walk-to-the-front, wave and hop (reply.js). A failed brain,
+// or a summary of "", gives the plain line main sent.
+function presentHub(event, result) {
+  if (result.error?.code !== 'gone') { // 'gone': main no longer held the notice, not the brain failing
+    breaker.report(result);
+    syncBrainState();
+  }
+  if (st.mode !== 'active') return;
+  if (result.ok) setMood(result.mood);
+  // S22: the room already passed hubpolicy, so it always arrives: an empty summary ("not
+  // worth telling") gives main's plain line, with the envelope and chips all the same
+  const text = (result.ok && result.say) || event.fallback;
+  showNote(`From the hub: ${event.room}`, 10);
+  sfx('blip');
+  say(text, { hold: 20000 });
+  // S22: the courier's chips, made here from the room name main sent: Open room, Mute, Reply
+  setChips(NpcChips.forHub(event.room));
+  st.hub = { room: event.room, shown: true };
+  play(result.ok ? result.actions || [] : [{ type: 'wave' }]);
+}
+
+function endHub() {
+  st.hub = null;
+  if (st.prop === 'envelope') st.prop = null;
+}
+
+// ---------- answering a room (S22) ----------
+// main made the offer: { id, room, text, until } with the text exactly as it will be posted,
+// or { error }. Nothing is posted until Post is clicked, or "yes" typed or said in time.
+let postOffer = null; // { id, until (ms), room }
+
+function showPostOffer(offer) {
+  if (!offer) return;
+  if (offer.error) { say(offer.error); return; }
+  postOffer = { id: offer.id, room: offer.room, until: offer.until };
+  const words = `Post this to ${offer.room}? "${offer.text}"`;
+  speech++; // the confirmation replaces whatever was in the bubble, and isn't spoken word for word
+  speaker.stop();
+  if (st.voice) speaker.say(`Post this to ${offer.room}?`);
+  bubbleEl.hidden = false;
+  bubbleEl.textContent = words;
+  setChips(NpcChips.forPost(offer.id));
+  const id = speech;
+  sleep(Math.max(0, offer.until - Date.now())).then(() => {
+    if (postOffer?.id !== offer.id) return;
+    postOffer = null;
+    if (id === speech) { bubbleEl.hidden = true; showNote('Not posted (no answer in 30 seconds)'); }
+  });
+}
+
+async function answerPost(yes) {
+  const offer = postOffer;
+  if (!offer) return false;
+  postOffer = null;
+  chips = [];
+  if (!yes) {
+    api.hubCancel(offer.id);
+    hideBubble();
+    showNote('Not posted');
+    return true;
+  }
+  showChip('Posting...');
+  const r = await api.hubPost(offer.id);
+  say(r?.say || "Something went wrong, so nothing was posted.");
+  if (r?.ok) setMood('happy');
+  return true;
+}
+
+// A "yes" or "no" typed or said while an offer shows answers it; anything else goes on.
+function answersOffer(text) {
+  if (!postOffer || Date.now() > postOffer.until) return false;
+  if (NpcCourier.isYes(text)) { answerPost(true); return true; }
+  if (NpcCourier.isNo(text)) { answerPost(false); return true; }
+  return false;
 }
 
 // Something the user typed or said. Returns the turn manager's decision.
@@ -720,6 +824,8 @@ function chipsShowing() {
 function syncChips() {
   const show = chipsShowing();
   if (!show && st.reminder?.shown) endReminder();
+  if (!show && st.hub?.shown) endHub();
+  if (!show && postOffer && chips.some((c) => c.kind === 'post')) { api.hubCancel(postOffer.id); postOffer = null; } // the offer was hidden: it's off
   if (chipsEl.hidden === !show) return;
   chipsEl.hidden = !show;
   if (show) return;
@@ -736,6 +842,20 @@ async function useChip(chip, button) {
     api.copy(chip.arg);
     button.textContent = 'Copied';
     button.disabled = true;
+    return;
+  }
+  if (chip.kind === 'post' || chip.kind === 'cancel') { answerPost(chip.kind === 'post'); return; }
+  if (chip.kind === 'open' || chip.kind === 'mute') {
+    const r = await api.hubAct(chip.kind, chip.arg); // main checks the room and builds the address
+    button.disabled = true;
+    if (chip.kind === 'mute') button.textContent = r?.ok ? 'Muted' : 'Not muted';
+    else showNote(r?.ok ? `Opening ${chip.arg} in your browser` : "I couldn't open the hub page");
+    return;
+  }
+  if (chip.kind === 'reply') {
+    hideBubble();
+    openInput();
+    if (st.typing) { inputEl.value = `@${chip.arg} `; inputEl.setSelectionRange(inputEl.value.length, inputEl.value.length); }
     return;
   }
   const id = chip.arg;
@@ -811,6 +931,47 @@ function endReminder() {
   if (satDown && st.presence === 'away') setResting(true);
 }
 
+// ---------- hub notices (S21) ----------
+// Main sends { id, room, fallback } when a watched room needs the user (never the message
+// text: main gives that to the brain itself). Ai-01 waits until it's free, walks to the
+// front, and asks the brain for a one-sentence summary.
+const hubQueue = [];
+let hubbing = false;
+
+function queueHub(n) {
+  if (!n || typeof n.id !== 'string' || typeof n.room !== 'string' || typeof n.fallback !== 'string') return;
+  hubQueue.push(n);
+  if (hubQueue.length > 5) hubQueue.shift();
+  deliverHub();
+}
+
+const hubFree = () => st.mode === 'active' && st.presence !== 'away' && !turns.busy() && !st.reminder && !st.hub && !postOffer
+  && !st.typing && !st.held && !isSpeaking() && bubbleEl.hidden;
+
+async function deliverHub() {
+  if (hubbing) return;
+  hubbing = true;
+  try {
+    while (hubQueue.length) {
+      while (!hubFree()) await sleep(400);
+      const n = hubQueue.shift();
+      const plan = ++st.plan;
+      st.prop = 'envelope'; // S22: it comes holding the message
+      st.hub = { room: n.room, shown: false };
+      if (!st.controlled) {
+        await moveTo(clamp(st.x, 0.08 * window.innerWidth, 0.92 * window.innerWidth), 0);
+        if (st.mode !== 'active' || plan !== st.plan) { endHub(); hubQueue.unshift(n); continue; } // interrupted: try again when free
+      }
+      st.dir = 'front';
+      const start = turns.tick({ kind: 'hub', hub: n.id, room: n.room, fallback: n.fallback });
+      if (!start) { endHub(); hubQueue.unshift(n); continue; }
+      await ask(start);
+    }
+  } finally {
+    hubbing = false;
+  }
+}
+
 // ---------- senses ----------
 const video = document.createElement('video');
 const frameCanvas = document.createElement('canvas');
@@ -862,6 +1023,7 @@ function thumbNow() {
 // User turns always get a picture; ticks and [back] only when the scene changed (or
 // the last picture sent is 5 minutes old). A /look event brings its own picture.
 function cameraFor(event) {
+  if (event.kind === 'hub') return {}; // a hub notice is about the room, not the desk (S21)
   if (event.image) return { camera: 'fresh' };
   if (!st.camera) return { camera: 'off' };
   if (!cameraStream || !video.videoWidth) return { camera: 'none' };
@@ -1081,6 +1243,15 @@ async function runCommand({ command, question }) {
   }
 }
 
+// /reply ... or @room ... (S22): main parses it against the watched rooms and makes the
+// offer; an @ that names no watched room is an ordinary message after all.
+async function proposeTyped(text) {
+  const offer = await api.hubPropose(text);
+  if (offer === null) { sendTyped({ kind: 'typed', text }); return; }
+  inputEl.value = '';
+  showPostOffer(offer);
+}
+
 inputEl.addEventListener('input', dropClipOffer); // the text changed: the offer is off
 
 window.addEventListener('keydown', (e) => {
@@ -1095,8 +1266,10 @@ window.addEventListener('keydown', (e) => {
         sendTyped({ kind: 'typed', text: offer.question, shared: 'clipboard', clip: offer.clip });
         return;
       }
+      if (text && answersOffer(text)) { inputEl.value = ''; return; } // "yes" to a post offer (S22)
       const command = NpcCommands.parse(text);
       if (command) runCommand(command);
+      else if (/^(\/reply\b|@\S)/i.test(text)) proposeTyped(text);
       else if (text) sendTyped({ kind: 'typed', text });
     } else if (e.key === 'Escape') {
       if (clipOffer) dropClipOffer(); // Esc cancels the preview; the box stays open
@@ -1200,6 +1373,7 @@ api.on('heard', (text) => {
   // after: the recognizer hands over a phrase only once it has ended, so its own last
   // words can arrive just after it stopped
   if (st.mode !== 'active' || isSpeaking() || now - st.spokeAt < SELF_TAIL) return;
+  if (answersOffer(text)) return; // "yes" said to a post offer (S22)
   userTurn({ kind: 'heard', text });
 });
 // Push to talk (S15): the microphone is open now (chirp), and it stops talking when pressed.
@@ -1215,6 +1389,7 @@ api.on('reset', () => {
 });
 api.on('presence', onPresence);
 api.on('reminder', queueReminder);
+api.on('hub', queueHub);
 api.on('look', () => { // tray "Look now": the text box, with /look typed
   const open = () => {
     if (st.mode === 'entering') return setTimeout(open, 100);

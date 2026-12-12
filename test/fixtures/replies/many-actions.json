@@ -50,6 +50,7 @@
     "mood": "neutral",
     "remember": "",
     "reminder": null,
+    "post": null,
     "fixes": [
       "dropped invalid action",
       "limited actions"

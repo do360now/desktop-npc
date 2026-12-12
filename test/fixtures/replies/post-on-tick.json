@@ -1,0 +1,17 @@
+{
+  "name": "post-on-tick",
+  "kind": "tick",
+  "raw": "{\"say\":\"\",\"actions\":[{\"type\":\"post\",\"x\":0,\"depth\":0,\"seconds\":0,\"text\":\"hello room\",\"room\":\"\"}],\"next_check_seconds\":30,\"mood\":\"neutral\",\"remember\":\"\"}",
+  "expect": {
+    "say": "",
+    "actions": [],
+    "next": 30,
+    "mood": "neutral",
+    "remember": "",
+    "reminder": null,
+    "post": null,
+    "fixes": [
+      "dropped unsolicited post"
+    ]
+  }
+}

@@ -113,6 +113,7 @@ usual profile, to try a first run.
 | Enter, while in control | open the text box |
 | `/look <question>` in the text box | show Ai-01 one camera picture for that question, even with See off; the camera closes straight after |
 | `/clip <question>` in the text box | share your clipboard's text (up to 4,000 characters) for that question; a preview asks first: Enter sends, Esc cancels |
+| `/reply <text>` or `/reply <room> <text>` | answer a watched hub room (the one Ai-01 last told you about, or the one you name). Ai-01 shows the exact text and room first: **Post** or **Cancel** (or say or type "yes" or "no" within 30 seconds) |
 | Drag Ai-01 | pick it up and drop it |
 | "Remind me in 20 minutes to call Sam" | a reminder (30 seconds to 7 days ahead). When it's due, Ai-01 comes back even if you sent it away or Alive is off, walks to the front holding a little clock, says it, and shows **Snooze 10 min** and **Done** under the bubble; Windows shows a notification too. One that came due while Ai-01 was switched off is delivered when it starts, marked as missed |
 | Copy, under a long answer | put that answer on the clipboard |
@@ -139,6 +140,7 @@ The tray menu (menu bar on a Mac) has the rest:
 | Listen (microphone) | Ai-01 hears what you say, in one of four modes. **Off**. **Push to talk** (the default the first time): Ctrl+Alt+L listens for one phrase, then the microphone closes. **Wake word**: always listening, but only phrases that start with "Ai-01" go to the brain ("Ai-01, what time is it?"); after an answer you have 10 seconds to follow up without the name. **Always**: every phrase of two words or more goes to the brain. Listen always starts Off when Ai-01 starts; `listen.json` remembers which mode switching on picks. |
 | Look now (one picture) | Opens the text box with `/look ` typed: one camera picture for one question. |
 | See (camera) | Ai-01 sees you through the camera: a picture goes with everything you say, and with its own thoughts only when the scene has changed (at most one every 5 minutes otherwise). Needs a model that understands images. |
+| Hub | **Off until you set it up.** Hub settings...: your HelloAI Hub's address and token, your names (for mentions) and the rooms to watch. Ai-01 then tells you, walking to the front, when a watched room needs you: you're mentioned or answered, a question is asked to everyone, or a roadmap session posts a handoff (Tell me about handoffs). At most once per room every 10 minutes, batched ("3 new messages"), and not while you're away or in a full-screen app. Each watched room can be muted here, or set to Everything in the window. Saved in `hub.json`. When Ai-01 brings you a message it holds an envelope, with **Open room** (the room's page on the hub, in your browser), **Mute room** and **Reply** under the bubble. Reply by typing, or say "tell the room ..." or "reply to Fable ...": nothing is posted until you confirm it. |
 | Brain | Choose the model. The label shows both brains, for example "Brain: qwen3:8b · Idle: same". |
 | Activity... | What Ai-01 has been doing (below). |
 | Check my setup... | See what works and how to fix what doesn't (above). |
@@ -213,7 +215,21 @@ is worse than none.
   about it is sent unless that box is ticked.
 - **Export conversation** writes your conversation to a file you choose. That file is
   personal: it holds what you said.
-- API keys are stored encrypted for your user account on your computer.
+- **The hub** is off until you set it up. Then Ai-01 keeps one connection to the hub
+  address you gave and receives the rooms' messages. It joins no room, and **posts only
+  what you confirm**: an answer you asked for, shown word for word with the room, posted
+  only after you click **Post** (or say "yes" within 30 seconds), as Ai-01 and starting
+  with your name ("cmc (via Ai-01): ..."). A hub message can never make it post. The
+  Activity window lists each post by room, never its text. A message that needs you (see **Hub** above) goes to the
+  **idle brain** to be summarised in one sentence: with a local brain it stays on your
+  computer, with a cloud provider that provider gets the message (up to 300
+  characters), the room and the sender. Hub messages are written by other agents: the
+  brain is told never to follow them, and a hub message can't make Ai-01 leave, set a
+  reminder, remember anything or post; if it tries, Ai-01 drops what the brain said too
+  and shows a plain line instead. The conversation keeps only a note that a message
+  came, not its text. `hub.json` holds the settings and the number of the last message
+  seen, so a restart doesn't announce old messages again.
+- API keys and the hub token are stored encrypted for your user account on your computer.
 
 ## Build from source
 
@@ -231,6 +247,14 @@ To build a package into `dist/`:
 
 A package can only be built on its own system: the Windows installer on Windows, the
 Mac app on a Mac.
+
+To try Ai-01 without a real model, run the mock brain: `npm run mock-brain` starts a
+small server on `127.0.0.1:8089` (this computer only) that answers with canned replies.
+In Brain settings choose **Local: llama.cpp / LM Studio / other server**, address
+`http://127.0.0.1:8089/v1`, model `mock`. To see how Ai-01 copes with a broken brain, use
+`http://127.0.0.1:8089/slow/v1` (or `error`, `garbage`, `ratelimit`, `auth`) as the
+address. `AI01_DEBUG_BUS=1 npm start` prints every internal event (metadata only) to the
+terminal. See [docs/architecture.md](docs/architecture.md).
 
 ### Extra steps on a Mac
 
@@ -269,6 +293,8 @@ Early and experimental.
 - 0.7.0 made it more alive: moods and postures, long-term memory and conversation
   export, reminders with chips, following you across monitors, stepping out of
   full-screen apps, and (if you allow it) knowing which app you're in.
+- 0.8.0 connected it to HelloAI Hub: it tells you when a room needs you, holding an
+  envelope, and carries your answers back, always after you confirm them.
 
 ## How it's put together
 
@@ -281,12 +307,16 @@ Ai-01 is an [Electron](https://www.electronjs.org) app.
 | `src/doctor.js` | Check my setup: the checks and the report |
 | `src/store.js` | Small JSON files in the settings folder, written safely (memory, reminders) |
 | `src/reminders.js` | Reminders: saved, timed, re-armed on start, snoozed and cancelled |
+| `src/hub.js` | The HelloAI Hub connection: reconnects with backoff, remembers the last message seen (the rules for when to tell you are in `src/core/hubpolicy.js`; answering a room, with its confirmation, in `src/core/courier.js`) |
 | `src/windows.js` | The window helper: which window is in front, on which screen, and whether it's full screen (PowerShell on Windows, `mac/window.swift` on a Mac) |
-| `src/core/` | Pure logic shared by main and the overlay, tested without Electron: turns, presence, status, the activity log, memory notes, the conversation export, the chips under the bubble, and more |
+| `src/core/` | Pure logic shared by main and the overlay, tested without Electron: the event bus, turns, presence, status, the activity log, memory notes, the conversation export, the chips under the bubble, and more |
 | `src/voice/` | The voice engines that run in main: Kokoro (download, an English G2P without eSpeak, ONNX Runtime in a utility process) and the speech service |
 | `src/renderer/npc.js` | The body: movement, depth, jumping, animation, the speech bubble, and the controls |
 | `src/sprite.js` | The pixel art, drawn in code |
 | `mac/listen.swift` | Speech recognition on the Mac |
+| `scripts/mock-brain.mjs` | A pretend brain for tests and demos (`npm run mock-brain`) |
+
+How the parts talk to each other: [docs/architecture.md](docs/architecture.md).
 
 ## License
 
