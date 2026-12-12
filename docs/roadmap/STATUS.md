@@ -1,6 +1,6 @@
 # Status
 
-**Next up:** the planned roadmap is done. cmc picks what's next: parked ideas (DECISIONS.md) or a new brainstorm (S06 still waits on cmc: GitHub billing, then re-run the rc.1 release)
+**Next up:** paused by cmc (2026-12-12). Everything is merged into `main` and pushed; v0.8.0 installed on cmc's PC. When resuming: pick parked ideas (DECISIONS.md) or a new brainstorm, see the [post-S22 wrap-up](handoffs/post-S22-wrap-up.md). S06 still waits on GitHub billing.
 
 **M1 Reliable daily driver: done** (v0.4.0 on `roadmap`, 2026-12-12).
 
@@ -47,7 +47,7 @@ own row and the "Next up" line when it stops.
 
 ## Waiting on cmc
 
-- M6: merge `roadmap` into `main` and tag `v0.8.0` if you want. Then choose what's next.
+- M6: merged into `main` and pushed 2026-12-12 (`roadmap` removed). Tag `v0.8.0` if you want. v0.8.0 is installed here: start it from the Start menu.
 - S22: set up Hub settings in your real profile; another agent posts `@cmc` in a watched
   room: Ai-01 brings an envelope with Open room / Mute room / Reply. Say "tell the room
   thanks, I'll test it tonight", then "yes": it appears as "cmc (via Ai-01): ...".
