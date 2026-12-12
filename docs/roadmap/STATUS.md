@@ -1,6 +1,6 @@
 # Status
 
-**Next up:** S09, camera honesty (S06 still waits on cmc: GitHub billing, then re-run the rc.1 release)
+**Next up:** S10, status cues (S06 still waits on cmc: GitHub billing, then re-run the rc.1 release)
 
 **M1 Reliable daily driver: done** (v0.4.0 on `roadmap`, 2026-12-12).
 
@@ -20,7 +20,7 @@ own row and the "Next up" line when it stops.
 | [S06](sessions/S06-release-pipeline.md) | M2 | Release pipeline | blocked on cmc: GitHub billing lock, then re-run release | 2026-12-12 | claude-opus-5.5 | [S06-2](handoffs/S06-release-pipeline-2.md) |
 | [S07](sessions/S07-helloai-page.md) | M2 | helloai.com page (closes M2) | done | 2026-12-12 | claude-opus-5.5 | [S07](handoffs/S07-helloai-page.md) |
 | [S08](sessions/S08-idle-pause-clock.md) | M3 | Idle and lock pause, welcome back, clock | done | 2026-12-12 | claude-opus-5.5 | [S08](handoffs/S08-idle-pause-clock.md) |
-| [S09](sessions/S09-camera-honesty.md) | M3 | Camera only on change, honest labels, /look and /clip | todo | | | |
+| [S09](sessions/S09-camera-honesty.md) | M3 | Camera only on change, honest labels, /look and /clip | done (camera checks are cmc's) | 2026-12-12 | claude-opus-5.5 | [S09](handoffs/S09-camera-honesty.md) |
 | [S10](sessions/S10-status-cues.md) | M3 | Status on the body | todo | | | |
 | [S11](sessions/S11-idle-brain-activity.md) | M3 | Idle brain and activity panel (closes M3) | todo | | | |
 | [S12](sessions/S12-voice-settings.md) | M4 | Voice settings | todo | | | |
@@ -37,6 +37,9 @@ own row and the "Next up" line when it stops.
 
 ## Waiting on cmc
 
+- S09: with a vision model, See on: sit still, then leave the desk, and report the
+  `[camera]` diff values (run with `ELECTRON_ENABLE_LOGGING=1`) and your camera model;
+  See off: `/look what am I holding?`, camera light off right after.
 - S08: Win+L for 6+ minutes, then unlock: a `[back]` greeting (or silence) and `[presence]` lines in the terminal.
 - S07: record a ~20 s clip for helloai.com/ai-01 (placeholder there now); push the
   site repo's `master` (on .71) when you want; consider replacing `Ai-01.jpg` in the
