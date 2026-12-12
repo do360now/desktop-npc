@@ -68,6 +68,14 @@ To use something else, open the tray menu and choose **Brain**:
 Brain settings can fetch the list of models a provider offers, and has a Test button
 to try a brain before switching to it.
 
+**A second, smaller brain for idle moments.** Most of Ai-01's requests are its own quiet
+"what now?" moments, not answers to you. Under **Brain for idle moments** in Brain
+settings you can send those (and its welcome when you come back) to a smaller, cheaper
+model, for example a small Ollama model, while everything you type or say still goes to
+the main brain. Both share one conversation. The default is **Same as the main brain**.
+Two different local models may not fit in your graphics memory together; Ollama then
+swaps them, which is slow.
+
 The first time Ai-01 starts, if it can't reach a brain, it opens **Give Ai-01 a brain**:
 the Ollama download link and the `ollama pull` command, Brain settings for a cloud
 provider, or Later.
@@ -118,10 +126,19 @@ The tray menu (menu bar on a Mac) has the rest:
 | Listen (microphone) | Ai-01 hears what you say. |
 | Look now (one picture) | Opens the text box with `/look ` typed: one camera picture for one question. |
 | See (camera) | Ai-01 sees you through the camera: a picture goes with everything you say, and with its own thoughts only when the scene has changed (at most one every 5 minutes otherwise). Needs a model that understands images. |
-| Brain | Choose the model. |
+| Brain | Choose the model. The label shows both brains, for example "Brain: qwen3:8b · Idle: same". |
+| Activity... | What Ai-01 has been doing (below). |
 | Check my setup... | See what works and how to fix what doesn't (above). |
 | Show controls | Show the key list for a few seconds. |
 | Start a fresh conversation | Clear what Ai-01 remembers of the conversation. |
+
+**Activity...** lists the last 200 times Ai-01 asked a brain: when, for what (typed,
+heard, a quiet tick, a welcome back), which brain and model, how long it took, whether
+it worked, whether a picture or clipboard text went with it, and the tokens the provider
+reported. Above the list: totals for the last hour and day, and whether Ai-01 thinks
+you're at the computer. It holds no words, pictures or clipboard text, only these facts,
+in memory until you quit. It shows no money amounts: prices change, and a wrong number
+is worse than none.
 
 ## Privacy and cost
 
@@ -138,7 +155,9 @@ The tray menu (menu bar on a Mac) has the rest:
   note that you shared something, not the picture or the text. Camera pictures are
   never kept.
 - With a cloud provider, every decision Ai-01 makes is a paid request, including the
-  ones it makes on its own. Untick **Alive** to stop those.
+  ones it makes on its own. Untick **Alive** to stop those, or give it a local brain for
+  idle moments in Brain settings, so only what you say goes to the cloud. **Activity...**
+  shows how many requests it made and the tokens they used.
 - Ai-01 pauses its own thinking while you're away: when the screen is locked, the
   computer sleeps, or there's been no keyboard or mouse input for 20 minutes (after 10
   minutes it thinks less often). Watching a long video counts as idle.
@@ -185,6 +204,10 @@ Early and experimental.
   word is no longer clipped, it keeps your conversation through long quiet spells, and
   when its brain stops answering it backs off and offers **Brain: ... (Retry now)** in
   the tray instead of retrying over and over.
+- 0.5.0 made it cheaper and more open about itself: it stops thinking while you're away,
+  sends camera pictures only when something changed, shows on its body when it is
+  listening, seeing or having brain trouble, can use a cheaper brain for idle moments,
+  and lists what it has been doing under **Activity...**.
 
 ## How it's put together
 
@@ -195,6 +218,7 @@ Ai-01 is an [Electron](https://www.electronjs.org) app.
 | `src/main.js` | The overlay window, tray menu, shortcuts, settings, and the microphone |
 | `src/brain.js` | The link between a model and the body: what the model is told, and how its answer becomes speech and actions |
 | `src/doctor.js` | Check my setup: the checks and the report |
+| `src/core/` | Pure logic shared by main and the overlay, tested without Electron: turns, presence, status, the activity log, and more |
 | `src/renderer/npc.js` | The body: movement, depth, jumping, animation, the speech bubble, and the controls |
 | `src/sprite.js` | The pixel art, drawn in code |
 | `mac/listen.swift` | Speech recognition on the Mac |
