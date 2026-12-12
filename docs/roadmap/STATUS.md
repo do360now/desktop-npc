@@ -1,6 +1,6 @@
 # Status
 
-**Next up:** S16b, crisp pixels (S06 still waits on cmc: GitHub billing, then re-run the rc.1 release)
+**Next up:** S17, long-term memory and export (S06 still waits on cmc: GitHub billing, then re-run the rc.1 release)
 
 **M1 Reliable daily driver: done** (v0.4.0 on `roadmap`, 2026-12-12).
 
@@ -32,7 +32,7 @@ own row and the "Next up" line when it stops.
 | [S14](sessions/S14-audio-layer.md) | M4 | Web Audio layer: robot character, real mouth | done (cmc's by-ear tuning pending) | 2026-12-12 | claude-opus-5.5 | [S14](handoffs/S14-audio-layer.md) |
 | [S15](sessions/S15-listening.md) | M4 | One-shot listen, wake word, language (closes M4) | done (cmc's mic checks pending) | 2026-12-12 | claude-opus-5.5 | [S15](handoffs/S15-listening.md) |
 | [S16](sessions/S16-moods-postures.md) | M5 | Moods and postures | done (cmc's look pending) | 2026-12-12 | claude-opus-5.5 | [S16](handoffs/S16-moods-postures.md) |
-| [S16b](sessions/S16b-crisp-pixels.md) | M5 | Crisp pixels (cmc's request) | todo | | | |
+| [S16b](sessions/S16b-crisp-pixels.md) | M5 | Crisp pixels (cmc's request) | done (cmc's look pending) | 2026-12-12 | claude-opus-5.5 | [S16b](handoffs/S16b-crisp-pixels.md) |
 | [S17](sessions/S17-long-term-memory.md) | M5 | Long-term memory and export | todo | | | |
 | [S18](sessions/S18-reminders-chips.md) | M5 | Reminders and chips | todo | | | |
 | [S19](sessions/S19-displays-context.md) | M5 | Monitors, full-screen ducking, window context (closes M5) | todo | | | |
@@ -42,6 +42,8 @@ own row and the "Next up" line when it stops.
 
 ## Waiting on cmc
 
+- S16b: walk Ai-01 far and back, left and right (arrow keys after clicking it): steady,
+  no shimmer? Also at Windows scale 125% if you can.
 - S16: ask things that should make it happy/curious/concerned; drag and swing it; hover
   near it; lock past the away threshold (it should sit). Alive, or fidgety?
 
