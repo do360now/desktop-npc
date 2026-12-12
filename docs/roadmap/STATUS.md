@@ -1,6 +1,6 @@
 # Status
 
-**Next up:** S13, swappable voice engines and Kokoro (S06 still waits on cmc: GitHub billing, then re-run the rc.1 release)
+**Next up:** S14, Web Audio layer: robot character, real mouth (S06 still waits on cmc: GitHub billing, then re-run the rc.1 release)
 
 **M1 Reliable daily driver: done** (v0.4.0 on `roadmap`, 2026-12-12).
 
@@ -26,7 +26,7 @@ own row and the "Next up" line when it stops.
 | [S10](sessions/S10-status-cues.md) | M3 | Status on the body | done (cmc's look and tuning pending) | 2026-12-12 | claude-opus-5.5 | [S10](handoffs/S10-status-cues.md) |
 | [S11](sessions/S11-idle-brain-activity.md) | M3 | Idle brain and activity panel (closes M3) | done (cmc's mic/camera/lock check pending) | 2026-12-12 | claude-opus-5.5 | [S11](handoffs/S11-idle-brain-activity.md) |
 | [S12](sessions/S12-voice-settings.md) | M4 | Voice settings | done | 2026-12-12 | claude-opus-5.5 | [S12](handoffs/S12-voice-settings.md) |
-| [S13](sessions/S13-voice-engines.md) | M4 | Swappable voice engines and Kokoro | todo | | | |
+| [S13](sessions/S13-voice-engines.md) | M4 | Swappable voice engines and Kokoro | done (cmc's by-ear check pending) | 2026-12-12 | claude-opus-5.5 | [S13](handoffs/S13-voice-engines.md) |
 | [S14](sessions/S14-audio-layer.md) | M4 | Web Audio layer: robot character, real mouth | todo | | | |
 | [S15](sessions/S15-listening.md) | M4 | One-shot listen, wake word, language (closes M4) | todo | | | |
 | [S16](sessions/S16-moods-postures.md) | M5 | Moods and postures | todo | | | |
@@ -38,6 +38,8 @@ own row and the "Next up" line when it stops.
 | [S22](sessions/S22-courier.md) | M6 | Courier: messages from agents (closes M6) | todo | | | |
 
 ## Waiting on cmc
+
+- S13: Voice settings > Kokoro > Download, then talk to it, interrupt it, dismiss it. Sounds good?
 
 - M3: merge `roadmap` into `main` and, if you want, tag `v0.5.0`. Before that, the full
   check on your machine: Listen on/off, See on/off, Win+L 6+ min then unlock; tray shows
