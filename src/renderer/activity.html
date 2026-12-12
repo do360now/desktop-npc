@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'">
+  <title>Ai-01 - Activity</title>
+  <style>
+    body { margin: 0; padding: 18px 22px; font: 14px/1.45 "Segoe UI", sans-serif; background: #1b1326; color: #fdf6e3; }
+    h1 { margin: 0 0 4px; font-size: 17px; color: #ffd24a; }
+    p { margin: 0 0 12px; color: #cfc6e6; }
+    .facts { display: grid; grid-template-columns: auto 1fr; gap: 2px 14px; margin-bottom: 12px; }
+    .facts b { color: #a79fc0; font-weight: 600; }
+    .totals { display: flex; gap: 12px; margin-bottom: 14px; }
+    .card { flex: 1; padding: 8px 12px; background: #2b2140; border-left: 3px solid #4b5bd7; }
+    .card h2 { margin: 0 0 4px; font-size: 13px; color: #ffd24a; }
+    .card span { display: inline-block; margin-right: 14px; font-variant-numeric: tabular-nums; }
+    table { width: 100%; border-collapse: collapse; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+    th { position: sticky; top: 0; text-align: left; padding: 4px 6px; background: #1b1326; color: #a79fc0; font-weight: 600; border-bottom: 1px solid #3a3358; }
+    td { padding: 3px 6px; border-bottom: 1px solid #2b2140; white-space: nowrap; }
+    td.model { max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
+    td.num { text-align: right; }
+    .bad { color: #ff9a8a; }
+    .muted { color: #a79fc0; }
+    #empty { color: #a79fc0; padding: 10px 0; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+  <h1>What Ai-01 has been doing</h1>
+  <p>Each time Ai-01 asked a brain: when, which one, how long it took and whether it worked. Only these facts are kept, in memory until you quit; never what was said, typed, heard or seen.</p>
+  <div class="facts">
+    <b>You</b><span id="presence">-</span>
+    <b>Main brain</b><span id="main">-</span>
+    <b>Idle brain</b><span id="idle">-</span>
+  </div>
+  <div class="totals">
+    <div class="card"><h2>Last hour</h2><div id="hour"></div></div>
+    <div class="card"><h2>Last day</h2><div id="day"></div></div>
+  </div>
+  <table>
+    <thead><tr><th>Time</th><th>Event</th><th>Brain</th><th>Model</th><th class="num">Took</th><th>Result</th><th>Sent</th><th class="num">Tokens in / out</th></tr></thead>
+    <tbody id="rows"></tbody>
+  </table>
+  <div id="empty" hidden>Nothing yet. Ai-01 hasn't asked a brain since it started.</div>
+  <script src="activity.js"></script>
+</body>
+</html>

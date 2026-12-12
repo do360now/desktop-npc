@@ -21,6 +21,10 @@ contextBridge.exposeInMainWorld('npc', {
   brainModels: (form) => ipcRenderer.invoke('brain:models', form),
   brainTest: (form) => ipcRenderer.invoke('brain:test', form),
   brainSave: (form) => ipcRenderer.invoke('brain:save', form),
+  brainSaveIdle: (form) => ipcRenderer.invoke('brain:save-idle', form),
+  brainTestIdle: (form) => ipcRenderer.invoke('brain:test-idle', form),
+  // Activity window
+  activityGet: () => ipcRenderer.invoke('activity:get'),
   // Setup check window
   doctorRun: () => ipcRenderer.invoke('doctor:run'),
   openSetup: () => ipcRenderer.send('doctor:setup'),

@@ -8,6 +8,7 @@ const brain = require('./brain.js');
 const doctor = require('./doctor.js');
 const Presence = require('./core/presence.js');
 const Commands = require('./core/commands.js');
+const Activity = require('./core/activity.js');
 
 const HOTKEY_SUMMON = 'Control+Alt+N';
 const HOTKEY_TALK = 'Control+Alt+T';
@@ -28,6 +29,7 @@ let overlay = null;
 let settingsWin = null;
 let doctorWin = null;
 let setupWin = null;
+let activityWin = null;
 let tray = null;
 let listener = null; // speech-recognition child process while the microphone is on
 let present = false; // is Ai-01 on screen (or on the way in)?
@@ -39,7 +41,8 @@ const prefs = { alive: true, voice: true, listen: false, camera: false };
 // ---- brain configuration (saved between runs) ----
 const brainFile = () => path.join(app.getPath('userData'), 'brain.json');
 const keyFile = () => path.join(app.getPath('userData'), 'keys.bin');
-const brainCfg = { active: 'ollama', providers: {} };
+// idle: the brain for ticks and welcome-backs, { id, model }; null = the main brain (S11).
+const brainCfg = { active: 'ollama', idle: null, providers: {} };
 let ollamaModels = [];
 
 function providerCfg(id) {
@@ -56,6 +59,7 @@ function loadBrainCfg() {
   try {
     const saved = JSON.parse(fs.readFileSync(brainFile(), 'utf8'));
     if (brain.PRESETS[saved.active]) brainCfg.active = saved.active;
+    if (saved.idle && brain.PRESETS[saved.idle.id]) brainCfg.idle = { id: saved.idle.id, model: String(saved.idle.model || '') };
     Object.assign(brainCfg.providers, saved.providers);
   } catch { /* first run: keep the defaults */ }
 }
@@ -77,9 +81,28 @@ function saveKey(id, key) {
   fs.writeFileSync(keyFile(), safeStorage.encryptString(JSON.stringify(keys)));
 }
 
-// Everything brain.js needs to talk to one provider.
-function runtime(id = brainCfg.active, override = {}) {
+// Everything brain.js needs to talk to one provider. who: a provider id, or a role:
+// 'main' (the active brain) or 'idle' (the idle brain, or the main one when it's "same").
+// The idle brain uses its provider's saved address and key; only the model can differ.
+function runtime(who = 'main', override = {}) {
+  let id = who;
+  if (who === 'main' || who === 'idle') {
+    const role = Activity.resolveRole(brainCfg, who, (pid) => Boolean(brain.PRESETS[pid]));
+    id = role.id;
+    if (role.model && !brain.PRESETS[id].fixedModel) override = { model: role.model, ...override };
+  }
   return { id, kind: brain.PRESETS[id].kind, ...providerCfg(id), apiKey: loadKeys()[id] || null, ...override };
+}
+
+// Two runtimes that would send the same request to the same place.
+const sameBrain = (a, b) => a.id === b.id && a.model === b.model && a.baseUrl === b.baseUrl;
+
+// Load the local models now: the main brain, and the idle one when it's a different one.
+function warmUpBrains() {
+  const main = runtime('main');
+  const idle = runtime('idle');
+  brain.warmUp(main);
+  if (!sameBrain(main, idle)) brain.warmUp(idle);
 }
 
 // Writing brain.json also ends the first run (see firstRunCheck).
@@ -93,7 +116,15 @@ function useBrain(id, change) {
   saveBrainCfg();
   closeSetup(true); // a brain was chosen: the first-run window has done its job
   resetConversation(); // a different mind starts with a clean memory
-  brain.warmUp(runtime());
+  warmUpBrains();
+  refreshTray();
+}
+
+// The idle brain shares the conversation, so changing it keeps the memory (no forget()).
+function useIdleBrain(idle) {
+  brainCfg.idle = idle && brain.PRESETS[idle.id] ? { id: idle.id, model: String(idle.model || '') } : null;
+  saveBrainCfg();
+  warmUpBrains();
   refreshTray();
 }
 
@@ -217,12 +248,23 @@ function fitOverlayToDisplay() {
 function openSettings() {
   if (settingsWin) return settingsWin.focus();
   settingsWin = new BrowserWindow({
-    width: 540, height: 600, resizable: false, minimizable: false, maximizable: false,
+    width: 540, height: 860, resizable: false, minimizable: false, maximizable: false,
     title: 'Ai-01 - Brain settings', autoHideMenuBar: true,
     webPreferences: { preload: path.join(__dirname, 'preload.js') },
   });
   settingsWin.loadFile(path.join(__dirname, 'renderer', 'settings.html'));
   settingsWin.on('closed', () => { settingsWin = null; });
+}
+
+function openActivity() {
+  if (activityWin) return activityWin.focus();
+  activityWin = new BrowserWindow({
+    width: 760, height: 620, minimizable: false, maximizable: false,
+    title: 'Ai-01 - Activity', autoHideMenuBar: true,
+    webPreferences: { preload: path.join(__dirname, 'preload.js') },
+  });
+  activityWin.loadFile(path.join(__dirname, 'renderer', 'activity.html'));
+  activityWin.on('closed', () => { activityWin = null; });
 }
 
 function openDoctor() {
@@ -446,7 +488,7 @@ function brainMenu() {
   const others = Object.keys(P).filter((id) => id !== 'ollama' && providerCfg(id).model);
   const active = providerCfg(brainCfg.active);
   return {
-    label: `Brain: ${active.model || P[brainCfg.active].label}`,
+    label: `Brain: ${active.model || P[brainCfg.active].label} · Idle: ${idleLabel()}`,
     submenu: [
       ...local.map((name) => ({
         label: `Local (Ollama): ${name}`, type: 'radio',
@@ -463,6 +505,14 @@ function brainMenu() {
       { label: 'Brain settings (other models, cloud providers, API keys)...', click: openSettings },
     ],
   };
+}
+
+// "same", or the idle brain's model (with its provider when that differs from the main one).
+function idleLabel() {
+  if (!brainCfg.idle) return 'same';
+  const rt = runtime('idle');
+  const model = rt.model || brain.PRESETS[rt.id].label;
+  return rt.id === brainCfg.active || rt.id === 'ollama' ? model : `${brain.PRESETS[rt.id].label}: ${model}`;
 }
 
 // The brain's health as the overlay last reported it: { ok, code }.
@@ -498,6 +548,7 @@ function refreshTray() {
     { type: 'separator' },
     brainMenu(),
     ...brainRetryItem(),
+    { label: 'Activity...', click: openActivity },
     { label: 'Check my setup...', click: openDoctor },
     { label: 'Show controls', click: () => { if (!present) summon(); send('controls'); } },
     { label: 'Start a fresh conversation', click: resetConversation },
@@ -549,13 +600,36 @@ ipcMain.on('npc:camera-failed', () => {
 // One AbortController per request to the model, so the overlay can cancel a turn.
 const controllers = new Map();
 
+// The last turns, metadata only (S11): never what was said, typed, heard or seen.
+const activity = Activity.createLog();
+
+// One line in the activity log for a finished turn.
+function logTurn(event, role, rt, started, result) {
+  const code = result.aborted ? 'cancelled' : result.stale ? 'stale' : result.error?.code;
+  activity.add({
+    at: started, kind: event.kind, role, provider: rt.id, model: rt.model,
+    ms: Date.now() - started, ok: result.ok, code,
+    image: result.image, clip: event.shared === 'clipboard',
+    inTokens: result.usage?.inTokens, outTokens: result.usage?.outTokens,
+  });
+}
+
 ipcMain.handle('npc:chat', async (_e, event, body, requestId) => {
   const controller = new AbortController();
   controllers.set(requestId, controller);
+  const role = Activity.roleFor(event.kind); // ticks and welcome-backs: the idle brain
+  const rt = runtime(role);
+  const started = Date.now();
   try {
-    const result = await brain.think(event, body, runtime(), true, controller.signal);
-    if (result.error) console.warn(`[brain] ${new Date().toISOString().slice(11, 19)} ${event.kind} failed: ${result.error.code}`);
+    const result = await brain.think(event, body, rt, true, controller.signal);
+    if (result.error) console.warn(`[brain] ${new Date().toISOString().slice(11, 19)} ${event.kind} (${role}) failed: ${result.error.code}`);
+    logTurn(event, role, rt, started, result);
+    delete result.usage; // the overlay doesn't need these
+    delete result.image;
     return result;
+  } catch (error) {
+    logTurn(event, role, rt, started, { ok: false, error: { code: 'error' } });
+    throw error;
   } finally {
     if (controllers.get(requestId) === controller) controllers.delete(requestId);
   }
@@ -594,7 +668,45 @@ ipcMain.handle('brain:get', () => {
   for (const [id, preset] of Object.entries(brain.PRESETS)) {
     providers[id] = { ...preset, ...providerCfg(id), hasKey: Boolean(keys[id]) };
   }
-  return { active: brainCfg.active, providers };
+  return { active: brainCfg.active, idle: brainCfg.idle, providers };
+});
+
+// Brain for idle moments. form: { same: true } or { id, model }.
+ipcMain.handle('brain:save-idle', (_e, form) => {
+  try {
+    if (form?.same) useIdleBrain(null);
+    else {
+      if (!brain.PRESETS[form?.id]) throw new Error('Unknown provider.');
+      const model = brain.PRESETS[form.id].fixedModel ? '' : String(form.model || '').trim();
+      if (!brain.PRESETS[form.id].fixedModel && !model) throw new Error('Choose a model first.');
+      useIdleBrain({ id: form.id, model });
+    }
+    return { ok: true };
+  } catch (error) {
+    return { ok: false, message: error.message };
+  }
+});
+
+// Test the idle choice with the provider's saved address and key. form: { same } or { id, model }.
+ipcMain.handle('brain:test-idle', async (_e, form) => {
+  const rt = form?.same ? runtime('main') : runtime(form.id, brain.PRESETS[form.id]?.fixedModel ? {} : { model: String(form.model || '').trim() });
+  const result = await brain.think({ kind: 'tick', text: '60' }, { x: 0.5, depth: 0 }, rt, false);
+  return { ok: result.ok, say: result.say, actions: result.actions.map((a) => a.type) };
+});
+
+// The Activity window: the list, totals, presence and which brains are in use.
+ipcMain.handle('activity:get', () => {
+  const main = runtime('main');
+  const idle = runtime('idle');
+  return {
+    entries: activity.list(),
+    totals: activity.totals(),
+    presence: presence.state,
+    brains: {
+      main: `${brain.PRESETS[main.id].label}: ${main.model || '(no model)'}`,
+      idle: brainCfg.idle ? `${brain.PRESETS[idle.id].label}: ${idle.model || '(no model)'}` : 'same as the main brain',
+    },
+  };
 });
 
 // form: { id, baseUrl, model, vision, key } - key undefined means "keep the saved one"
@@ -711,7 +823,7 @@ if (DOCTOR_CLI) {
     const firstRun = !fs.existsSync(brainFile());
     loadBrainCfg();
     brain.setLocale(app.getSystemLocale()); // the clock in each event's note
-    brain.warmUp(runtime());
+    warmUpBrains();
     createOverlay();
     watchPresence();
     tray = new Tray(trayIcon());

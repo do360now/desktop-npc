@@ -22,8 +22,10 @@
     button { padding: 7px 16px; font: inherit; font-weight: 600; color: #1b1326; background: #ffd24a; border: 0; cursor: pointer; white-space: nowrap; }
     button.plain { color: #fdf6e3; background: #3a3358; }
     button:disabled { opacity: 0.5; cursor: default; }
-    #status { margin-top: 14px; min-height: 40px; color: #8fe3a0; overflow-wrap: anywhere; }
-    #status.bad { color: #ff9a8a; }
+    #status, #idleStatus { margin-top: 14px; min-height: 40px; color: #8fe3a0; overflow-wrap: anywhere; }
+    #status.bad, #idleStatus.bad { color: #ff9a8a; }
+    h2 { margin: 18px 0 4px; padding-top: 14px; border-top: 1px solid #3a3358; font-size: 15px; color: #ffd24a; }
+    .warn { margin-top: 10px; color: #ffcf7a; }
     [hidden] { display: none !important; }
   </style>
 </head>
@@ -57,6 +59,28 @@
     <button id="forget" class="plain">Remove saved key</button>
   </div>
   <div id="status"></div>
+
+  <h2>Brain for idle moments</h2>
+  <p>Quiet ticks and welcome-backs can go to a smaller, cheaper brain; what you type or say always goes to the main one. Both share one conversation. The address and key saved for that provider above are used.</p>
+
+  <label for="idleProvider">Idle brain</label>
+  <select id="idleProvider"></select>
+
+  <div id="idleModelBlock">
+    <label for="idleModel">Model</label>
+    <div class="inline">
+      <input id="idleModel" type="text" list="idleModels" spellcheck="false" autocomplete="off" placeholder="For example qwen3:1.7b">
+      <button id="idleFind" class="plain">Find models</button>
+    </div>
+    <datalist id="idleModels"></datalist>
+  </div>
+  <div id="idleWarn" class="warn" hidden>Two local models may not fit in your graphics memory together; Ollama will swap them, which is slow.</div>
+
+  <div class="row">
+    <button id="idleSave">Save idle brain</button>
+    <button id="idleTest" class="plain">Test</button>
+  </div>
+  <div id="idleStatus"></div>
   <script src="settings.js"></script>
 </body>
 </html>

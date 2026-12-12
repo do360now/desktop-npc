@@ -21,6 +21,7 @@ function stubFetch(...responses) {
   return requests;
 }
 const reply = (obj) => ({ content: JSON.stringify(obj) });
+const NO_USAGE = { inTokens: null, outTokens: null }; // the stub reports no usage
 
 test.beforeEach((t) => {
   brain.forget();
@@ -33,13 +34,13 @@ test.afterEach(() => {
 test('returns the validated reply', async () => {
   stubFetch(reply({ say: '  Hello!  ', actions: [{ type: 'move', x: 2, depth: 0 }, { type: 'dance' }], next_check_seconds: 5 }));
   const got = await brain.think(typed('hi'), body, rt);
-  assert.deepEqual(got, { ok: true, say: 'Hello!', actions: [{ type: 'move', x: 1, depth: 0 }], next: 15 });
+  assert.deepEqual(got, { ok: true, say: 'Hello!', actions: [{ type: 'move', x: 1, depth: 0 }], next: 15, usage: NO_USAGE, image: false });
 });
 
 test('a tick cannot dismiss the robot, and fixes are logged', async () => {
   stubFetch(reply({ say: '', actions: [{ type: 'leave' }], next_check_seconds: 60 }));
   const got = await brain.think({ kind: 'tick', text: '60' }, body, rt);
-  assert.deepEqual(got, { ok: true, say: '', actions: [], next: 60 });
+  assert.deepEqual(got, { ok: true, say: '', actions: [], next: 60, usage: NO_USAGE, image: false });
   assert.deepEqual(console.warn.mock.calls[0].arguments, ['[reply]', 'dropped unsolicited leave']);
 });
 
@@ -400,4 +401,16 @@ test('canSee(): Claude yes, compat by its setting, Ollama by capability', async 
   assert.equal(await brain.canSee({ kind: 'ollama', baseUrl: 'http://stub-see', model: 'eyes' }), true);
   globalThis.fetch = async () => { throw new Error('down'); };
   assert.equal(await brain.canSee({ kind: 'ollama', baseUrl: 'http://stub-down', model: 'x' }), false);
+});
+
+test('think() returns token usage and whether a picture was sent (S11)', async () => {
+  globalThis.fetch = async () => new Response(JSON.stringify({
+    choices: [{ message: { content: JSON.stringify({ say: '', actions: [], next_check_seconds: 60 }) } }],
+    usage: { prompt_tokens: 700, completion_tokens: 25 },
+  }), { status: 200 });
+  const seeing = await brain.think({ kind: 'tick', text: '60', image: 'AAAA', camera: 'fresh' }, body, { ...rt, vision: true });
+  assert.deepEqual(seeing.usage, { inTokens: 700, outTokens: 25 });
+  assert.equal(seeing.image, true);
+  const blind = await brain.think({ kind: 'tick', text: '60', image: 'AAAA', camera: 'fresh' }, body, rt);
+  assert.equal(blind.image, false); // a model without vision is never sent the picture
 });

@@ -13,6 +13,7 @@
 const Anthropic = require('@anthropic-ai/sdk');
 const { ACTION_TYPES, parseReply } = require('./reply.js');
 const { REASON_TEXT } = require('./core/presence.js');
+const { usageFrom } = require('./core/activity.js');
 
 // Review the reply fixtures when changing SYSTEM, JSON_HINT, REPLY_SCHEMA or describe().
 const PROMPT_VERSION = 4;
@@ -143,13 +144,16 @@ async function ollamaCapabilities(url, model, signal) {
   return capabilityCache.get(key);
 }
 
+// Each ask* returns { text, usage: { inTokens, outTokens }, image: bool (a picture was sent) }.
 async function askOllama(rt, text, image, past, signal) {
   const url = trimUrl(rt.baseUrl);
   let res;
+  let sent = false;
   try {
     const capabilities = await ollamaCapabilities(url, rt.model, signal);
     const user = { role: 'user', content: text };
-    if (image && capabilities.includes('vision')) user.images = [image];
+    sent = Boolean(image && capabilities.includes('vision'));
+    if (sent) user.images = [image];
     const request = {
       model: rt.model,
       messages: [{ role: 'system', content: SYSTEM }, ...past, user],
@@ -169,7 +173,8 @@ async function askOllama(rt, text, image, past, signal) {
     console.error('[brain] ollama', res.status, detail);
     throw new BrainError(`Ollama answered with an error (${res.status}): ${detail}`, statusCode(res.status));
   }
-  return (await res.json()).message.content;
+  const json = await res.json();
+  return { text: json.message.content, usage: usageFrom('ollama', json), image: sent };
 }
 
 // ---- OpenAI-compatible servers and providers ----
@@ -213,9 +218,10 @@ async function askCompat(rt, text, image, past, signal) {
     if (code === 'rate') throw new BrainError(`${label} says I'm over my rate limit or out of credit.`, code, parseRetryAfter(res.headers.get('retry-after')));
     throw new BrainError(`${label} answered with an error (${res.status}): ${detail}`, code);
   }
-  const message = (await res.json()).choices?.[0]?.message;
-  const out = message?.content;
-  return typeof out === 'string' ? out : Array.isArray(out) ? out.map((part) => part.text || '').join('') : '';
+  const json = await res.json();
+  const out = json.choices?.[0]?.message?.content;
+  const said = typeof out === 'string' ? out : Array.isArray(out) ? out.map((part) => part.text || '').join('') : '';
+  return { text: said, usage: usageFrom('compat', json), image: Boolean(image && rt.vision) };
 }
 
 // ---- Claude ----
@@ -258,7 +264,7 @@ async function askClaude(rt, text, image, past, signal) {
   }
   if (response.stop_reason === 'refusal') throw new BrainError("That's one I have to pass on. Ask me something else?", 'refusal');
   if (response.stop_reason === 'max_tokens') throw new BrainError('I lost my train of thought halfway. Ask me again?', 'scrambled');
-  return response.content.filter((b) => b.type === 'text').map((b) => b.text).join('');
+  return { text: response.content.filter((b) => b.type === 'text').map((b) => b.text).join(''), usage: usageFrom('claude', response), image: Boolean(image) };
 }
 
 const ASK = { ollama: askOllama, compat: askCompat, claude: askClaude };
@@ -353,8 +359,11 @@ async function think(event, body, rt, remember = true, signal = undefined) {
   const base = `${note(body)}${cameraNote(event)}\n${describe(event, remember)}`;
   const shared = sharedText(event);
   const text = base + shared.now;
+  // usage and image: for the activity panel (tokens, and whether a picture really went).
+  let usage = { inTokens: null, outTokens: null };
+  let sentImage = false;
   const fail = (say) => ({ ok: false, say, actions: [], next: 0 });
-  const failWith = (error) => ({ ...fail(error.message), error: { code: error.code, retryAfter: error.retryAfter } });
+  const failWith = (error) => ({ ...fail(error.message), error: { code: error.code, retryAfter: error.retryAfter }, usage, image: sentImage });
   const started = epoch;
   // Only a request from the current epoch, not aborted, may speak or be remembered.
   const fenced = () => {
@@ -365,7 +374,10 @@ async function think(event, body, rt, remember = true, signal = undefined) {
 
   let raw;
   try {
-    raw = await ASK[rt.kind](rt, text, event.image, remember ? pastMessages() : [], signal);
+    const answer = await ASK[rt.kind](rt, text, event.image, remember ? pastMessages() : [], signal);
+    raw = answer.text;
+    usage = answer.usage;
+    sentImage = answer.image;
   } catch (error) {
     const fence = fenced();
     if (fence) return fence;
@@ -386,7 +398,7 @@ async function think(event, body, rt, remember = true, signal = undefined) {
     history.push({ kind: event.kind, user: base + shared.kept, assistant: JSON.stringify({ say, actions, next_check_seconds: next }), at: Date.now() });
     trimHistory();
   }
-  return { ok: true, say, actions, next };
+  return { ok: true, say, actions, next, usage, image: sentImage };
 }
 
 // Can this brain look at pictures? Claude can; an OpenAI-style server when its settings

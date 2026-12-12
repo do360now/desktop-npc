@@ -1,6 +1,7 @@
 const $ = (id) => document.getElementById(id);
 const api = window.npc;
 let providers = {};
+let active = 'ollama';
 
 function status(text, bad = false) {
   $('status').textContent = text;
@@ -46,6 +47,8 @@ function show(id) {
 async function load(select) {
   const state = await api.brainGet();
   providers = state.providers;
+  active = state.active;
+  loadIdle(state.idle);
   $('provider').replaceChildren(...Object.entries(providers).map(([id, p]) => {
     const option = document.createElement('option');
     option.value = id;
@@ -95,6 +98,77 @@ $('forget').addEventListener('click', async () => {
   if (!result.ok) return status(`Could not remove the key: ${result.message}`, true);
   await load(id);
   status('Saved key removed.');
+});
+
+// ---- Brain for idle moments ----
+function idleStatus(text, bad = false) {
+  $('idleStatus').textContent = text;
+  $('idleStatus').classList.toggle('bad', bad);
+}
+
+// { same: true } or { id, model }
+function idleForm() {
+  const id = $('idleProvider').value;
+  return id ? { id, model: $('idleModel').value.trim() } : { same: true };
+}
+
+function showIdle() {
+  const id = $('idleProvider').value;
+  const p = providers[id];
+  $('idleModelBlock').hidden = !id || Boolean(p.fixedModel);
+  $('idleModels').replaceChildren();
+  // Both local Ollama models and different: they compete for graphics memory.
+  const main = providers[active];
+  $('idleWarn').hidden = !(id === 'ollama' && active === 'ollama' && $('idleModel').value.trim() && $('idleModel').value.trim() !== main.model);
+}
+
+function loadIdle(idle) {
+  $('idleProvider').replaceChildren(...[['', 'Same as the main brain'], ...Object.entries(providers).map(([id, p]) => [id, p.label])].map(([id, label]) => {
+    const option = document.createElement('option');
+    option.value = id;
+    option.textContent = label;
+    return option;
+  }));
+  $('idleProvider').value = idle ? idle.id : '';
+  $('idleModel').value = idle ? idle.model : '';
+  showIdle();
+}
+
+$('idleProvider').addEventListener('change', () => {
+  $('idleModel').value = '';
+  showIdle();
+  idleStatus('');
+});
+$('idleModel').addEventListener('input', showIdle);
+
+$('idleFind').addEventListener('click', async () => {
+  const id = $('idleProvider').value;
+  const p = providers[id];
+  idleStatus('Asking for the model list...');
+  const names = await api.brainModels({ id, baseUrl: p.baseUrl, model: '', vision: p.vision });
+  $('idleModels').replaceChildren(...names.map((name) => {
+    const option = document.createElement('option');
+    option.value = name;
+    return option;
+  }));
+  if (!names.length) return idleStatus('No model list came back. Save the address and key for this provider above first, or type the model name.', true);
+  idleStatus(`${names.length} models found. Clear the Model box and click it to choose one.`);
+});
+
+$('idleTest').addEventListener('click', async () => {
+  const data = idleForm();
+  if (!data.same && !providers[data.id].fixedModel && !data.model) return idleStatus('Choose a model first.', true);
+  idleStatus('Testing a quiet tick...');
+  const result = await api.brainTestIdle(data);
+  if (!result.ok) return idleStatus(`Test failed: ${result.say}`, true);
+  idleStatus(`It works.${result.say ? ` Ai-01 said: "${result.say}".` : ' Ai-01 stayed quiet, as it should on a tick.'}${result.actions.length ? ` It chose to: ${result.actions.join(', ')}` : ''}`);
+});
+
+$('idleSave').addEventListener('click', async () => {
+  const data = idleForm();
+  const result = await api.brainSaveIdle(data);
+  if (!result.ok) return idleStatus(`Could not save: ${result.message}`, true);
+  idleStatus(data.same ? 'Saved. Idle moments use the main brain.' : 'Saved. Idle moments now use this brain; the conversation carries on.');
 });
 
 load();
