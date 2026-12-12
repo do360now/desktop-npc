@@ -1,6 +1,8 @@
 // Ai-01's ears on macOS: Apple's speech recogniser on the default microphone.
 // Prints "#ready" once listening, then one line per phrase (a phrase ends after
 // a short silence). Built by scripts/build-mac-helper.js into build/ai01-listen.
+// --locale <tag> (S15): the language to recognise, e.g. de-DE; default: the system
+// locale. Prints "#nolanguage" and uses the system locale if that one isn't supported.
 import AVFoundation
 import Foundation
 import Speech
@@ -51,8 +53,21 @@ func listen() {
     }
 }
 
+func requestedLocale() -> Locale {
+    let args = CommandLine.arguments
+    if let i = args.firstIndex(of: "--locale"), i + 1 < args.count {
+        return Locale(identifier: args[i + 1].replacingOccurrences(of: "-", with: "_"))
+    }
+    return Locale.current
+}
+
 func start() {
-    guard let found = SFSpeechRecognizer(locale: Locale(identifier: "en-US")), found.isAvailable else {
+    var found = SFSpeechRecognizer(locale: requestedLocale())
+    if found == nil {
+        print("#nolanguage")
+        found = SFSpeechRecognizer()
+    }
+    guard let found = found, found.isAvailable else {
         fail("#unavailable")
     }
     recognizer = found

@@ -84,6 +84,11 @@ test('effects only when on, never while the microphone listens, not back to back
   assert.equal(A.effectAllowed({ ...base, userSpeaking: true }), false);
   assert.equal(A.effectAllowed({ ...base, lastAt: 9.9 }), false);
   assert.equal(A.effectAllowed({ ...base, lastAt: 9 }), true);
+  // S15: the listening cue may play on an open microphone, but still not over the user
+  assert.equal(A.effectAllowed({ ...base, listening: true, cue: true }), true);
+  assert.equal(A.effectAllowed({ ...base, listening: true, cue: true, userSpeaking: true }), false);
+  assert.equal(A.effectAllowed({ ...base, listening: true, cue: true, enabled: false }), false);
+  assert.ok(A.EFFECTS.listen);
 });
 
 test('the lens glow brightens the current health colour', () => {

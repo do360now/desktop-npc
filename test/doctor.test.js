@@ -171,3 +171,21 @@ test('missing probes are skipped, not failed', async () => {
   const results = await doctor.runChecks({ rt: ollamaRt, brain, label: 'Local: Ollama', needsKey: false, camera: false, platform: 'linux' });
   for (const id of ['vision', 'voices', 'speech', 'microphone', 'camera', 'hotkeys']) assert.equal(byId(results, id).status, 'skip', id);
 });
+
+test('speech (S15): reports the listen mode and language, warns when its recogniser is missing', async () => {
+  stubFetch({});
+  const listen = { mode: 'Push to talk', lang: 'de-DE', langName: 'German (Germany)' };
+  let asked;
+  const missing = await doctor.runChecks(ctxFor(ollamaRt, {
+    listen, speechProbe: async (lang) => { asked = lang; return { code: 'ok', language: false }; },
+  }));
+  const s = byId(missing, 'speech');
+  assert.equal(asked, 'de-DE');
+  assert.equal(s.status, 'warn');
+  assert.match(s.detail, /not in German \(Germany\)/);
+  assert.match(s.detail, /Listen: Push to talk\. Recognition language: German \(Germany\)\./);
+  assert.match(s.fix, /Time & language > Speech/);
+  const fine = byId(await doctor.runChecks(ctxFor(ollamaRt, { listen, speechProbe: async () => ({ code: 'ok', language: true }) })), 'speech');
+  assert.equal(fine.status, 'ok');
+  assert.match(fine.detail, /Recognition language: German/);
+});

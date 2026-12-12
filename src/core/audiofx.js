@@ -77,14 +77,16 @@
     jump: [[300, 900, 0.12, 'square']],
     blip: [[1250, 1250, 0.045, 'sine']],
     offline: [[220, 150, 0.35, 'triangle']],
+    listen: [[660, 990, 0.06, 'sine'], [0, 0, 0.02], [990, 990, 0.05, 'sine']], // S15: the microphone just opened
   });
   const effectLength = (name) => (EFFECTS[name] || []).reduce((s, n) => s + n[2], 0);
 
   // Effects play only when switched on, never while the user may be talking (the
-  // microphone is listening) and never on top of each other too often.
+  // microphone is listening) and never on top of each other too often. A cue (S15: the
+  // push-to-talk "I'm listening" chirp) is the one effect meant for an open microphone.
   const MIN_GAP = 0.25; // seconds between two effects
-  function effectAllowed({ enabled, listening, userSpeaking, now, lastAt }) {
-    if (!enabled || listening || userSpeaking) return false;
+  function effectAllowed({ enabled, listening, userSpeaking, now, lastAt, cue = false }) {
+    if (!enabled || userSpeaking || (listening && !cue)) return false;
     return !(Number.isFinite(lastAt) && now - lastAt < MIN_GAP);
   }
 

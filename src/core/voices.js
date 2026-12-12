@@ -11,8 +11,9 @@
   // first use) or 'speech-api' (an OpenAI-compatible /v1/audio/speech endpoint).
   // robot (S14): the robot character 0..1 on Kokoro and speech-API voices (Web Audio);
   // sfx: sound effects on (tray, off by default); sfxVolume: their own volume 0..1.
+  // listenLang (S15): the language the microphone recognises; '' = the voice's language.
   const DEFAULTS = Object.freeze({
-    voiceURI: '', lang: '', rate: 1.0, pitch: 1.0, volume: 1.0, robot: 0.3, sfx: false, sfxVolume: 0.5,
+    voiceURI: '', lang: '', listenLang: '', rate: 1.0, pitch: 1.0, volume: 1.0, robot: 0.3, sfx: false, sfxVolume: 0.5,
     engine: 'system', kokoroVoice: 'am_michael', api: Object.freeze({ baseUrl: '', model: '', voice: '' }),
   });
   const ENGINES = Object.freeze(['system', 'kokoro', 'speech-api']);
@@ -36,12 +37,16 @@
   };
 
   // Whatever was saved or sent from the form, made safe: known fields, numbers in range.
+  const TAG = /^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$/; // a language tag; also keeps it safe in scripts
+  const tagOrEmpty = (t) => (typeof t === 'string' && TAG.test(t) ? t : '');
+
   function normalize(cfg) {
     const c = cfg && typeof cfg === 'object' ? cfg : {};
     const a = c.api && typeof c.api === 'object' ? c.api : {};
     return {
       voiceURI: typeof c.voiceURI === 'string' ? c.voiceURI.slice(0, 300) : '',
-      lang: typeof c.lang === 'string' && /^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$/.test(c.lang) ? c.lang : '',
+      lang: tagOrEmpty(c.lang),
+      listenLang: tagOrEmpty(c.listenLang),
       rate: clamp(c.rate, RANGES.rate, DEFAULTS.rate),
       pitch: clamp(c.pitch, RANGES.pitch, DEFAULTS.pitch),
       volume: clamp(c.volume, RANGES.volume, DEFAULTS.volume),
@@ -123,5 +128,12 @@
   };
   const sampleFor = (tag) => SAMPLES[base(tag)] || SAMPLES.en;
 
-  return { DEFAULTS, ENGINES, KOKORO_VOICES, RANGES, normalize, pickVoice, languageName, languagesOf, languageLine, isEnglish, sampleFor, SAMPLES };
+  // The language the microphone listens in (S15): the override, else the voice's
+  // language, else the system's. Always a safe tag ('en-US' when nothing else is).
+  function listenLanguage(cfg, systemLang) {
+    const c = normalize(cfg);
+    return c.listenLang || c.lang || tagOrEmpty(String(systemLang || '').replace('_', '-')) || 'en-US';
+  }
+
+  return { DEFAULTS, ENGINES, KOKORO_VOICES, RANGES, normalize, pickVoice, languageName, languagesOf, languageLine, isEnglish, sampleFor, SAMPLES, listenLanguage };
 });

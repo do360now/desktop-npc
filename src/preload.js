@@ -11,9 +11,10 @@ contextBridge.exposeInMainWorld('npc', {
   brainState: (state) => ipcRenderer.send('npc:brain-state', state),
   lookOnce: () => ipcRenderer.invoke('npc:look-once'),
   readClipboard: () => ipcRenderer.invoke('npc:clipboard'),
+  replied: () => ipcRenderer.send('npc:replied'), // S15: a reply finished: wake mode's follow-up window
   // main -> overlay
   on: (channel, handler) => {
-    if (!['summon', 'dismiss', 'talk', 'prefs', 'heard', 'note', 'controls', 'blur', 'reset', 'retry', 'presence', 'look', 'voice-progress', 'voice-status'].includes(channel)) return;
+    if (!['summon', 'dismiss', 'talk', 'prefs', 'heard', 'note', 'controls', 'blur', 'reset', 'retry', 'presence', 'look', 'voice-progress', 'voice-status', 'cue', 'stop-talking'].includes(channel)) return;
     ipcRenderer.on(`npc:${channel}`, (_e, arg) => handler(arg));
   },
   // Brain settings window
@@ -26,6 +27,7 @@ contextBridge.exposeInMainWorld('npc', {
   // Voice settings window
   voiceGet: () => ipcRenderer.invoke('voice:get'),
   voiceSave: (form) => ipcRenderer.invoke('voice:save', form),
+  voiceRecognizers: () => ipcRenderer.invoke('voice:recognizers'), // S15: [culture names] for Listening language
   voiceStatus: () => ipcRenderer.invoke('voice:status'),
   voiceInstall: () => ipcRenderer.invoke('voice:install'),
   voiceInstallCancel: () => ipcRenderer.invoke('voice:install-cancel'),

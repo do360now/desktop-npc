@@ -10,6 +10,7 @@ const Presence = require('./core/presence.js');
 const Commands = require('./core/commands.js');
 const Activity = require('./core/activity.js');
 const Voices = require('./core/voices.js');
+const Wake = require('./core/wake.js');
 const Kokoro = require('./voice/kokoro.js');
 const SpeechApi = require('./voice/speech-api.js');
 
@@ -40,7 +41,7 @@ let present = false; // is Ai-01 on screen (or on the way in)?
 
 // What Ai-01 is allowed to do. Microphone and camera start off and are only
 // ever switched on from the tray menu or the listen hotkey.
-const prefs = { alive: true, voice: true, listen: false, camera: false };
+const prefs = { alive: true, voice: true, camera: false }; // listening: listenMode below
 
 // ---- brain configuration (saved between runs) ----
 const brainFile = () => path.join(app.getPath('userData'), 'brain.json');
@@ -167,10 +168,45 @@ async function refreshOllamaModels() {
 // A child process prints "#ready" and then one line per recognised phrase.
 // Windows: the built-in offline recogniser, driven from PowerShell.
 // macOS: Apple's recogniser, through a small helper shipped inside the app.
-const LISTEN_SCRIPT = `
+// Listen modes (S15): off, ptt (the hotkey listens for one phrase), wake (only phrases
+// starting with "Ai-01") and always. The mode always starts off; listen.json remembers
+// which mode switching on picks (push to talk the first time).
+const listenFile = () => path.join(app.getPath('userData'), 'listen.json');
+let listenMode = 'off';
+let listenLast = Wake.DEFAULT_ON;
+let followUntil = 0; // wake mode: phrases without the wake word count until then (ms)
+let pttTimer = null;
+
+function loadListenCfg() {
+  try {
+    listenLast = Wake.normalizeOnMode(JSON.parse(fs.readFileSync(listenFile(), 'utf8')).last);
+  } catch { /* no listen.json yet: push to talk */ }
+}
+
+function saveListenCfg() {
+  try { fs.writeFileSync(listenFile(), JSON.stringify({ last: listenLast }, null, 2)); } catch (e) { console.error('[listen]', e.message); }
+}
+
+// The language the recogniser listens in (S15): voice window > Listening language.
+const listenLang = () => Voices.listenLanguage(voiceCfg, systemLang());
+
+// PowerShell that picks the installed recogniser for the language (exact tag, then
+// the same base language) into $engine, or the default one after printing #nolanguage.
+// lang is a checked language tag (Voices.listenLanguage), safe to embed.
+const RECOGNIZER_PS = (lang) => `
+$want = '${lang}'
+$base = $want.Split('-')[0]
+$all = [System.Speech.Recognition.SpeechRecognitionEngine]::InstalledRecognizers()
+$info = $all | Where-Object { $_.Culture.Name -eq $want } | Select-Object -First 1
+if (-not $info) { $info = $all | Where-Object { $_.Culture.TwoLetterISOLanguageName -eq $base } | Select-Object -First 1 }
+if ($info) { $engine = New-Object System.Speech.Recognition.SpeechRecognitionEngine($info) }
+else { [Console]::Out.WriteLine('#nolanguage'); $engine = New-Object System.Speech.Recognition.SpeechRecognitionEngine }
+`;
+
+const LISTEN_SCRIPT = (lang) => `
 Add-Type -AssemblyName System.Speech
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
-$engine = New-Object System.Speech.Recognition.SpeechRecognitionEngine
+${RECOGNIZER_PS(lang)}
 $engine.SetInputToDefaultAudioDevice()
 $engine.LoadGrammar((New-Object System.Speech.Recognition.DictationGrammar))
 [Console]::Out.WriteLine('#ready')
@@ -183,9 +219,9 @@ while ($true) {
 const macListenHelper = () => path.join(process.resourcesPath, 'ai01-listen');
 const canListen = () => process.platform === 'win32' || (MAC && app.isPackaged && fs.existsSync(macListenHelper()));
 
-function spawnListener() {
-  if (MAC) return spawn(macListenHelper(), []);
-  const encoded = Buffer.from(LISTEN_SCRIPT, 'utf16le').toString('base64');
+function spawnListener(lang) {
+  if (MAC) return spawn(macListenHelper(), ['--locale', lang]);
+  const encoded = Buffer.from(LISTEN_SCRIPT(lang), 'utf16le').toString('base64');
   return spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', encoded], { windowsHide: true });
 }
 
@@ -195,12 +231,32 @@ const LISTEN_PROBLEMS = {
   '#unavailable': "Speech recognition isn't available on this Mac right now.",
 };
 
-function startListening() {
+function noLanguageNote(lang) {
+  const name = Voices.languageName(lang);
+  return MAC
+    ? `I can't recognise ${name} on this Mac, so I'm listening in the system language.`
+    : `I can't recognise ${name} yet, so I'm listening in the Windows language. Add ${name} under Windows Settings > Time & language > Speech.`;
+}
+
+// A recognised phrase, through the listen mode's filter (S15).
+function onPhrase(text) {
+  const verdict = Wake.filter(text, { mode: listenMode, now: Date.now(), followUntil });
+  if (listenMode === 'ptt') stopListening(); // one phrase per press
+  if (verdict.send) send('heard', verdict.send);
+  else if (verdict.wake) { followUntil = Wake.followUp(Date.now()); send('note', 'Yes?'); }
+}
+
+// once: push to talk; stop after one phrase or Wake.PTT_MS of listening.
+function startListening({ once = false } = {}) {
   if (listener || !canListen()) return;
-  const child = spawnListener();
-  let problem = null;
+  const lang = listenLang();
+  const child = spawnListener(lang);
+  let problem = null, langNote = null;
   listener = child;
   pushPrefs(); // the scope light on Ai-01's head
+  refreshTray();
+  // in case the recogniser never gets ready: give up after a while
+  if (once) pttTimer = setTimeout(() => { if (listener === child) stopListening(); }, Wake.PTT_MS + 15000);
   let pending = '';
   child.stdout.setEncoding('utf8');
   child.stdout.on('data', (chunk) => {
@@ -208,10 +264,21 @@ function startListening() {
     const lines = pending.split(/\r?\n/);
     pending = lines.pop();
     for (const line of lines) {
+      if (listener !== child) return;
       const heard = line.trim();
-      if (heard === '#ready') send('note', "I'm listening.");
+      if (heard === '#ready') {
+        if (once) {
+          clearTimeout(pttTimer);
+          pttTimer = setTimeout(() => { if (listener === child) stopListening(); }, Wake.PTT_MS);
+          send('cue', 'listen'); // the chirp: speak now
+        } else {
+          // the missing-language note says it's listening too; push to talk skips it
+          // (the voice window and the setup check show it)
+          send('note', langNote || (listenMode === 'wake' ? "I'm listening for my name." : "I'm listening."));
+        }
+      } else if (heard === '#nolanguage') langNote = noLanguageNote(lang);
       else if (LISTEN_PROBLEMS[heard]) problem = LISTEN_PROBLEMS[heard];
-      else if (heard.split(/\s+/).length >= 2) send('heard', heard); // single stray words are mostly noise
+      else if (heard && !heard.startsWith('#')) onPhrase(heard);
     }
   });
   child.on('error', (error) => console.error('[listen]', error));
@@ -219,7 +286,8 @@ function startListening() {
   child.on('exit', () => {
     if (listener !== child) return; // we stopped it on purpose
     listener = null;
-    prefs.listen = false;
+    clearTimeout(pttTimer);
+    if (listenMode !== 'ptt') listenMode = 'off'; // push to talk stays armed for the next press
     pushPrefs();
     send('note', problem || "I can't hear anything: speech recognition didn't start. Check that a microphone is connected.");
     refreshTray();
@@ -227,24 +295,51 @@ function startListening() {
 }
 
 function stopListening() {
+  clearTimeout(pttTimer);
   if (!listener) return;
   const child = listener;
   listener = null;
   child.kill();
   pushPrefs();
+  refreshTray();
 }
 
-function setListening(on) {
-  if (on && !canListen()) on = false;
-  prefs.listen = on;
-  if (on) {
+// Tray > Listen > mode. Off closes the microphone; push to talk only arms the hotkey.
+function setListenMode(mode) {
+  mode = Wake.normalizeMode(mode);
+  if (mode !== 'off' && !canListen()) mode = 'off';
+  stopListening();
+  listenMode = mode;
+  followUntil = 0;
+  if (mode !== 'off' && mode !== listenLast) { listenLast = mode; saveListenCfg(); }
+  if (mode === 'wake' || mode === 'always') {
     if (!present) summon();
     startListening();
-  } else {
-    stopListening();
   }
   refreshTray();
 }
+
+// The listen hotkey: push to talk listens for one phrase (press again to stop early);
+// wake word and always switch off; off switches on in the last mode used.
+function listenHotkey() {
+  if (!canListen()) return;
+  if (listenMode === 'off') {
+    setListenMode(listenLast);
+    if (listenMode !== 'ptt') return;
+  } else if (listenMode !== 'ptt') {
+    setListenMode('off');
+    return;
+  }
+  if (listener) { stopListening(); return; }
+  if (!present) summon();
+  send('stop-talking'); // barge in: it can't hear you while it talks
+  startListening({ once: true });
+}
+
+// The overlay: a reply to the user has finished; wake mode listens without the wake word a while.
+ipcMain.on('npc:replied', () => {
+  if (listenMode === 'wake') followUntil = Wake.followUp(Date.now());
+});
 
 // ---- windows ----
 function createOverlay() {
@@ -372,28 +467,43 @@ async function voiceCount() {
   }
 }
 
-// Windows: can the built-in recogniser start, and is there a microphone for it?
-const SPEECH_PROBE = `
+// Windows: can the built-in recogniser start, is there one for the listening language
+// (S15), and is there a microphone for it? Also lists the installed recognisers ("#r de-DE").
+const SPEECH_PROBE = (lang) => `
 try { Add-Type -AssemblyName System.Speech } catch { '#unavailable'; exit }
-try { $engine = New-Object System.Speech.Recognition.SpeechRecognitionEngine } catch { '#norecognizer'; exit }
+try { [System.Speech.Recognition.SpeechRecognitionEngine]::InstalledRecognizers() | ForEach-Object { '#r ' + $_.Culture.Name } } catch { }
+try { ${RECOGNIZER_PS(lang)} } catch { '#norecognizer'; exit }
 try { $engine.SetInputToDefaultAudioDevice(); '#ok' } catch { '#nomicrophone' }
 `;
 
-function speechProbe() {
-  if (MAC) return Promise.resolve(canListen() ? 'ok' : 'unavailable');
+function runSpeechProbe(lang) {
   return new Promise((resolve) => {
-    const encoded = Buffer.from(SPEECH_PROBE, 'utf16le').toString('base64');
+    const encoded = Buffer.from(SPEECH_PROBE(lang), 'utf16le').toString('base64');
     const child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', encoded], { windowsHide: true });
     let out = '';
-    const timer = setTimeout(() => { child.kill(); resolve('error'); }, 20000);
+    const timer = setTimeout(() => { child.kill(); resolve({ code: 'error', recognizers: [] }); }, 20000);
     child.stdout.on('data', (chunk) => { out += chunk; });
-    child.on('error', () => { clearTimeout(timer); resolve('error'); });
+    child.on('error', () => { clearTimeout(timer); resolve({ code: 'error', recognizers: [] }); });
     child.on('close', () => {
       clearTimeout(timer);
-      const code = (out.match(/#(\w+)/) || [])[1];
-      resolve(['ok', 'nomicrophone', 'norecognizer', 'unavailable'].includes(code) ? code : 'error');
+      const recognizers = [...out.matchAll(/^#r (\S+)/gm)].map((m) => m[1]);
+      const code = [...out.matchAll(/^#(\w+)\s*$/gm)].map((m) => m[1]).find((c) => ['ok', 'nomicrophone', 'norecognizer', 'unavailable'].includes(c)) || 'error';
+      resolve({ code, language: /^#nolanguage/m.test(out) ? false : code === 'ok' ? true : undefined, recognizers });
     });
   });
+}
+
+function speechProbe(lang = listenLang()) {
+  if (MAC) return Promise.resolve(canListen() ? 'ok' : 'unavailable');
+  return runSpeechProbe(lang);
+}
+
+// The recognisers installed on this PC, for the voice window's Listening language ([] on the Mac).
+let recognizerList = null;
+async function installedRecognizers() {
+  if (process.platform !== 'win32') return [];
+  if (!recognizerList) recognizerList = (await runSpeechProbe('en-US')).recognizers;
+  return recognizerList;
 }
 
 function doctorCtx(rt = runtime()) {
@@ -404,6 +514,7 @@ function doctorCtx(rt = runtime()) {
     camera: prefs.camera, platform: process.platform,
     voiceCount,
     speechProbe: osChecks ? speechProbe : undefined,
+    listen: { mode: LISTEN_LABELS[listenMode === 'off' ? listenLast : listenMode] + (listenMode === 'off' ? ' when on (now off)' : ''), lang: listenLang(), langName: Voices.languageName(listenLang()) },
     mediaAccess: osChecks ? (type) => systemPreferences.getMediaAccessStatus(type) : undefined,
     hotkeys: hotkeyState,
   };
@@ -464,7 +575,7 @@ function dismiss() {
 
 // Ai-01 is off screen: its ears go with it (the renderer releases the camera itself).
 function wentAway() {
-  prefs.listen = false;
+  listenMode = 'off';
   stopListening();
   refreshTray();
 }
@@ -566,6 +677,19 @@ function brainRetryItem() {
   return [{ label: `Brain: ${what} (Retry now)`, click: () => send('retry') }];
 }
 
+const LISTEN_LABELS = { off: 'Off', ptt: 'Push to talk', wake: 'Wake word', always: 'Always' };
+
+// Tray > Listen: the four modes (S15). The hotkey is shown on push to talk, which it drives.
+function listenMenu() {
+  const item = (mode, label, extra = {}) => ({ label, type: 'radio', checked: listenMode === mode, click: () => setListenMode(mode), ...extra });
+  return [
+    item('off', 'Off'),
+    item('ptt', 'Push to talk (one phrase per press)', { accelerator: HOTKEY_LISTEN }),
+    item('wake', 'Wake word ("Ai-01, ...")'),
+    item('always', 'Always (every phrase)'),
+  ];
+}
+
 // Mic or camera live: the camera counts only while Ai-01 is here (it closes on leaving).
 const sensing = () => Boolean(listener) || (prefs.camera && present);
 let traySensing = false;
@@ -586,7 +710,8 @@ function refreshTray() {
     { label: 'Speak aloud', type: 'checkbox', checked: prefs.voice, click: flag('voice') },
     { label: 'Sound effects', type: 'checkbox', checked: voiceCfg.sfx, click: (item) => saveVoiceCfg({ ...voiceCfg, sfx: item.checked }) },
     { label: 'Voice settings...', click: openVoice },
-    { label: canListen() ? 'Listen (microphone)' : 'Listen (not available in this build)', type: 'checkbox', checked: prefs.listen, enabled: canListen(), accelerator: HOTKEY_LISTEN, click: (item) => setListening(item.checked) },
+    canListen() ? { label: `Listen (microphone): ${LISTEN_LABELS[listenMode]}${listener && listenMode === 'ptt' ? ', listening now' : ''}`, submenu: listenMenu() }
+      : { label: 'Listen (not available in this build)', enabled: false },
     { label: 'See (camera)', type: 'checkbox', checked: prefs.camera, click: (item) => setCamera(item.checked) },
     { type: 'separator' },
     brainMenu(),
@@ -706,11 +831,16 @@ function resetConversation() {
 
 // ---- Voice settings window ----
 ipcMain.handle('voice:get', () => ({ cfg: voiceCfg, defaults: Voices.DEFAULTS, systemLang: systemLang() }));
+ipcMain.handle('voice:recognizers', () => installedRecognizers());
 ipcMain.handle('voice:save', (_e, form) => {
   // The speech-service key goes to safeStorage, never into voice.json.
   if (form && form.apiKey !== undefined) saveKey('speech-api', String(form.apiKey).trim());
+  const heardIn = listenLang();
   // Sound effects on/off belongs to the tray; the window never changes it.
-  return saveVoiceCfg({ ...form, sfx: voiceCfg.sfx });
+  const saved = saveVoiceCfg({ ...form, sfx: voiceCfg.sfx });
+  // a new listening language while the microphone is on: listen again in it
+  if (listenLang() !== heardIn && listener && listenMode !== 'ptt') { stopListening(); startListening(); }
+  return saved;
 });
 
 // ---- Voice engines (S13): Kokoro on this computer, or a speech API ----
@@ -933,6 +1063,7 @@ if (DOCTOR_CLI) {
     loadBrainCfg();
     brain.setLocale(app.getSystemLocale()); // the clock in each event's note
     loadVoiceCfg();
+    loadListenCfg();
     warmUpBrains();
     createOverlay();
     watchPresence();
@@ -942,7 +1073,7 @@ if (DOCTOR_CLI) {
     refreshTray();
     refreshOllamaModels();
 
-    const failed = registerHotkeys([[HOTKEY_SUMMON, toggle], [HOTKEY_TALK, talk], [HOTKEY_LISTEN, () => setListening(!prefs.listen)]]);
+    const failed = registerHotkeys([[HOTKEY_SUMMON, toggle], [HOTKEY_TALK, talk], [HOTKEY_LISTEN, listenHotkey]]);
     if (failed.length) console.warn('Could not register hotkeys (in use by another app):', failed.join(', '));
 
     screen.on('display-metrics-changed', fitOverlayToDisplay);

@@ -99,7 +99,7 @@ usual profile, to try a first run.
 | --- | --- |
 | Ctrl+Alt+N | call Ai-01, or send it away |
 | Ctrl+Alt+T | type to it |
-| Ctrl+Alt+L | switch the microphone on or off |
+| Ctrl+Alt+L | push to talk: Ai-01 listens for one phrase (up to 8 seconds), then the microphone closes; press again to stop early. In Wake word or Always mode it switches the microphone off, and from Off it switches on in the mode you used last |
 | Click Ai-01 | take the controls (click again, or Esc, to let go); while its brain is failing, a click retries it instead |
 | Point at Ai-01 | a status line: microphone, camera, and how the brain is doing |
 | Arrow keys or WASD | walk; Up goes into the screen, Down comes back |
@@ -123,9 +123,9 @@ The tray menu (menu bar on a Mac) has the rest:
 | --- | --- |
 | Alive | The model decides what Ai-01 does on its own. Off: it only acts when spoken to. |
 | Speak aloud | Replies are spoken as well as shown. |
-| Voice settings... | Pick the voice engine, language, voice, speed, pitch and volume, and press Preview to hear them. Ai-01 answers in the language you pick ("Automatic" uses the system language). Engines: **System voices** (installed on your computer; on Windows, Settings > Time & language > Speech adds more), **Kokoro** (a natural voice that runs on your computer, English only; about 340 MB, downloaded once when you agree) or a **Speech service** (any OpenAI-compatible `/v1/audio/speech` address, cloud or your own server). If an engine fails, Ai-01 says so once and uses the system voice. **Robot character** (0-100%, Kokoro and speech-service voices only) adds a light robot colour on top of the natural voice; with those voices the lens pulses with the actual sound. Saved in `voice.json`; Kokoro's files in `voices/`. |
-| Sound effects | Small chirps when Ai-01 arrives, waves or jumps, a blip when a reply arrives, a low tone when its brain goes offline. Off by default; their volume is in Voice settings. Never while Listen is on. Made on the fly, nothing downloaded. |
-| Listen (microphone) | Ai-01 hears what you say. |
+| Voice settings... | Pick the voice engine, language, voice, speed, pitch and volume, and press Preview to hear them. Ai-01 answers in the language you pick ("Automatic" uses the system language). **Listening language** is what the microphone understands: by default the same language; Windows only recognises languages whose speech pack is installed (Settings > Time & language > Speech), and the window says when one is missing. Engines: **System voices** (installed on your computer; on Windows, Settings > Time & language > Speech adds more), **Kokoro** (a natural voice that runs on your computer, English only; about 340 MB, downloaded once when you agree) or a **Speech service** (any OpenAI-compatible `/v1/audio/speech` address, cloud or your own server). If an engine fails, Ai-01 says so once and uses the system voice. **Robot character** (0-100%, Kokoro and speech-service voices only) adds a light robot colour on top of the natural voice; with those voices the lens pulses with the actual sound. Saved in `voice.json`; Kokoro's files in `voices/`. |
+| Sound effects | Small chirps when Ai-01 arrives, waves or jumps, a blip when a reply arrives, a low tone when its brain goes offline, and a two-note chirp when push to talk is ready for you to speak. Off by default; their volume is in Voice settings. Never while the microphone is open (except that push-to-talk chirp). Made on the fly, nothing downloaded. |
+| Listen (microphone) | Ai-01 hears what you say, in one of four modes. **Off**. **Push to talk** (the default the first time): Ctrl+Alt+L listens for one phrase, then the microphone closes. **Wake word**: always listening, but only phrases that start with "Ai-01" go to the brain ("Ai-01, what time is it?"); after an answer you have 10 seconds to follow up without the name. **Always**: every phrase of two words or more goes to the brain. Listen always starts Off when Ai-01 starts; `listen.json` remembers which mode switching on picks. |
 | Look now (one picture) | Opens the text box with `/look ` typed: one camera picture for one question. |
 | See (camera) | Ai-01 sees you through the camera: a picture goes with everything you say, and with its own thoughts only when the scene has changed (at most one every 5 minutes otherwise). Needs a model that understands images. |
 | Brain | Choose the model. The label shows both brains, for example "Brain: qwen3:8b · Idle: same". |
@@ -145,7 +145,14 @@ is worse than none.
 ## Privacy and cost
 
 - The microphone and camera are off until you switch them on, and the microphone
-  switches off when Ai-01 goes away.
+  switches off when Ai-01 goes away. With push to talk it's open only from the hotkey
+  until the phrase ends (8 seconds at most).
+- Speech recognition: on Windows, the built-in recogniser on your computer; on a Mac,
+  Apple's, on the device where the Mac supports it for that language and otherwise
+  through Apple's servers. In Wake word mode it hears
+  everything, but only phrases that start with "Ai-01" (and follow-ups in the 10
+  seconds after an answer) go to the brain, so a podcast or a meeting nearby doesn't
+  cost cloud requests.
 - With a local model, nothing leaves your computer.
 - With a cloud provider, your conversation is sent to that provider. With See on, so
   is a camera picture each time you type or speak, and when Ai-01 thinks on its own,
@@ -205,6 +212,7 @@ Early and experimental.
   fails, please open an issue with the output it prints.
 - **Linux** isn't supported yet.
 - Listening on Windows uses the built-in offline speech recognition, which is rough.
+  It writes "Ai-01" in odd ways; the ones Ai-01 knows are in `src/core/wake.js`.
 - Small local models sometimes repeat your words back instead of answering. A larger
   model behaves better.
 - 0.4.0 made it steadier: nothing you type or say while it thinks is lost, its first

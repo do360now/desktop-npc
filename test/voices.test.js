@@ -14,7 +14,7 @@ const HEDDA = voice('Microsoft Hedda - German (Germany)', 'de-DE', true);
 test('normalize() keeps known fields and clamps numbers', () => {
   assert.deepEqual(V.normalize(undefined), { ...V.DEFAULTS, api: { ...V.DEFAULTS.api } });
   assert.deepEqual(V.normalize({ voiceURI: 'x', lang: 'es-ES', rate: 9, pitch: 0.1, volume: -1, evil: 1 }),
-    { voiceURI: 'x', lang: 'es-ES', rate: 1.4, pitch: 0.6, volume: 0, robot: 0.3, sfx: false, sfxVolume: 0.5, engine: 'system', kokoroVoice: 'am_michael', api: { baseUrl: '', model: '', voice: '' } });
+    { voiceURI: 'x', lang: 'es-ES', listenLang: '', rate: 1.4, pitch: 0.6, volume: 0, robot: 0.3, sfx: false, sfxVolume: 0.5, engine: 'system', kokoroVoice: 'am_michael', api: { baseUrl: '', model: '', voice: '' } });
   assert.equal(V.normalize({ rate: 'fast' }).rate, 1.0);
   assert.equal(V.normalize({ lang: 'not a tag!' }).lang, '');
 });
@@ -88,4 +88,15 @@ test('normalize() keeps the engine settings (S13)', () => {
   assert.equal(V.normalize({ engine: 'piper' }).engine, 'system');
   assert.equal(V.normalize({ kokoroVoice: '../../x' }).kokoroVoice, 'am_michael');
   assert.equal(V.normalize({ api: { baseUrl: 'file:///etc/passwd' } }).api.baseUrl, '');
+});
+
+test('listening language (S15): override, then the voice language, then the system', () => {
+  assert.equal(V.listenLanguage({}, 'nl-NL'), 'nl-NL');
+  assert.equal(V.listenLanguage({ lang: 'de-DE' }, 'nl-NL'), 'de-DE');
+  assert.equal(V.listenLanguage({ lang: 'de-DE', listenLang: 'fr-FR' }, 'nl-NL'), 'fr-FR');
+  assert.equal(V.listenLanguage({}, 'en_GB'), 'en-GB');
+  assert.equal(V.listenLanguage({}, ''), 'en-US');
+  // never anything that could break out of the recogniser script
+  assert.equal(V.listenLanguage({ listenLang: "en'; rm -rf" }, "x'y"), 'en-US');
+  assert.equal(V.normalize({ listenLang: 'es-ES' }).listenLang, 'es-ES');
 });

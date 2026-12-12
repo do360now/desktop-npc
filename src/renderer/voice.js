@@ -26,6 +26,7 @@ function form() {
     kokoroVoice: $('kvoice').value,
     api: { baseUrl: $('apiUrl').value, model: $('apiModel').value, voice: $('apiVoice').value },
     lang: $('lang').value,
+    listenLang: $('listenLang').value,
     voiceURI: $('voice').value,
     rate: Number($('rate').value),
     pitch: Number($('pitch').value),
@@ -44,6 +45,35 @@ function fillLanguages(selected) {
   // a saved language with no voice installed any more stays visible, so saving doesn't drop it
   if (selected && !langs.some((l) => l.tag === selected)) $('lang').add(new Option(`${NpcVoices.languageName(selected)} (no voice installed)`, selected));
   $('lang').value = selected || '';
+}
+
+// Listening language (S15): Automatic follows the voice language; then the recognisers
+// installed on this PC, then the voice languages (marked when nothing recognises them).
+let recognizers = []; // culture names, e.g. 'en-US'; empty on the Mac (no list there)
+const recognized = (tag) => recognizers.some((r) => r.toLowerCase() === tag.toLowerCase() || r.split('-')[0].toLowerCase() === tag.split('-')[0].toLowerCase());
+
+function fillListen(selected) {
+  const auto = $('lang').value || systemLang;
+  $('listenLang').replaceChildren(new Option(`Same as the language above: ${NpcVoices.languageName(auto)}`, ''));
+  const seen = new Set();
+  const add = (tag, mark) => {
+    if (!tag || seen.has(tag.toLowerCase())) return;
+    seen.add(tag.toLowerCase());
+    $('listenLang').add(new Option(`${NpcVoices.languageName(tag)}${mark ? ` ${mark}` : ''}`, tag));
+  };
+  for (const r of recognizers) add(r, '');
+  const unmark = recognizers.length ? '(no recogniser installed)' : '';
+  for (const l of NpcVoices.languagesOf(synth.getVoices())) add(l.tag, recognized(l.tag) ? '' : unmark);
+  if (selected) add(selected, recognized(selected) ? '' : unmark);
+  $('listenLang').value = selected || '';
+  showListenNote();
+}
+
+function showListenNote() {
+  const tag = $('listenLang').value || $('lang').value || systemLang;
+  const missing = recognizers.length > 0 && !recognized(tag);
+  $('listenNote').hidden = !missing;
+  if (missing) $('listenNote').textContent = `Windows can't recognise ${NpcVoices.languageName(tag)} yet, so Ai-01 would listen in ${NpcVoices.languageName(recognizers[0])}. Add it under Settings > Time & language > Speech.`;
 }
 
 // Voices for the chosen language (or the system's when Automatic); "Automatic" names its pick.
@@ -79,6 +109,7 @@ function showNumbers() {
 function show(cfg) {
   const c = NpcVoices.normalize(cfg);
   fillLanguages(c.lang);
+  fillListen(c.listenLang);
   fillVoices(c.voiceURI);
   $('rate').value = c.rate;
   $('pitch').value = c.pitch;
@@ -213,7 +244,8 @@ async function save(cfg, message) {
   }
 }
 
-$('lang').addEventListener('change', () => { fillVoices(''); status(''); });
+$('lang').addEventListener('change', () => { fillVoices(''); fillListen($('listenLang').value); status(''); });
+$('listenLang').addEventListener('change', () => { showListenNote(); status(''); });
 $('voice').addEventListener('change', () => status(''));
 $('engine').addEventListener('change', () => { status(''); showEngine(); if ($('engine').value === 'kokoro') askDownload(); });
 $('kYes').addEventListener('click', install);
@@ -230,11 +262,11 @@ $('sfxTry').addEventListener('click', async () => {
   if (previewCtx.state === 'suspended') await previewCtx.resume();
   const vol = Number($('sfxVolume').value) / 100;
   let t = 0;
-  for (const name of ['arrive', 'wave', 'jump', 'blip', 'offline']) {
+  for (const name of ['arrive', 'wave', 'jump', 'blip', 'offline', 'listen']) {
     setTimeout(() => NpcAudioFx.playEffect(previewCtx, previewCtx.destination, name, vol), t * 1000);
     t += NpcAudioFx.effectLength(name) + 0.35;
   }
-  status('Arriving, waving, jumping, a reply, the brain going offline.');
+  status('Arriving, waving, jumping, a reply, the brain going offline, listening (push to talk).');
 });
 $('preview').addEventListener('click', preview);
 $('save').addEventListener('click', () => save(form(), 'Saved. Ai-01 speaks this way from its next sentence.'));
@@ -246,5 +278,6 @@ $('reset').addEventListener('click', () => save(defaults, 'Back to the defaults,
   systemLang = got.systemLang || systemLang;
   defaults = got.defaults || defaults;
   show(got.cfg);
+  api.voiceRecognizers().then((list) => { recognizers = list || []; fillListen($('listenLang').value); }).catch(() => {});
   synth.addEventListener('voiceschanged', () => show(form())); // a language pack installed meanwhile
 })();

@@ -11,7 +11,10 @@
 //   camera,             is "See (camera)" on?
 //   platform,           process.platform
 //   voiceCount(),       async → number of speech voices, or null
-//   speechProbe(),      async → 'ok' | 'nomicrophone' | 'norecognizer' | 'unavailable' | 'error'
+//   speechProbe(lang),  async → 'ok' | 'nomicrophone' | 'norecognizer' | 'unavailable' | 'error',
+//                       or { code, language } where language: is there a recogniser for lang?
+//                       (true | false | undefined when it can't tell) (S15)
+//   listen,             { mode: 'Push to talk', lang: 'en-US', langName: 'English (United States)' } (S15)
 //   mediaAccess(type),  → 'granted' | 'denied' | 'restricted' | 'not-determined' | 'unknown'
 //   hotkeys,            { all: [...], failed: [...] } or null when they can't be checked
 //   replyTimeoutMs,     limit for the test reply (default 30 s)
@@ -173,10 +176,21 @@ const SPEECH = {
 
 async function checkSpeech(ctx) {
   const label = 'Speech recognition';
-  if (!ctx.speechProbe) return result('speech', label, 'skip', 'Not checked on this system.');
-  const code = await ctx.speechProbe().catch(() => 'error');
-  const [status, detail, fix] = SPEECH[code] || SPEECH.error;
-  return result('speech', label, status, detail, fix);
+  const l = ctx.listen;
+  const about = l ? ` Listen: ${l.mode}. Recognition language: ${l.langName || l.lang}.` : '';
+  if (!ctx.speechProbe) return result('speech', label, 'skip', `Not checked on this system.${about}`);
+  const probed = await ctx.speechProbe(l && l.lang).catch(() => 'error');
+  const { code, language } = typeof probed === 'object' && probed ? probed : { code: probed };
+  let [status, detail, fix] = SPEECH[code] || SPEECH.error;
+  if (code === 'ok' && language === false && l) {
+    const name = l.langName || l.lang;
+    status = 'warn';
+    detail = `Speech recognition works, but not in ${name}: Ai-01 listens in the ${ctx.platform === 'darwin' ? 'system' : 'Windows'} language instead.`;
+    fix = ctx.platform === 'darwin'
+      ? 'Choose another Listening language in Voice settings.'
+      : `Add ${name} in Windows Settings > Time & language > Speech, or choose another Listening language in Voice settings.`;
+  }
+  return result('speech', label, status, `${detail}${about}`, fix);
 }
 
 function checkMedia(ctx, type) {

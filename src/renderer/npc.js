@@ -431,10 +431,11 @@ function audioMouth() {
 // Sound effects (S14): tray > Sound effects, off by default, at their own low volume.
 // Never while the microphone is listening, so they can't be mistaken for the user.
 let lastSfxAt = -Infinity, sfxUntil = 0;
-function sfx(name) {
+// cue: the push-to-talk chirp (S15), the one effect meant for an open microphone.
+function sfx(name, { cue = false } = {}) {
   const cfg = NpcVoices.normalize(st.voiceCfg);
   if (st.mode === 'hidden') return;
-  if (!NpcAudioFx.effectAllowed({ enabled: cfg.sfx, listening: st.listen, userSpeaking: false, now, lastAt: lastSfxAt })) return;
+  if (!NpcAudioFx.effectAllowed({ enabled: cfg.sfx, listening: st.listen, userSpeaking: false, now, lastAt: lastSfxAt, cue })) return;
   lastSfxAt = now;
   sfxUntil = now + 0.5;
   wakeAudio().then(() => { sfxUntil = now + NpcAudioFx.playEffect(audioCtx, sfxOut, name, cfg.sfxVolume) + 0.2; });
@@ -598,6 +599,7 @@ function present(tick, result) {
   if (!tick && result.ok) sfx('blip');
   if (result.say) say(result.say);
   else if (!tick) hideBubble();
+  if (!tick) quiet().then(() => api.replied()); // wake mode listens without the wake word a while (S15)
   play(result.actions || []);
 }
 
@@ -974,6 +976,9 @@ api.on('heard', (text) => {
   if (st.mode !== 'active' || isSpeaking() || now - st.spokeAt < SELF_TAIL) return;
   userTurn({ kind: 'heard', text });
 });
+// Push to talk (S15): the microphone is open now (chirp), and it stops talking when pressed.
+api.on('cue', (name) => sfx(name, { cue: true }));
+api.on('stop-talking', () => { if (isSpeaking()) hideBubble(); });
 api.on('reset', () => {
   // a fresh conversation or another brain: nothing asked before may answer
   clearTurns();
