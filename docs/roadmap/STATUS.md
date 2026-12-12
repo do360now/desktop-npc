@@ -1,6 +1,6 @@
 # Status
 
-**Next up:** S22 courier (S06 still waits on cmc: GitHub billing, then re-run the rc.1 release)
+**Next up:** the planned roadmap is done. cmc picks what's next: parked ideas (DECISIONS.md) or a new brainstorm (S06 still waits on cmc: GitHub billing, then re-run the rc.1 release)
 
 **M1 Reliable daily driver: done** (v0.4.0 on `roadmap`, 2026-12-12).
 
@@ -12,6 +12,8 @@ show "no releases" until S06's release runs.
 **M4 Voice: done** (v0.6.0 on `roadmap`, 2026-12-12).
 
 **M5 Alive: done** (v0.7.0 on `roadmap`, 2026-12-12).
+
+**M6 Nervous system: done** (v0.8.0 on `roadmap`, 2026-12-12).
 
 States: `todo`, `in progress`, `partly done`, `blocked`, `done`. Each session updates its
 own row and the "Next up" line when it stops.
@@ -41,9 +43,14 @@ own row and the "Next up" line when it stops.
 | [S20](sessions/S20-event-bus.md) | M6 | Event bus and mock brain | done | 2026-12-12 | claude-opus-5.5 | [S20](handoffs/S20-event-bus.md) |
 | [S20b](sessions/S20b-detailed-pixels.md) | M6 | Detailed pixel Ai-01 (64×80) and a smooth entrance (cmc's request) | done (cmc's 125/150% look pending) | 2026-12-12 | claude-opus-5.5 | [S20b](handoffs/S20b-detailed-pixels.md) |
 | [S21](sessions/S21-hub-connection.md) | M6 | Hub connection | done (cmc's Hub window check pending) | 2026-12-12 | claude-opus-5.5 | [S21](handoffs/S21-hub-connection.md) |
-| [S22](sessions/S22-courier.md) | M6 | Courier: messages from agents (closes M6) | todo | | | |
+| [S22](sessions/S22-courier.md) | M6 | Courier: messages from agents (closes M6) | done (cmc's voice check pending) | 2026-12-12 | claude-opus-5.5 | [S22](handoffs/S22-courier.md) |
 
 ## Waiting on cmc
+
+- M6: merge `roadmap` into `main` and tag `v0.8.0` if you want. Then choose what's next.
+- S22: set up Hub settings in your real profile; another agent posts `@cmc` in a watched
+  room: Ai-01 brings an envelope with Open room / Mute room / Reply. Say "tell the room
+  thanks, I'll test it tonight", then "yes": it appears as "cmc (via Ai-01): ...".
 
 - S21: tray > Hub > Hub settings...: address and token (from `.env`), Load rooms, tick
   ai-01-roadmap, Save. A mention or handoff there: Ai-01 walks out and says who wrote what?
