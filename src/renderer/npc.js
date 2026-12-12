@@ -213,25 +213,46 @@ requestAnimationFrame(tick);
 let speech = 0;
 let speechDone = Promise.resolve();
 
+// Speech debug log: localStorage.ai01DebugSpeech = '1', or AI01_DEBUG_SPEECH=1 (via prefs).
+let lastSpeechEnd = 0; // performance.now() when the voice last went quiet (0: never spoke)
+function slog(what, extra = {}) {
+  if (!st.debugSpeech && localStorage.getItem('ai01DebugSpeech') !== '1') return;
+  console.log('[speech]', JSON.stringify({ t: Math.round(performance.now()), what, ...extra }));
+}
+
 function pickVoice() {
   const voices = window.speechSynthesis.getVoices().filter((v) => v.lang.startsWith('en'));
   return voices.find((v) => /david|mark|guy|daniel|alex|fred/i.test(v.name)) || voices[0] || null;
 }
 
 function speakAloud(text) {
-  window.speechSynthesis.cancel();
+  const synth = window.speechSynthesis;
+  slog('cancel', { speaking: synth.speaking, pending: synth.pending });
+  synth.cancel();
   if (!st.voice) return;
   const utterance = new SpeechSynthesisUtterance(text);
   const voice = pickVoice();
   if (voice) utterance.voice = voice;
   utterance.rate = 1.05;
   utterance.pitch = 0.8;
-  window.speechSynthesis.speak(utterance);
+  const called = performance.now();
+  const head = text.slice(0, 24);
+  utterance.onstart = () => slog('onstart', { head, latency: Math.round(performance.now() - called) });
+  utterance.onend = () => { lastSpeechEnd = performance.now(); slog('onend', { head }); };
+  utterance.onerror = (e) => { lastSpeechEnd = performance.now(); slog('onerror', { head, error: e.error }); };
+  slog('speak', {
+    head,
+    silence: lastSpeechEnd ? Math.round(called - lastSpeechEnd) : null,
+    voices: synth.getVoices().length,
+    voice: voice ? voice.name : null,
+  });
+  synth.speak(utterance);
 }
 
 function hideBubble() {
   speech++;
   bubbleEl.hidden = true;
+  slog('hide', { speaking: window.speechSynthesis.speaking });
   window.speechSynthesis.cancel();
 }
 
@@ -528,6 +549,7 @@ api.on('prefs', (prefs) => {
   st.alive = prefs.alive;
   st.mac = prefs.mac;
   st.voice = prefs.voice;
+  st.debugSpeech = Boolean(prefs.debugSpeech);
   if (!prefs.voice) window.speechSynthesis.cancel();
   if (prefs.camera !== st.camera) {
     st.camera = prefs.camera;

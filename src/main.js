@@ -14,6 +14,8 @@ const HOTKEY_LISTEN = 'Control+Alt+L';
 if (process.env.AI01_SELFTEST) app.setPath('userData', path.join(os.tmpdir(), 'ai01-selftest'));
 
 const MAC = process.platform === 'darwin';
+// AI01_DEBUG_SPEECH=1: log speech timings from the overlay to this console.
+const DEBUG_SPEECH = process.env.AI01_DEBUG_SPEECH === '1';
 
 let overlay = null;
 let settingsWin = null;
@@ -211,7 +213,7 @@ function send(channel, arg) {
 }
 
 function pushPrefs() {
-  send('prefs', { alive: prefs.alive, voice: prefs.voice, camera: prefs.camera, mac: MAC });
+  send('prefs', { alive: prefs.alive, voice: prefs.voice, camera: prefs.camera, mac: MAC, debugSpeech: DEBUG_SPEECH });
 }
 
 // The overlay ignores the mouse but still receives movement, so the page can tell
@@ -451,6 +453,7 @@ if (!app.requestSingleInstanceLock()) {
 
     screen.on('display-metrics-changed', fitOverlayToDisplay);
     overlay.webContents.once('did-finish-load', () => { pushPrefs(); summon(); });
+    if (DEBUG_SPEECH) overlay.webContents.on('console-message', (e) => { if (String(e.message).startsWith('[speech]')) console.log(e.message); });
 
     // AI01_SELFTEST=<png path>: start silently, save a picture of the overlay after a few seconds, then quit.
     if (process.env.AI01_SELFTEST) {
