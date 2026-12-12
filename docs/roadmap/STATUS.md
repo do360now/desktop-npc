@@ -1,6 +1,6 @@
 # Status
 
-**Next up:** S05, Setup check and first-run brain setup
+**Next up:** S06, Release pipeline
 
 **M1 Reliable daily driver: done** (v0.4.0 on `roadmap`, 2026-12-12).
 
@@ -13,7 +13,7 @@ own row and the "Next up" line when it stops.
 | [S02](sessions/S02-turn-lifecycle.md) | M1 | Turn lifecycle: no lost input, cancellation, epoch fence | done | 2026-12-12 | claude-opus-5.5 | [S02](handoffs/S02-turn-lifecycle.md) |
 | [S03](sessions/S03-first-word.md) | M1 | Clipped first word | done | 2026-12-12 | mistral-vibe | [S03](handoffs/S03-first-word.md) |
 | [S04](sessions/S04-memory-and-backoff.md) | M1 | Tick memory hygiene and error circuit breaker (closes M1) | done | 2026-12-12 | claude-opus-5.5 | [S04](handoffs/S04-memory-and-backoff.md) |
-| [S05](sessions/S05-doctor-first-run.md) | M2 | Setup check and first-run brain setup | todo | | | |
+| [S05](sessions/S05-doctor-first-run.md) | M2 | Setup check and first-run brain setup | done | 2026-12-12 | claude-opus-5.5 | [S05](handoffs/S05-doctor-first-run.md) |
 | [S06](sessions/S06-release-pipeline.md) | M2 | Release pipeline | todo | | | |
 | [S07](sessions/S07-helloai-page.md) | M2 | helloai.com page (closes M2) | todo | | | |
 | [S08](sessions/S08-idle-pause-clock.md) | M3 | Idle and lock pause, welcome back, clock | todo | | | |
@@ -33,6 +33,11 @@ own row and the "Next up" line when it stops.
 | [S22](sessions/S22-courier.md) | M6 | Courier: messages from agents (closes M6) | todo | | | |
 
 ## Waiting on cmc
+
+- One implementer from now on (README rule 6): only claude-opus-5.5 writes to the repo.
+- S05: click tray > Check my setup... once, and try `npm run doctor`.
+- S04 follow-up branches not integrated: `roadmap-04-codex4`, `roadmap-s04-neon4`.
+  Review them in a session of their own, or drop them.
 
 - Review the roadmap branch and merge M1 into main.
 
