@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'">
+  <title>Ai-01 - What Ai-01 remembers</title>
+  <style>
+    body { margin: 0; padding: 18px 22px; font: 14px/1.45 "Segoe UI", sans-serif; background: #1b1326; color: #fdf6e3; }
+    h1 { margin: 0 0 4px; font-size: 17px; color: #ffd24a; }
+    p { margin: 0 0 12px; color: #cfc6e6; }
+    .privacy { padding: 8px 12px; background: #2b2140; border-left: 3px solid #4b5bd7; }
+    .privacy.cloud { border-left-color: #ffb347; }
+    label { display: flex; align-items: center; gap: 8px; margin: 0 0 12px; cursor: pointer; }
+    ul { list-style: none; margin: 0 0 14px; padding: 0; }
+    li { display: flex; align-items: flex-start; gap: 10px; padding: 7px 0; border-bottom: 1px solid #2b2140; }
+    li .text { flex: 1; }
+    li .when { color: #a79fc0; font-size: 12px; white-space: nowrap; padding-top: 2px; }
+    button { font: inherit; font-size: 13px; padding: 3px 10px; background: #3a3358; color: #fdf6e3; border: 1px solid #4b4570; border-radius: 3px; cursor: pointer; }
+    button:hover { background: #4b4570; }
+    button.danger { background: #5a2430; border-color: #7a3442; }
+    button.danger:hover { background: #7a3442; }
+    button:disabled { opacity: 0.45; cursor: default; }
+    .row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+    #confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    #empty { color: #a79fc0; padding: 6px 0 14px; }
+    #count { color: #a79fc0; font-size: 12px; margin-left: auto; white-space: nowrap; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+  <h1>What Ai-01 remembers about you</h1>
+  <p>Short notes Ai-01 chose to keep from things you told it, so it knows them in later conversations and after a restart. Starting a fresh conversation or changing the brain doesn't erase them; only this window does.</p>
+  <p class="privacy" id="privacy">
+    The notes are kept in <code>memory.json</code> on this computer and go to the brain with every request.
+    Notes can only come from turns where you typed or spoke to Ai-01, never from its own idle thoughts or a welcome back. Its brain is told not to keep anything seen through the camera, and never secrets, passwords, health or money details unless you ask it to; check here now and then.
+    <span id="cloud" hidden><br><b>Your brain is a cloud provider:</b> these notes are sent to it with every request, including the ones Ai-01 makes on its own.</span>
+  </p>
+  <label><input type="checkbox" id="enabled"> Remember things (also in the tray menu). Off: no new notes, and none are sent.</label>
+  <ul id="notes"></ul>
+  <div id="empty" hidden>Nothing yet. Tell Ai-01 your name, or what you're working on.</div>
+  <div class="row">
+    <button class="danger" id="forget">Forget everything</button>
+    <span id="confirm" hidden>Erase every note? This can't be undone.
+      <button class="danger" id="yes">Yes, forget everything</button>
+      <button id="no">Keep them</button>
+    </span>
+    <span id="count"></span>
+  </div>
+  <script src="memory.js"></script>
+</body>
+</html>

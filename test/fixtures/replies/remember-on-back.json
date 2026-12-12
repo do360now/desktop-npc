@@ -1,0 +1,15 @@
+{
+  "name": "remember-on-back",
+  "kind": "back",
+  "raw": "{\"say\": \"Welcome back.\", \"actions\": [], \"next_check_seconds\": 30, \"mood\": \"neutral\", \"remember\": \"The user was away for an hour.\"}",
+  "expect": {
+    "say": "Welcome back.",
+    "actions": [],
+    "next": 30,
+    "mood": "neutral",
+    "remember": "",
+    "fixes": [
+      "dropped remember"
+    ]
+  }
+}

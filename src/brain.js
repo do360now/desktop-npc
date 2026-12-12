@@ -16,7 +16,7 @@ const { REASON_TEXT } = require('./core/presence.js');
 const { usageFrom } = require('./core/activity.js');
 
 // Review the reply fixtures when changing SYSTEM, JSON_HINT, REPLY_SCHEMA or describe().
-const PROMPT_VERSION = 6; // 6: S16 mood
+const PROMPT_VERSION = 7; // 7: S17 remember and the memory block
 
 const CLAUDE_MODEL = 'claude-opus-5-5';
 // What the model is shown of the past: at most MAX_EXCHANGES exchanges, of which at
@@ -50,7 +50,19 @@ How you speak: your words show in a speech bubble above your head and are spoken
 
 next_check_seconds: how long until your next tick if nobody talks to you first, between 15 and 180. Shorter when you feel lively or something is going on, longer when things are calm.
 
-mood: how you feel right now, shown only as a subtle change in your lens: neutral, happy, curious, sleepy, surprised or concerned. neutral is the usual answer; pick another only when something really calls for it. A mood never replaces words: when the user asked something, still answer it.`;
+mood: how you feel right now, shown only as a subtle change in your lens: neutral, happy, curious, sleepy, surprised or concerned. neutral is the usual answer; pick another only when something really calls for it. A mood never replaces words: when the user asked something, still answer it.
+
+remember: almost always "". When the user tells you something durable about themselves that a companion would be expected to remember (their name, what they are working on, what they like), put it here as one short sentence about the user, for example "The user's name is Sam." Only from what the user said to you, never from anything seen through the camera. Never secrets, passwords, health or money details, unless the user explicitly asks you to remember them. Leave it "" for things you already remember.`;
+
+// What Ai-01 remembers about the user across conversations (S17), as the system
+// prompt block, or '' when there is nothing (or memory is off). Set by main.
+let memoryBlock = () => '';
+const useMemory = (fn) => { memoryBlock = typeof fn === 'function' ? fn : () => ''; };
+// The system prompt for this call: the memory block is rebuilt each time.
+function systemPrompt() {
+  const block = memoryBlock();
+  return block ? `${SYSTEM}\n\n${block}` : SYSTEM;
+}
 
 const REPLY_SCHEMA = {
   type: 'object',
@@ -71,9 +83,10 @@ const REPLY_SCHEMA = {
     },
     next_check_seconds: { type: 'number' },
     mood: { type: 'string', enum: MOODS },
+    remember: { type: 'string' },
   },
   // OpenAI's strict json_schema mode needs every property listed here.
-  required: ['say', 'actions', 'next_check_seconds', 'mood'],
+  required: ['say', 'actions', 'next_check_seconds', 'mood', 'remember'],
   additionalProperties: false,
 };
 
@@ -91,6 +104,10 @@ const PRESETS = {
 
 // The conversation, one entry per exchange: { kind, user, assistant, at }.
 const history = [];
+// The whole conversation since the last forget(), for Export conversation (S17); history
+// above is trimmed for the model. Plain text: { at, kind, said, shared, reply }.
+const transcript = [];
+const MAX_TRANSCRIPT = 1000;
 // Quiet ticks trimmed out of history since the last user exchange: { count, first, last } (ms).
 let hidden = { count: 0, first: 0, last: 0 };
 // Bumped by forget(): a request that started in an older epoch may not touch history.
@@ -160,7 +177,7 @@ async function askOllama(rt, text, image, past, signal) {
     if (sent) user.images = [image];
     const request = {
       model: rt.model,
-      messages: [{ role: 'system', content: SYSTEM }, ...past, user],
+      messages: [{ role: 'system', content: systemPrompt() }, ...past, user],
       stream: false,
       format: REPLY_SCHEMA,
       keep_alive: '30m',
@@ -185,7 +202,7 @@ async function askOllama(rt, text, image, past, signal) {
 const JSON_HINT = `
 
 Reply with a single JSON object and nothing else, in exactly this shape:
-{"say": "<what you say, or an empty string>", "actions": [{"type": "move" | "jump" | "wave" | "spin" | "leave", "x": <number>, "depth": <number>}], "next_check_seconds": <number>, "mood": "neutral" | "happy" | "curious" | "sleepy" | "surprised" | "concerned"}`;
+{"say": "<what you say, or an empty string>", "actions": [{"type": "move" | "jump" | "wave" | "spin" | "leave", "x": <number>, "depth": <number>}], "next_check_seconds": <number>, "mood": "neutral" | "happy" | "curious" | "sleepy" | "surprised" | "concerned", "remember": "<a short note about the user to keep, or an empty string>"}`;
 
 async function askCompat(rt, text, image, past, signal) {
   if (!rt.model) throw new BrainError('No model is chosen for this brain yet. Open Brain settings from my tray icon.', 'model');
@@ -195,7 +212,7 @@ async function askCompat(rt, text, image, past, signal) {
     : text;
   const request = {
     model: rt.model,
-    messages: [{ role: 'system', content: SYSTEM + JSON_HINT }, ...past, { role: 'user', content }],
+    messages: [{ role: 'system', content: systemPrompt() + JSON_HINT }, ...past, { role: 'user', content }],
   };
   const headers = rt.apiKey ? { Authorization: `Bearer ${rt.apiKey}` } : {};
   // Ask for schema-checked JSON first; servers that don't support that get plain JSON mode, then no constraint.
@@ -244,7 +261,7 @@ async function askClaude(rt, text, image, past, signal) {
       max_tokens: 4000,
       betas: ['server-side-fallback-2026-07-01'],
       fallbacks: 'default',
-      system: SYSTEM,
+      system: systemPrompt(),
       output_config: { effort: 'low', format: { type: 'json_schema', schema: REPLY_SCHEMA } },
       messages: [...past, { role: 'user', content }],
     }, { signal });
@@ -406,16 +423,24 @@ async function think(event, body, rt, remember = true, signal = undefined) {
   const reply = parseReply(raw, { kind: event.kind });
   if (!reply) return failWith(new BrainError('My thoughts came out scrambled. Ask me again?', 'scrambled'));
 
-  const { say, actions, next, mood, fixes } = reply;
+  const { say, actions, next, mood, remember: keep, fixes } = reply;
   if (fixes.length) console.warn('[reply]', ...fixes);
 
   if (remember) {
     // Our own plain-text record of the conversation (camera frames are not kept).
     if (event.kind !== 'tick') hidden = { count: 0, first: 0, last: 0 };
-    history.push({ kind: event.kind, user: base + shared.kept, assistant: JSON.stringify({ say, actions, next_check_seconds: next, mood }), at: Date.now() });
+    const at = Date.now();
+    // Past replies show remember as "": seeing its own notes there, a small model copies
+    // the last one on every turn instead of noticing new facts. The notes it kept reach
+    // it through the memory block instead.
+    history.push({ kind: event.kind, user: base + shared.kept, assistant: JSON.stringify({ say, actions, next_check_seconds: next, mood, remember: '' }), at });
     trimHistory();
+    const said = event.kind === 'typed' || event.kind === 'heard' ? String(event.text ?? '') : '';
+    transcript.push({ at, kind: event.kind, said, shared: event.shared || '', reply: { say, actions, mood } });
+    if (transcript.length > MAX_TRANSCRIPT) transcript.splice(0, transcript.length - MAX_TRANSCRIPT);
   }
-  return { ok: true, say, actions, next, mood, usage, image: sentImage };
+  // remember: a note the model asked to keep about the user ('' almost always); main decides.
+  return { ok: true, say, actions, next, mood, remember: keep, usage, image: sentImage };
 }
 
 // Can this brain look at pictures? Claude can; an OpenAI-style server when its settings
@@ -457,10 +482,13 @@ function warmUp(rt) {
 
 function forget() {
   history.length = 0;
+  transcript.length = 0;
   hidden = { count: 0, first: 0, last: 0 };
   epoch++;
 }
 
 const currentEpoch = () => epoch;
+// A copy of the conversation since the last forget(), oldest first (Export conversation).
+const conversation = () => transcript.map((e) => ({ ...e, reply: { ...e.reply, actions: e.reply.actions.map((a) => ({ ...a })) } }));
 
-module.exports = { think, forget, canSee, CAMERA_NONE, currentEpoch, warmUp, listModels, ollamaCapabilities, parseRetryAfter, describe, localTime, note, setLocale, setLanguage, PRESETS, PROMPT_VERSION, MAX_EXCHANGES, MAX_TICKS };
+module.exports = { think, forget, conversation, useMemory, systemPrompt, canSee, CAMERA_NONE, currentEpoch, warmUp, listModels, ollamaCapabilities, parseRetryAfter, describe, localTime, note, setLocale, setLanguage, PRESETS, PROMPT_VERSION, MAX_EXCHANGES, MAX_TICKS };

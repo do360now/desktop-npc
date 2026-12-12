@@ -132,7 +132,10 @@ The tray menu (menu bar on a Mac) has the rest:
 | Activity... | What Ai-01 has been doing (below). |
 | Check my setup... | See what works and how to fix what doesn't (above). |
 | Show controls | Show the key list for a few seconds. |
-| Start a fresh conversation | Clear what Ai-01 remembers of the conversation. |
+| Start a fresh conversation | Clear the conversation so far. The notes in **What Ai-01 remembers** stay. |
+| Export conversation... | Save the conversation since the last fresh start as Markdown or JSON: times, who spoke, what was said, actions in brackets. Text only; a `/look` picture or `/clip` text shows only as a note that you shared it. |
+| Remember things | On by default. Ai-01 keeps short notes about you (your name, what you're working on, what you like) so it knows them in later conversations and after a restart. Off: no new notes, and none are sent to the brain. |
+| What Ai-01 remembers... | Every note, with its date: delete any of them, or Forget everything. Kept in `memory.json`, at most 40 notes (the oldest goes first). |
 
 **Activity...** lists the last 200 times Ai-01 asked a brain: when, for what (typed,
 heard, a quiet tick, a welcome back), which brain and model, how long it took, whether
@@ -175,6 +178,14 @@ is worse than none.
   (pinned versions, checked with SHA-256); after that it sends nothing anywhere. With a
   **Speech service**, every sentence Ai-01 says is sent to that service, separately from
   the brain (and paid for, if it's a paid one).
+- **What Ai-01 remembers** (notes about you, in `memory.json`) goes to the brain with
+  every request, the ones it makes on its own included. With a cloud provider, that
+  means the provider gets the notes each time. Notes can only come from what you typed
+  or said, never from its idle thoughts; the brain is told not to keep anything seen
+  through the camera, or secrets, passwords, health or money details unless you ask it
+  to. Untick **Remember things** to stop it, and delete notes in the window.
+- **Export conversation** writes your conversation to a file you choose. That file is
+  personal: it holds what you said.
 - API keys are stored encrypted for your user account on your computer.
 
 ## Build from source
@@ -233,7 +244,8 @@ Ai-01 is an [Electron](https://www.electronjs.org) app.
 | `src/main.js` | The overlay window, tray menu, shortcuts, settings, and the microphone |
 | `src/brain.js` | The link between a model and the body: what the model is told, and how its answer becomes speech and actions |
 | `src/doctor.js` | Check my setup: the checks and the report |
-| `src/core/` | Pure logic shared by main and the overlay, tested without Electron: turns, presence, status, the activity log, and more |
+| `src/store.js` | Small JSON files in the settings folder, written safely (memory) |
+| `src/core/` | Pure logic shared by main and the overlay, tested without Electron: turns, presence, status, the activity log, memory notes, the conversation export, and more |
 | `src/voice/` | The voice engines that run in main: Kokoro (download, an English G2P without eSpeak, ONNX Runtime in a utility process) and the speech service |
 | `src/renderer/npc.js` | The body: movement, depth, jumping, animation, the speech bubble, and the controls |
 | `src/sprite.js` | The pixel art, drawn in code |

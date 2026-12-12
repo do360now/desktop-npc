@@ -1,0 +1,13 @@
+{
+  "name": "remember-heard-spaces",
+  "kind": "heard",
+  "raw": "{\"say\": \"Nice to meet you, Sam.\", \"actions\": [], \"next_check_seconds\": 30, \"mood\": \"neutral\", \"remember\": \"  The user is   building a robot.\\n\"}",
+  "expect": {
+    "say": "Nice to meet you, Sam.",
+    "actions": [],
+    "next": 30,
+    "mood": "neutral",
+    "remember": "The user is building a robot.",
+    "fixes": []
+  }
+}

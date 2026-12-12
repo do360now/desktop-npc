@@ -1,0 +1,13 @@
+{
+  "name": "remember-typed",
+  "kind": "typed",
+  "raw": "{\"say\": \"Nice to meet you, Sam.\", \"actions\": [], \"next_check_seconds\": 30, \"mood\": \"neutral\", \"remember\": \"The user's name is Sam.\"}",
+  "expect": {
+    "say": "Nice to meet you, Sam.",
+    "actions": [],
+    "next": 30,
+    "mood": "neutral",
+    "remember": "The user's name is Sam.",
+    "fixes": []
+  }
+}

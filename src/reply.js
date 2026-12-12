@@ -8,7 +8,7 @@
   if (typeof module === 'object' && module.exports) module.exports = factory();
   else root.Reply = factory();
 })(typeof self !== 'undefined' ? self : this, function () {
-  const LIMITS = Object.freeze({ maxActions: 8, maxSayChars: 600, minNext: 15, maxNext: 180, defaultNext: 45 });
+  const LIMITS = Object.freeze({ maxActions: 8, maxSayChars: 600, minNext: 15, maxNext: 180, defaultNext: 45, maxRememberChars: 140 });
   const ACTION_TYPES = Object.freeze(['move', 'jump', 'wave', 'spin', 'leave']);
   // How Ai-01 feels, shown in its lens (S16). Most replies are neutral.
   const MOODS = Object.freeze(['neutral', 'happy', 'curious', 'sleepy', 'surprised', 'concerned']);
@@ -47,7 +47,8 @@
   }
 
   // obj: what extractJson() returned. kind: the event being answered
-  // ('typed' | 'heard' | 'tick'). Returns { ok: true, say, actions, next, mood, fixes }
+  // ('typed' | 'heard' | 'tick' | 'back'). Returns { ok: true, say, actions, next, mood,
+  // remember, fixes }
   // or { ok: false, reason }. fixes lists what had to be repaired.
   function validateReply(obj, { kind } = {}) {
     if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return { ok: false, reason: 'the reply is not an object' };
@@ -101,16 +102,31 @@
     if (MOODS.includes(obj.mood)) mood = obj.mood;
     else if (obj.mood !== undefined) fixes.add('defaulted mood');
 
-    return { ok: true, say, actions, next, mood, fixes: [...fixes] };
+    // A note to keep about the user (S17). Missing is just "" (older replies have none).
+    // Only something the user said may create one: never a tick, a welcome back or a
+    // hub message.
+    let remember = '';
+    if (typeof obj.remember === 'string') remember = obj.remember.replace(/\s+/g, ' ').trim();
+    else if (obj.remember !== undefined) fixes.add('defaulted remember');
+    if (remember && !USER_TURNS.includes(kind)) {
+      fixes.add('dropped remember');
+      remember = '';
+    }
+    if (remember.length > LIMITS.maxRememberChars) {
+      fixes.add('shortened remember');
+      remember = shorten(remember, LIMITS.maxRememberChars);
+    }
+
+    return { ok: true, say, actions, next, mood, remember, fixes: [...fixes] };
   }
 
-  // Raw model text to a validated reply ({ say, actions, next, mood, fixes }), or null
-  // when there is nothing usable in it.
+  // Raw model text to a validated reply ({ say, actions, next, mood, remember, fixes }),
+  // or null when there is nothing usable in it.
   function parseReply(raw, opts) {
     const result = validateReply(extractJson(raw), opts);
     if (!result.ok) return null;
-    const { say, actions, next, mood, fixes } = result;
-    return { say, actions, next, mood, fixes };
+    const { say, actions, next, mood, remember, fixes } = result;
+    return { say, actions, next, mood, remember, fixes };
   }
 
   return { LIMITS, ACTION_TYPES, MOODS, extractJson, validateReply, parseReply };

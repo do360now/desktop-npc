@@ -35,6 +35,12 @@ contextBridge.exposeInMainWorld('npc', {
   // Voice engines (S13), overlay and voice window: one sentence -> audio, made in main
   voiceSynth: (text, requestId, cfg) => ipcRenderer.invoke('voice:synth', text, requestId, cfg),
   voiceCancel: (requestId) => ipcRenderer.send('voice:cancel', requestId),
+  // Memory window (S17)
+  memoryGet: () => ipcRenderer.invoke('memory:get'),
+  memoryDelete: (id) => ipcRenderer.invoke('memory:delete', id),
+  memoryClear: () => ipcRenderer.invoke('memory:clear'),
+  memoryEnable: (on) => ipcRenderer.invoke('memory:enable', on),
+  onMemoryChanged: (handler) => ipcRenderer.on('memory:changed', () => handler()),
   // Activity window
   activityGet: () => ipcRenderer.invoke('activity:get'),
   // Setup check window

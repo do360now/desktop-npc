@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Tray, Menu, clipboard, globalShortcut, ipcMain, nativeImage, powerMonitor, screen, safeStorage, session, shell, systemPreferences, utilityProcess } = require('electron');
+const { app, BrowserWindow, Tray, Menu, clipboard, dialog, globalShortcut, ipcMain, nativeImage, powerMonitor, screen, safeStorage, session, shell, systemPreferences, utilityProcess } = require('electron');
 const { spawn } = require('child_process');
 const fs = require('fs');
 const os = require('os');
@@ -9,6 +9,9 @@ const doctor = require('./doctor.js');
 const Presence = require('./core/presence.js');
 const Commands = require('./core/commands.js');
 const Activity = require('./core/activity.js');
+const Memory = require('./core/memory.js');
+const Transcript = require('./core/transcript.js');
+const { jsonStore } = require('./store.js');
 const Voices = require('./core/voices.js');
 const Wake = require('./core/wake.js');
 const Kokoro = require('./voice/kokoro.js');
@@ -35,6 +38,7 @@ let doctorWin = null;
 let setupWin = null;
 let activityWin = null;
 let voiceWin = null;
+let memoryWin = null;
 let tray = null;
 let listener = null; // speech-recognition child process while the microphone is on
 let present = false; // is Ai-01 on screen (or on the way in)?
@@ -415,6 +419,76 @@ function openDoctor() {
   doctorWin.on('closed', () => { doctorWin = null; });
 }
 
+// ---- long-term memory (S17) ----
+// memory.json: { enabled, notes: [{ id, text, at }] }. Fresh conversations and brain
+// changes keep it; only the memory window erases it. Off: nothing is added or sent.
+let memoryStore = null;
+const memory = { enabled: true, notes: [] };
+
+function loadMemory() {
+  memoryStore = jsonStore(path.join(app.getPath('userData'), 'memory.json'), { enabled: true, notes: [] });
+  const data = memoryStore.load();
+  memory.enabled = data.enabled !== false;
+  memory.notes = Memory.clean(data.notes);
+  brain.useMemory(() => (memory.enabled ? Memory.promptBlock(memory.notes) : ''));
+}
+
+function saveMemory() {
+  memoryStore?.save({ enabled: memory.enabled, notes: memory.notes });
+  memoryWin?.webContents.send('memory:changed');
+}
+
+function rememberNote(text) {
+  if (!memory.enabled || !text) return;
+  const { notes, added } = Memory.add(memory.notes, text);
+  if (!added) return;
+  memory.notes = notes;
+  console.log('[memory] kept a note'); // never the note itself: the terminal may be shared
+  saveMemory();
+}
+
+function setMemoryEnabled(on) {
+  memory.enabled = Boolean(on);
+  saveMemory();
+  refreshTray();
+}
+
+function openMemory() {
+  if (memoryWin) return memoryWin.focus();
+  memoryWin = new BrowserWindow({
+    width: 560, height: 620, minimizable: false, maximizable: false,
+    title: 'Ai-01 - What Ai-01 remembers', autoHideMenuBar: true,
+    webPreferences: { preload: path.join(__dirname, 'preload.js') },
+  });
+  memoryWin.loadFile(path.join(__dirname, 'renderer', 'memory.html'));
+  memoryWin.on('closed', () => { memoryWin = null; });
+}
+
+// Export conversation: the conversation since the last fresh start, as Markdown or JSON.
+async function exportConversation() {
+  const entries = brain.conversation();
+  if (!entries.length) {
+    if (present) send('note', "There's nothing to export yet: we haven't talked since I started or since the last fresh conversation.");
+    return;
+  }
+  const d = new Date();
+  const name = `Ai-01 conversation ${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const { canceled, filePath } = await dialog.showSaveDialog({
+    title: `Export conversation (${Transcript.WARNING})`,
+    message: Transcript.WARNING, // shown on macOS; Windows shows the title
+    defaultPath: path.join(app.getPath('documents'), `${name}.md`),
+    filters: [{ name: 'Markdown', extensions: ['md'] }, { name: 'JSON', extensions: ['json'] }],
+  });
+  if (canceled || !filePath) return;
+  const text = path.extname(filePath).toLowerCase() === '.json' ? Transcript.toJson(entries) : Transcript.toMarkdown(entries);
+  try {
+    fs.writeFileSync(filePath, text);
+  } catch (error) {
+    console.error('[export]', error.message);
+    if (present) send('note', "I couldn't write that file. Try another folder?");
+  }
+}
+
 // ---- first run: no brain.json yet ----
 // If the brain doesn't answer, offer to set one up instead of only saying
 // "I can't reach my local model". brain.json is written once a choice works.
@@ -721,6 +795,9 @@ function refreshTray() {
     { label: 'Check my setup...', click: openDoctor },
     { label: 'Show controls', click: () => { if (!present) summon(); send('controls'); } },
     { label: 'Start a fresh conversation', click: resetConversation },
+    { label: 'Export conversation...', click: exportConversation },
+    { label: 'Remember things', type: 'checkbox', checked: memory.enabled, click: (item) => setMemoryEnabled(item.checked) },
+    { label: 'What Ai-01 remembers...', click: openMemory },
     { label: MAC ? 'Start at login' : 'Start with Windows', type: 'checkbox', checked: app.getLoginItemSettings().openAtLogin, enabled: app.isPackaged, click: (item) => app.setLoginItemSettings({ openAtLogin: item.checked }) },
     { type: 'separator' },
     { label: 'Quit', click: () => app.quit() },
@@ -793,8 +870,10 @@ ipcMain.handle('npc:chat', async (_e, event, body, requestId) => {
     const result = await brain.think(event, body, rt, true, controller.signal);
     if (result.error) console.warn(`[brain] ${new Date().toISOString().slice(11, 19)} ${event.kind} (${role}) failed: ${result.error.code}`);
     logTurn(event, role, rt, started, result);
+    if (result.ok) rememberNote(result.remember); // reply.js already dropped it on non-user turns
     delete result.usage; // the overlay doesn't need these
     delete result.image;
+    delete result.remember;
     return result;
   } catch (error) {
     logTurn(event, role, rt, started, { ok: false, error: { code: 'error' } });
@@ -829,6 +908,18 @@ function resetConversation() {
   brain.forget();
   send('reset');
 }
+
+// ---- Memory window (S17) ----
+ipcMain.handle('memory:get', () => ({
+  enabled: memory.enabled,
+  notes: memory.notes,
+  max: Memory.MAX_NOTES,
+  // The notes go with every request, ticks included: either brain in the cloud counts.
+  cloud: ['main', 'idle'].some((who) => !['ollama', 'local'].includes(runtime(who).id)),
+}));
+ipcMain.handle('memory:delete', (_e, id) => { memory.notes = Memory.remove(memory.notes, String(id)); saveMemory(); });
+ipcMain.handle('memory:clear', () => { memory.notes = []; saveMemory(); });
+ipcMain.handle('memory:enable', (_e, on) => setMemoryEnabled(on));
 
 // ---- Voice settings window ----
 ipcMain.handle('voice:get', () => ({ cfg: voiceCfg, defaults: Voices.DEFAULTS, systemLang: systemLang() }));
@@ -1065,6 +1156,7 @@ if (DOCTOR_CLI) {
     brain.setLocale(app.getSystemLocale()); // the clock in each event's note
     loadVoiceCfg();
     loadListenCfg();
+    loadMemory();
     warmUpBrains();
     createOverlay();
     watchPresence();
