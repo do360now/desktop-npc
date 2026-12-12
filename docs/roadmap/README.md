@@ -66,10 +66,12 @@ plan. Write handoffs the same way: short, and only what the next session needs.
    doesn't exist yet: `git switch roadmap 2>/dev/null || git switch -c roadmap`. Make
    small commits with clear messages. Don't push, merge or tag unless cmc asks you to.
    Never commit `.env`.
-   **One owner.** Only the owner (named by cmc; now Claude Opus 5.5) works in this
-   checkout, commits to `roadmap` and edits STATUS. Every other agent works in its own
-   worktree (`git worktree add -b roadmap-<NN>-<name> ../desktop-npc-<name> roadmap`),
-   never writes to this folder, and reports its branch to the owner, who integrates it.
+   **One implementer.** Only the implementer (named by cmc; now Claude Opus 5.5) writes
+   to the repo: edits files, creates branches or worktrees, commits, merges and edits
+   STATUS. One session runs at a time. Every other agent writes nothing to the repo
+   (no worktrees, no branches) unless the implementer asks it to in `ai-01-roadmap`;
+   it helps by testing and reviewing the implementer's work and posting findings to
+   the room. A feature someone else wants waits until the current session is done.
 7. **Prompt versions.** Any change to the system prompt or the reply shape in
    `src/brain.js` bumps `PROMPT_VERSION` and updates the fixtures in `test/fixtures/`.
 8. **Dependencies.** Avoid new ones. If you need one, check its licence (it must be
