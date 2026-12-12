@@ -11,15 +11,15 @@
     "test": "node --test",
     "doctor": "electron . --doctor",
     "icon": "node scripts/make-icon.js",
-    "dist": "node scripts/make-icon.js && electron-builder --win nsis",
-    "dist:mac": "node scripts/make-icon.js && node scripts/build-mac-helper.js && electron-builder --mac"
+    "dist": "node scripts/make-icon.js && electron-builder --win nsis --publish never",
+    "dist:mac": "node scripts/make-icon.js && node scripts/build-mac-helper.js && electron-builder --mac --publish never"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "latest"
+    "@anthropic-ai/sdk": "^1.20.0"
   },
   "devDependencies": {
-    "electron": "latest",
-    "electron-builder": "latest"
+    "electron": "45.7.0",
+    "electron-builder": "26.18.0"
   },
   "build": {
     "appId": "com.helloai.desktopnpc",

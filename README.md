@@ -33,14 +33,17 @@ type to it, talk to it, and let it see you through the camera.
 
 ## Install
 
-There are no ready-made downloads yet; build a package with the steps under
-[Build from source](#build-from-source), then:
+Download the installer from the [latest release](https://github.com/do360now/desktop-npc/releases/latest),
+or build it yourself with the steps under [Build from source](#build-from-source).
+Each release lists `SHA256SUMS.txt` to check the downloads against.
 
 **Windows:** run `Ai-01-Setup-<version>.exe`. It isn't code-signed, so SmartScreen
 warns on first run (More info > Run anyway). Ai-01 appears in the system tray.
 
 **macOS:** open `Ai-01-<version>-mac-<arch>.dmg` and drag Ai-01 to Applications. It
-isn't signed or notarised, so the first time, right-click the app and choose Open.
+isn't signed or notarised, so the first time, right-click the app and choose Open
+(if macOS still refuses: System Settings > Privacy & Security > Open Anyway). The
+download is for Apple silicon Macs; on an Intel Mac, build from source.
 Ai-01 lives in the menu bar and has no Dock icon.
 
 ## Give it a brain
