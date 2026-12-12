@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'">
+  <title>Ai-01 - Brain settings</title>
+  <style>
+    body { margin: 0; padding: 18px 22px; font: 14px/1.45 "Segoe UI", sans-serif; background: #1b1326; color: #fdf6e3; }
+    h1 { margin: 0 0 4px; font-size: 17px; color: #ffd24a; }
+    p { margin: 0 0 12px; color: #cfc6e6; }
+    label { display: block; margin: 12px 0 4px; font-weight: 600; }
+    label small { font-weight: 400; color: #a79fc0; }
+    input[type=text], input[type=password], select {
+      width: 100%; box-sizing: border-box; padding: 8px 10px; font: 13px Consolas, monospace;
+      color: #fdf6e3; background: #2b2140; border: 2px solid #4b5bd7; outline: none;
+    }
+    input:disabled { color: #a79fc0; border-color: #3a3358; }
+    .inline { display: flex; gap: 8px; }
+    .inline input { flex: 1; }
+    .check { display: flex; align-items: center; gap: 8px; margin-top: 14px; font-weight: 400; }
+    .row { display: flex; gap: 8px; margin-top: 18px; }
+    button { padding: 7px 16px; font: inherit; font-weight: 600; color: #1b1326; background: #ffd24a; border: 0; cursor: pointer; white-space: nowrap; }
+    button.plain { color: #fdf6e3; background: #3a3358; }
+    button:disabled { opacity: 0.5; cursor: default; }
+    #status { margin-top: 14px; min-height: 40px; color: #8fe3a0; overflow-wrap: anywhere; }
+    #status.bad { color: #ff9a8a; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+  <h1>Ai-01's brain</h1>
+  <p>Pick the model that decides what Ai-01 says and does. Local models stay on this PC; cloud providers are sent your conversation, and camera frames if the camera is on.</p>
+
+  <label for="provider">Provider</label>
+  <select id="provider"></select>
+
+  <label for="baseUrl">Address <small id="urlNote"></small></label>
+  <input id="baseUrl" type="text" spellcheck="false" autocomplete="off">
+
+  <label for="model">Model</label>
+  <div class="inline">
+    <input id="model" type="text" list="models" spellcheck="false" autocomplete="off" placeholder="Type a model name, or press Find models">
+    <button id="find" class="plain">Find models</button>
+  </div>
+  <datalist id="models"></datalist>
+
+  <div id="keyBlock">
+    <label for="key">API key <small id="keyNote"></small></label>
+    <input id="key" type="password" spellcheck="false" autocomplete="off">
+  </div>
+
+  <label class="check" id="visionBlock"><input id="vision" type="checkbox"> This model can see images (send it camera frames)</label>
+
+  <div class="row">
+    <button id="save">Save and use</button>
+    <button id="test" class="plain">Test</button>
+    <button id="forget" class="plain">Remove saved key</button>
+  </div>
+  <div id="status"></div>
+  <script src="settings.js"></script>
+</body>
+</html>

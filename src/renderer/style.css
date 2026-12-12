@@ -1,0 +1,86 @@
+html, body {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: transparent;
+  user-select: none;
+  font: bold 14px/1.35 "Cascadia Mono", Consolas, "Courier New", monospace;
+  color: #1b1326;
+}
+
+#npc, #shadow, #talk {
+  position: absolute;
+  left: 0;
+  top: 0;
+  will-change: transform;
+}
+
+#npc {
+  transform-origin: 50% 100%;
+  opacity: 0;
+}
+
+#sprite {
+  display: block;
+  image-rendering: pixelated;
+  cursor: grab;
+}
+
+#shadow {
+  width: 100px;
+  height: 14px;
+  border-radius: 50%;
+  background: rgba(10, 8, 20, 0.35);
+  opacity: 0;
+}
+
+#talk {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  pointer-events: none;
+}
+
+#bubble {
+  max-width: 340px;
+  padding: 8px 12px;
+  background: #fdf6e3;
+  border: 3px solid #1b1326;
+  box-shadow: 4px 4px 0 rgba(27, 19, 38, 0.35);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+#ask {
+  pointer-events: auto;
+}
+
+#ask-input {
+  width: 300px;
+  padding: 7px 10px;
+  font: inherit;
+  color: #fdf6e3;
+  background: #1b1326;
+  border: 3px solid #ffd24a;
+  box-shadow: 4px 4px 0 rgba(27, 19, 38, 0.35);
+  outline: none;
+  user-select: text;
+}
+
+#ask-input::placeholder {
+  color: #8f86a8;
+}
+
+#hint {
+  padding: 3px 8px;
+  font-size: 11px;
+  color: #fdf6e3;
+  background: rgba(27, 19, 38, 0.85);
+  white-space: nowrap;
+}
+
+[hidden] {
+  display: none !important;
+}

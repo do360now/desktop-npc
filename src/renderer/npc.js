@@ -1,0 +1,499 @@
+/* global NpcSprite */
+// Ai-01's body: movement, depth, jumping, animation, speech, senses and controls.
+// What it does with the body is decided by the model (see brain.js); this file only
+// carries those decisions out. Depth z runs 0 (front, full size) to 1 (far
+// inside the monitor); beyond 1 it fades out, which is how it arrives and leaves.
+const S = NpcSprite;
+const api = window.npc;
+
+const $ = (id) => document.getElementById(id);
+const npcEl = $('npc'), canvas = $('sprite'), shadowEl = $('shadow'), talkEl = $('talk');
+const bubbleEl = $('bubble'), askEl = $('ask'), inputEl = $('ask-input'), hintEl = $('hint');
+const ctx = canvas.getContext('2d');
+
+// full size: about 1/8 of the monitor height, snapped to whole sprite pixels
+const PX = Math.max(2, Math.round(window.screen.height / 8 / S.CHAR_H));
+const CHAR = S.CHAR_H * PX;
+canvas.width = S.W;
+canvas.height = S.H;
+canvas.style.width = `${S.W * PX}px`;
+canvas.style.height = `${S.H * PX}px`;
+
+const FAR = 1.3; // depth at which Ai-01 has fully vanished
+const GRAVITY = 7 * CHAR;
+const JUMP_V = 3.55 * CHAR;
+
+const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+const rand = (lo, hi) => lo + Math.random() * (hi - lo);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+const st = {
+  mode: 'hidden', // hidden | entering | active | leaving
+  x: window.innerWidth / 2, z: FAR, air: 0, vy: 0,
+  dir: 'front', walking: false, walkPhase: 0, idleFor: 0,
+  target: null, // { x, z, done }
+  controlled: false, typing: false, busy: false, held: false,
+  alive: true, voice: true, camera: false,
+  brainOk: true, // false after a failed model call: fall back to simple wandering
+  nextTick: 5, lastThought: 0,
+  waveUntil: 0, spinUntil: 0, blinkAt: 2, mouthUntil: 0,
+  hintUntil: 0,
+  plan: 0, // bumped to cancel whatever sequence of actions is running
+  greeted: false, mac: false,
+};
+const keys = new Set();
+let now = 0;
+
+const scaleAt = (z) => (z <= 1 ? 1 - 0.65 * z : Math.max(0.12, 0.35 - (z - 1) * 0.6));
+const groundAt = (z) => window.innerHeight - Math.min(z, FAR) * 0.3 * window.innerHeight;
+
+// ---------- movement ----------
+function moveTo(x, z) {
+  if (st.target) st.target.done();
+  return new Promise((done) => { st.target = { x, z, done }; });
+}
+
+function stopMoving() {
+  if (st.target) { st.target.done(); st.target = null; }
+}
+
+function jump() {
+  if (st.air === 0 && !st.held) st.vy = JUMP_V;
+}
+
+function landed() {
+  return new Promise((resolve) => {
+    const check = () => (st.air === 0 && st.vy === 0 ? resolve() : requestAnimationFrame(check));
+    requestAnimationFrame(check);
+  });
+}
+
+function update(dt) {
+  if (st.mode === 'hidden') return;
+  const scale = scaleAt(st.z);
+  const speedX = 0.24 * window.innerHeight * scale;
+  const speedZ = 0.5;
+  let dx = 0, dz = 0, dir = null;
+
+  if (st.controlled && !st.typing && st.mode === 'active') {
+    const kx = (keys.has('right') ? 1 : 0) - (keys.has('left') ? 1 : 0);
+    const kz = (keys.has('up') ? 1 : 0) - (keys.has('down') ? 1 : 0);
+    dx = kx * speedX * dt;
+    dz = kz * speedZ * dt;
+    if (kx) dir = kx > 0 ? 'right' : 'left';
+    else if (kz) dir = kz > 0 ? 'back' : 'front';
+  } else if (st.target && !st.held) {
+    const rx = st.target.x - st.x, rz = st.target.z - st.z;
+    dx = clamp(rx, -speedX * dt, speedX * dt);
+    dz = clamp(rz, -speedZ * dt, speedZ * dt);
+    // face along whichever leg of the trip takes longer
+    if (Math.abs(rz) / speedZ > Math.abs(rx) / speedX) dir = rz > 0 ? 'back' : 'front';
+    else if (rx) dir = rx > 0 ? 'right' : 'left';
+    if (Math.abs(rx) < 0.5 && Math.abs(rz) < 0.002) {
+      const { done } = st.target;
+      st.target = null;
+      dx = rx; dz = rz;
+      done();
+    }
+  }
+
+  st.x = clamp(st.x + dx, CHAR * 0.4, window.innerWidth - CHAR * 0.4);
+  st.z = st.mode === 'active' ? clamp(st.z + dz, 0, 1) : clamp(st.z + dz, 0, FAR);
+  st.walking = Boolean(dir) && (dx !== 0 || dz !== 0);
+  if (st.walking) {
+    st.dir = dir;
+    st.walkPhase = (st.walkPhase + dt * 2.2) % 1;
+    st.idleFor = 0;
+  } else {
+    st.idleFor += dt;
+    if (st.idleFor > 1.2 && now > st.spinUntil) st.dir = 'front';
+  }
+
+  if (!st.held && (st.air > 0 || st.vy !== 0)) {
+    st.vy -= GRAVITY * dt;
+    st.air += st.vy * dt;
+    if (st.air <= 0) { st.air = 0; st.vy = 0; }
+  }
+
+  if (st.mode === 'entering' && !st.target) {
+    st.mode = 'active';
+    st.nextTick = rand(8, 14);
+    st.lastThought = now;
+    if (!st.greeted) {
+      st.greeted = true;
+      say(`Ai-01 online. Click me to take the controls, or press ${st.mac ? 'Control+Option+T' : 'Ctrl+Alt+T'} to talk to me.`);
+    }
+  } else if (st.mode === 'leaving' && !st.target) {
+    st.mode = 'hidden';
+    hideBubble();
+    api.gone();
+  }
+
+  // Its own life: when a tick comes due, ask the model what it does next. If
+  // the model can't be reached it just ambles about until it can.
+  if (st.mode === 'active' && st.alive && !st.controlled && !st.typing && !st.busy && !st.target && !st.held) {
+    st.nextTick -= dt;
+    if (st.nextTick <= 0) {
+      st.nextTick = rand(5, 12);
+      if (st.brainOk) {
+        think({ kind: 'tick', text: String(Math.round(now - st.lastThought)) });
+      } else {
+        const roll = Math.random();
+        if (roll < 0.15) jump();
+        else if (roll < 0.25) st.waveUntil = now + 1.4;
+        else moveTo(rand(0.08, 0.92) * window.innerWidth, Math.random() < 0.6 ? rand(0, 0.25) : rand(0.25, 0.9));
+      }
+    }
+  }
+}
+
+// ---------- drawing ----------
+let lastPose = '';
+function render() {
+  const visible = st.mode !== 'hidden';
+  const scale = scaleAt(st.z);
+  const ground = groundAt(st.z);
+  const opacity = !visible ? 0 : st.z > 1 ? clamp(1 - (st.z - 1) / (FAR - 1), 0, 1) : 1;
+
+  if (now > st.blinkAt + 0.12) st.blinkAt = now + rand(2, 5);
+  let dir = st.dir;
+  if (now < st.spinUntil) dir = ['front', 'right', 'back', 'left'][Math.floor(now * 10) % 4];
+  const waving = now < st.waveUntil;
+  const pose = {
+    dir,
+    walking: st.walking && st.air === 0,
+    jumping: st.air > 0,
+    waving,
+    frame: st.walking ? Math.floor(st.walkPhase * 4) : waving ? Math.floor(now * 6) % 2 : 0,
+    blink: now >= st.blinkAt,
+    mouth: now < st.mouthUntil && Math.floor(now * 9) % 2 === 0,
+    breathe: !st.walking && Math.floor(now / 0.7) % 2 === 1,
+  };
+  const key = JSON.stringify(pose);
+  if (key !== lastPose) {
+    lastPose = key;
+    ctx.putImageData(new ImageData(S.draw(pose), S.W, S.H), 0, 0);
+  }
+
+  npcEl.style.opacity = opacity;
+  npcEl.style.transform = `translate(${st.x}px, ${ground - st.air * scale}px) translate(-50%, -100%) scale(${scale})`;
+  npcEl.style.filter = `brightness(${1 - 0.28 * Math.min(st.z, 1)}) saturate(${1 - 0.3 * Math.min(st.z, 1)})`;
+
+  const squash = clamp(1 - st.air / (2.5 * CHAR), 0.35, 1);
+  const sw = CHAR * 0.62 * scale * squash;
+  shadowEl.style.width = `${sw}px`;
+  shadowEl.style.height = `${sw * 0.22}px`;
+  shadowEl.style.opacity = opacity * squash;
+  shadowEl.style.transform = `translate(${st.x - sw / 2}px, ${ground - sw * 0.14}px)`;
+
+  const top = ground - st.air * scale - CHAR * scale - 12;
+  const w = talkEl.offsetWidth, h = talkEl.offsetHeight;
+  const left = clamp(st.x - w / 2, 8, Math.max(8, window.innerWidth - w - 8));
+  talkEl.style.transform = `translate(${left}px, ${Math.max(8, top - h)}px)`;
+  hintEl.hidden = now > st.hintUntil;
+  talkEl.style.opacity = visible ? 1 : 0;
+}
+
+let last = performance.now();
+function tick(t) {
+  const dt = Math.min(0.05, (t - last) / 1000);
+  last = t;
+  now = t / 1000;
+  update(dt);
+  render();
+  requestAnimationFrame(tick);
+}
+requestAnimationFrame(tick);
+
+// ---------- speech ----------
+let speech = 0;
+let speechDone = Promise.resolve();
+
+function pickVoice() {
+  const voices = window.speechSynthesis.getVoices().filter((v) => v.lang.startsWith('en'));
+  return voices.find((v) => /david|mark|guy|daniel|alex|fred/i.test(v.name)) || voices[0] || null;
+}
+
+function speakAloud(text) {
+  window.speechSynthesis.cancel();
+  if (!st.voice) return;
+  const utterance = new SpeechSynthesisUtterance(text);
+  const voice = pickVoice();
+  if (voice) utterance.voice = voice;
+  utterance.rate = 1.05;
+  utterance.pitch = 0.8;
+  window.speechSynthesis.speak(utterance);
+}
+
+function hideBubble() {
+  speech++;
+  bubbleEl.hidden = true;
+  window.speechSynthesis.cancel();
+}
+
+function say(text) {
+  const id = ++speech;
+  bubbleEl.hidden = false;
+  bubbleEl.textContent = '';
+  speakAloud(text);
+  speechDone = (async () => {
+    for (let i = 1; i <= text.length && id === speech; i++) {
+      bubbleEl.textContent = text.slice(0, i);
+      st.mouthUntil = now + 0.15;
+      await sleep(28);
+    }
+    return id;
+  })();
+  speechDone.then(async () => {
+    await sleep(Math.max(3500, text.length * 70));
+    if (id === speech) bubbleEl.hidden = true;
+  });
+}
+
+async function showThinking() {
+  const id = ++speech;
+  bubbleEl.hidden = false;
+  for (let i = 0; id === speech; i++) {
+    bubbleEl.textContent = '.'.repeat(1 + (i % 3));
+    await sleep(300);
+  }
+}
+
+// ---------- AI ----------
+async function play(actions) {
+  const plan = ++st.plan;
+  for (const a of actions) {
+    if (plan !== st.plan || st.mode !== 'active') return;
+    if (a.type === 'move') {
+      await moveTo(clamp(Number(a.x) || 0, 0.04, 0.96) * window.innerWidth, clamp(Number(a.depth) || 0, 0, 1));
+    } else if (a.type === 'jump') {
+      jump();
+      await landed();
+    } else if (a.type === 'wave') {
+      st.waveUntil = now + 1.6;
+      await sleep(1600);
+    } else if (a.type === 'spin') {
+      st.spinUntil = now + 0.8;
+      await sleep(800);
+    } else if (a.type === 'leave') {
+      await speechDone;
+      await sleep(1200);
+      if (plan === st.plan) leave();
+    }
+  }
+}
+
+// One round trip to the model. event: { kind: 'typed' | 'heard' | 'tick', text }
+async function think(event) {
+  if (st.busy) return;
+  const tick = event.kind === 'tick';
+  st.busy = true;
+  if (!tick) {
+    st.plan++;
+    stopMoving();
+    showThinking();
+  }
+  let result;
+  try {
+    result = await api.chat({ ...event, image: grabFrame() }, { x: st.x / window.innerWidth, depth: clamp(st.z, 0, 1) });
+  } catch {
+    result = { ok: false, say: 'Something went wrong inside me. Try again?', actions: [] };
+  }
+  st.busy = false;
+  st.brainOk = Boolean(result.ok);
+  st.lastThought = now;
+  st.nextTick = result.ok ? clamp(result.next, 15, 180) : rand(5, 12);
+  if (st.mode !== 'active') return;
+  if (tick && (!result.ok || st.controlled)) return; // stay quiet about failed ticks; never fight the user for the controls
+  if (result.say) say(result.say);
+  else if (!tick) hideBubble();
+  play(result.actions || []);
+}
+
+// ---------- senses ----------
+const video = document.createElement('video');
+const frameCanvas = document.createElement('canvas');
+let cameraStream = null;
+
+async function startCamera() {
+  if (cameraStream) return;
+  try {
+    cameraStream = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480 }, audio: false });
+    video.srcObject = cameraStream;
+    video.muted = true;
+    await video.play();
+  } catch {
+    cameraStream = null;
+    st.camera = false;
+    api.cameraFailed();
+    say("I couldn't open the camera. Is it connected, and is camera access allowed in Windows privacy settings?");
+  }
+}
+
+function stopCamera() {
+  if (!cameraStream) return;
+  cameraStream.getTracks().forEach((track) => track.stop());
+  cameraStream = null;
+  video.srcObject = null;
+}
+
+// what the camera sees right now, as a small base64 JPEG (or undefined)
+function grabFrame() {
+  if (!cameraStream || !video.videoWidth) return undefined;
+  frameCanvas.width = 480;
+  frameCanvas.height = Math.round(480 * video.videoHeight / video.videoWidth);
+  frameCanvas.getContext('2d').drawImage(video, 0, 0, frameCanvas.width, frameCanvas.height);
+  return frameCanvas.toDataURL('image/jpeg', 0.7).split(',')[1];
+}
+
+// ---------- arriving and leaving ----------
+function arrive() {
+  if (st.mode === 'active' || st.mode === 'entering') return;
+  if (st.mode === 'hidden') { st.z = FAR; st.x = rand(0.3, 0.7) * window.innerWidth; }
+  if (st.camera) startCamera();
+  // start from a clean slate: nothing held, nothing pressed, not in anyone's hands
+  drag = null;
+  st.held = false;
+  st.controlled = false;
+  st.typing = false;
+  keys.clear();
+  refreshPanel();
+  st.mode = 'entering';
+  moveTo(st.x, 0.05);
+}
+
+function leave() {
+  if (st.mode === 'hidden' || st.mode === 'leaving') return;
+  release();
+  stopCamera();
+  st.plan++;
+  st.mode = 'leaving';
+  moveTo(st.x, FAR);
+}
+
+// ---------- controls ----------
+function refreshPanel() {
+  askEl.hidden = !st.typing;
+  if (st.typing || !st.controlled) st.hintUntil = 0;
+}
+
+function takeControl() {
+  if (st.mode !== 'active') return;
+  st.controlled = true;
+  st.hintUntil = now + 4; // show the key list briefly, then get out of the way
+  st.plan++;
+  stopMoving();
+  api.setKeyboard(true);
+  refreshPanel();
+}
+
+function release() {
+  if (!st.controlled && !st.typing) return;
+  st.controlled = false;
+  st.typing = false;
+  keys.clear();
+  inputEl.blur();
+  refreshPanel();
+  api.setKeyboard(false);
+}
+
+function openInput() {
+  takeControl();
+  if (!st.controlled) return;
+  st.typing = true;
+  keys.clear();
+  refreshPanel();
+  inputEl.focus();
+}
+
+function closeInput() {
+  st.typing = false;
+  inputEl.blur();
+  refreshPanel();
+}
+
+const KEYMAP = {
+  ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down',
+  KeyA: 'left', KeyD: 'right', KeyW: 'up', KeyS: 'down',
+};
+
+window.addEventListener('keydown', (e) => {
+  if (e.target === inputEl) {
+    if (e.key === 'Enter') {
+      const text = inputEl.value.trim();
+      if (text) { inputEl.value = ''; think({ kind: 'typed', text }); }
+    } else if (e.key === 'Escape') closeInput();
+    return;
+  }
+  if (!st.controlled) return;
+  if (KEYMAP[e.code]) keys.add(KEYMAP[e.code]);
+  else if (e.code === 'Space') jump();
+  else if (e.key === 'Enter') { e.preventDefault(); openInput(); }
+  else if (e.key === 'Escape') release();
+});
+window.addEventListener('keyup', (e) => { if (KEYMAP[e.code]) keys.delete(KEYMAP[e.code]); });
+
+// The window ignores the mouse except while the pointer is over Ai-01 or the text box.
+let drag = null;
+for (const el of [canvas, askEl]) {
+  el.addEventListener('mouseenter', () => api.setClickThrough(false));
+  el.addEventListener('mouseleave', () => { if (!drag) api.setClickThrough(true); });
+}
+
+canvas.addEventListener('mousedown', (e) => {
+  if (e.button !== 0 || st.mode !== 'active') return;
+  drag = { x: e.clientX, y: e.clientY, moved: false };
+});
+
+window.addEventListener('mousemove', (e) => {
+  if (!drag) return;
+  if (!drag.moved && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 5) {
+    drag.moved = true;
+    st.held = true;
+    st.plan++;
+    stopMoving();
+  }
+  if (drag.moved) {
+    const scale = scaleAt(st.z);
+    st.x = e.clientX;
+    st.air = Math.max(0, (groundAt(st.z) - e.clientY) / scale - CHAR * 0.5);
+    st.vy = 0;
+  }
+});
+
+window.addEventListener('mouseup', (e) => {
+  if (!drag) return;
+  const { moved } = drag;
+  drag = null;
+  st.held = false;
+  if (!moved) { if (st.controlled) release(); else takeControl(); }
+  if (e.target !== canvas) api.setClickThrough(true);
+});
+
+// ---------- messages from the main process ----------
+api.on('summon', arrive);
+api.on('dismiss', leave);
+api.on('talk', () => {
+  // wait for the walk-in to finish before opening the text box
+  const open = () => (st.mode === 'active' ? openInput() : st.mode === 'entering' ? setTimeout(open, 100) : null);
+  open();
+});
+api.on('prefs', (prefs) => {
+  st.alive = prefs.alive;
+  st.mac = prefs.mac;
+  st.voice = prefs.voice;
+  if (!prefs.voice) window.speechSynthesis.cancel();
+  if (prefs.camera !== st.camera) {
+    st.camera = prefs.camera;
+    if (!st.camera) stopCamera();
+    else if (st.mode !== 'hidden') startCamera();
+  }
+});
+api.on('heard', (text) => {
+  // ignore the microphone while it is talking (it would hear its own voice) or thinking
+  if (st.mode !== 'active' || st.busy || window.speechSynthesis.speaking) return;
+  think({ kind: 'heard', text });
+});
+api.on('note', (text) => { if (st.mode !== 'hidden') say(text); });
+api.on('controls', () => { st.hintUntil = now + 8; });
+api.on('blur', release);
