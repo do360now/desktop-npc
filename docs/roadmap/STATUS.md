@@ -1,11 +1,13 @@
 # Status
 
-**Next up:** S11, idle brain and activity panel (S06 still waits on cmc: GitHub billing, then re-run the rc.1 release)
+**Next up:** S12, voice settings (S06 still waits on cmc: GitHub billing, then re-run the rc.1 release)
 
 **M1 Reliable daily driver: done** (v0.4.0 on `roadmap`, 2026-12-12).
 
 **M2 Ship it: done** (2026-12-12): https://helloai.com/ai-01 is live; its download buttons
 show "no releases" until S06's release runs.
+
+**M3 Cost and privacy: done** (v0.5.0 on `roadmap`, 2026-12-12).
 
 States: `todo`, `in progress`, `partly done`, `blocked`, `done`. Each session updates its
 own row and the "Next up" line when it stops.
@@ -22,7 +24,7 @@ own row and the "Next up" line when it stops.
 | [S08](sessions/S08-idle-pause-clock.md) | M3 | Idle and lock pause, welcome back, clock | done | 2026-12-12 | mistral-vibe | [S08-2](handoffs/S08-idle-pause-clock-2.md) |
 | [S09](sessions/S09-camera-honesty.md) | M3 | Camera only on change, honest labels, /look and /clip | done (camera checks are cmc's) | 2026-12-12 | claude-opus-5.5 | [S09](handoffs/S09-camera-honesty.md) |
 | [S10](sessions/S10-status-cues.md) | M3 | Status on the body | done (cmc's look and tuning pending) | 2026-12-12 | claude-opus-5.5 | [S10](handoffs/S10-status-cues.md) |
-| [S11](sessions/S11-idle-brain-activity.md) | M3 | Idle brain and activity panel (closes M3) | todo | | | |
+| [S11](sessions/S11-idle-brain-activity.md) | M3 | Idle brain and activity panel (closes M3) | done (cmc's mic/camera/lock check pending) | 2026-12-12 | claude-opus-5.5 | [S11](handoffs/S11-idle-brain-activity.md) |
 | [S12](sessions/S12-voice-settings.md) | M4 | Voice settings | todo | | | |
 | [S13](sessions/S13-voice-engines.md) | M4 | Swappable voice engines and Kokoro | todo | | | |
 | [S14](sessions/S14-audio-layer.md) | M4 | Web Audio layer: robot character, real mouth | todo | | | |
@@ -36,6 +38,10 @@ own row and the "Next up" line when it stops.
 | [S22](sessions/S22-courier.md) | M6 | Courier: messages from agents (closes M6) | todo | | | |
 
 ## Waiting on cmc
+
+- M3: merge `roadmap` into `main` and, if you want, tag `v0.5.0`. Before that, the full
+  check on your machine: Listen on/off, See on/off, Win+L 6+ min then unlock; tray shows
+  "Brain: ... · Idle: same" and Activity...; set an idle model and watch Activity.
 
 - S10: Listen and See on/off (light on head and tray), stop Ollama (amber, point at
   Ai-01, click to retry), ask something (scan line). Subtle enough? See the S10 handoff.
