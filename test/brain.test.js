@@ -102,3 +102,92 @@ test('after 400 then 422 it asks with no response_format', async () => {
   assert.equal(requests.length, 3);
   assert.equal('response_format' in requests[2].body, false);
 });
+
+// A fetch that waits until released, and rejects like real fetch when its signal aborts.
+function slowFetch() {
+  const calls = [];
+  globalThis.fetch = (url, init) => new Promise((resolve, reject) => {
+    const call = {
+      body: JSON.parse(init.body),
+      answer: (obj) => resolve(new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify(obj) } }] }), { status: 200 })),
+    };
+    init.signal?.addEventListener('abort', () => reject(init.signal.reason));
+    calls.push(call);
+  });
+  return calls;
+}
+const settle = () => new Promise((r) => setTimeout(r, 0));
+
+test('forget() while a reply is pending: the reply is stale and history stays empty', async () => {
+  const calls = slowFetch();
+  const pending = brain.think(typed('hi'), body, rt);
+  await settle();
+  brain.forget();
+  calls[0].answer({ say: 'Hello!', actions: [{ type: 'wave', x: 0, depth: 0 }], next_check_seconds: 30 });
+  const got = await pending;
+  assert.deepEqual(got, { ok: false, say: '', actions: [], next: 0, stale: true });
+  const requests = stubFetch(reply({ say: 'Ok', actions: [], next_check_seconds: 30 }));
+  await brain.think(typed('again'), body, rt);
+  assert.equal(requests[0].body.messages.length, 2, 'nothing from before the reset');
+});
+
+test('a Test exchange (remember: false) is not fenced by forget()', async () => {
+  const calls = slowFetch();
+  const pending = brain.think(typed('hi'), body, rt, false);
+  await settle();
+  brain.forget();
+  calls[0].answer({ say: 'Hello!', actions: [], next_check_seconds: 30 });
+  assert.equal((await pending).ok, true);
+});
+
+test('aborting a request gives aborted, says nothing and keeps nothing', async () => {
+  slowFetch();
+  // an abort is not an error: console.error stays quiet
+  const realError = console.error;
+  let logged = 0;
+  console.error = () => { logged++; };
+  try {
+    const controller = new AbortController();
+    const pending = brain.think(typed('hi'), body, rt, true, controller.signal);
+    await settle();
+    controller.abort();
+    assert.deepEqual(await pending, { ok: false, say: '', actions: [], next: 0, aborted: true });
+    assert.equal(logged, 0);
+  } finally {
+    console.error = realError;
+  }
+  const requests = stubFetch(reply({ say: 'Ok', actions: [], next_check_seconds: 30 }));
+  await brain.think(typed('again'), body, rt);
+  assert.equal(requests[0].body.messages.length, 2);
+});
+
+test('an abort that lands after the answer still wins: nothing kept', async () => {
+  const calls = slowFetch();
+  const controller = new AbortController();
+  const pending = brain.think(typed('hi'), body, rt, true, controller.signal);
+  await settle();
+  calls[0].answer({ say: 'Hello!', actions: [], next_check_seconds: 30 });
+  controller.abort(); // before think() has read the body
+  assert.equal((await pending).aborted, true);
+  const requests = stubFetch(reply({ say: 'Ok', actions: [], next_check_seconds: 30 }));
+  await brain.think(typed('again'), body, rt);
+  assert.equal(requests[0].body.messages.length, 2);
+});
+
+test('a brain switch mid-request (forget, then another brain answers) keeps only the new exchange', async () => {
+  const calls = slowFetch();
+  const old = brain.think(typed('old'), body, rt);
+  await settle();
+  brain.forget(); // useBrain()
+  const fresh = brain.think(typed('new'), body, { ...rt, baseUrl: 'http://other/v1' });
+  await settle();
+  calls[1].answer({ say: 'New mind.', actions: [], next_check_seconds: 30 });
+  calls[0].answer({ say: 'Old mind.', actions: [], next_check_seconds: 30 });
+  assert.equal((await fresh).ok, true);
+  assert.equal((await old).stale, true);
+  const requests = stubFetch(reply({ say: 'Ok', actions: [], next_check_seconds: 30 }));
+  await brain.think(typed('again'), body, rt);
+  const past = requests[0].body.messages.slice(1, -1);
+  assert.equal(past.length, 2);
+  assert.match(past[0].content, /new/);
+});
