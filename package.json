@@ -1,6 +1,6 @@
 {
   "name": "desktop-npc",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "Ai-01 - a little robot who lives on your desktop, driven by Claude",
   "author": "helloai",
   "license": "MIT",
@@ -67,6 +67,10 @@
         {
           "from": "build/ai01-listen",
           "to": "ai01-listen"
+        },
+        {
+          "from": "build/ai01-window",
+          "to": "ai01-window"
         }
       ],
       "extendInfo": {

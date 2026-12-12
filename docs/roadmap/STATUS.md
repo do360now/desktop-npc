@@ -1,6 +1,6 @@
 # Status
 
-**Next up:** S19, monitors, full-screen ducking, window context (closes M5) (S06 still waits on cmc: GitHub billing, then re-run the rc.1 release)
+**Next up:** S20, event bus and mock brain (starts M6) (S06 still waits on cmc: GitHub billing, then re-run the rc.1 release)
 
 **M1 Reliable daily driver: done** (v0.4.0 on `roadmap`, 2026-12-12).
 
@@ -10,6 +10,8 @@ show "no releases" until S06's release runs.
 **M3 Cost and privacy: done** (v0.5.0 on `roadmap`, 2026-12-12).
 
 **M4 Voice: done** (v0.6.0 on `roadmap`, 2026-12-12).
+
+**M5 Alive: done** (v0.7.0 on `roadmap`, 2026-12-12).
 
 States: `todo`, `in progress`, `partly done`, `blocked`, `done`. Each session updates its
 own row and the "Next up" line when it stops.
@@ -35,13 +37,18 @@ own row and the "Next up" line when it stops.
 | [S16b](sessions/S16b-crisp-pixels.md) | M5 | Crisp pixels (cmc's request) | done (cmc's look pending) | 2026-12-12 | claude-opus-5.5 | [S16b](handoffs/S16b-crisp-pixels.md) |
 | [S17](sessions/S17-long-term-memory.md) | M5 | Long-term memory and export | done (cmc's by-hand check pending) | 2026-12-12 | claude-opus-5.5 | [S17](handoffs/S17-long-term-memory.md) |
 | [S18](sessions/S18-reminders-chips.md) | M5 | Reminders and chips | done (cmc's by-hand check pending) | 2026-12-12 | claude-opus-5.5 | [S18](handoffs/S18-reminders-chips.md) |
-| [S19](sessions/S19-displays-context.md) | M5 | Monitors, full-screen ducking, window context (closes M5) | todo | | | |
+| [S19](sessions/S19-displays-context.md) | M5 | Monitors, full-screen ducking, window context (closes M5) | done (cmc's multi-monitor check pending) | 2026-12-12 | claude-opus-5.5 | [S19](handoffs/S19-displays-context.md) |
 | [S20](sessions/S20-event-bus.md) | M6 | Event bus and mock brain | todo | | | |
 | [S21](sessions/S21-hub-connection.md) | M6 | Hub connection | todo | | | |
 | [S22](sessions/S22-courier.md) | M6 | Courier: messages from agents (closes M6) | todo | | | |
 
 ## Waiting on cmc
 
+- M5: merge `roadmap` into `main` and tag `v0.7.0` if you want.
+- S19: on two monitors, click into a window on the other screen (Ai-01 walks over); a
+  full-screen video and a slideshow (it steps out and back); tray > Tell Ai-01 which app
+  I'm using, then "what am I working on?"; a private window shows `app: (private)` in
+  App context and private apps...
 - S18: "Remind me in 2 minutes to stretch", send Ai-01 away, wait: back with the clock,
   a notification and chips; do the chip clicks land? Snooze, Done; one missed across a
   restart; Tray > Reminders... Cancel; Copy under a long answer.

@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'">
+  <title>Ai-01 - App context</title>
+  <style>
+    body { margin: 0; padding: 18px 22px; font: 14px/1.45 "Segoe UI", sans-serif; background: #1b1326; color: #fdf6e3; }
+    h1 { margin: 0 0 4px; font-size: 17px; color: #ffd24a; }
+    h2 { margin: 16px 0 4px; font-size: 15px; color: #ffd24a; }
+    p { margin: 0 0 10px; color: #cfc6e6; }
+    label.check { display: flex; gap: 8px; align-items: center; margin: 6px 0 10px; font-weight: 600; }
+    #preview { font-family: Consolas, monospace; font-size: 12px; background: #120c1b; border: 1px solid #2b2140; padding: 6px 8px; min-height: 1.4em; overflow-wrap: anywhere; color: #9fe7f5; }
+    textarea { box-sizing: border-box; width: 100%; height: 190px; font: 13px Consolas, monospace; background: #120c1b; color: #fdf6e3; border: 1px solid #4b4570; padding: 6px; }
+    .row { display: flex; gap: 8px; align-items: center; margin-top: 10px; }
+    button { font: inherit; font-size: 13px; padding: 4px 12px; background: #3a3358; color: #fdf6e3; border: 1px solid #4b4570; border-radius: 3px; cursor: pointer; }
+    button:hover { background: #4b4570; }
+    #saved { color: #a79fc0; font-size: 12px; }
+  </style>
+</head>
+<body>
+  <h1>App context</h1>
+  <p>With this on, every message to Ai-01's brain says which app is in front and its window title<span id="mac-note" hidden> (on a Mac, the app name only)</span>, so what Ai-01 says can fit what you're doing. It is off by default.</p>
+  <p><strong>Window titles can contain document names, web page titles and email subjects.</strong> With a local brain (Ollama) they stay on this computer; with a cloud brain they are sent to that provider with each message.</p>
+  <label class="check"><input type="checkbox" id="on"> Tell Ai-01 which app I'm using</label>
+  <p>What Ai-01 would be told right now:</p>
+  <div id="preview"></div>
+
+  <h2>Private apps</h2>
+  <p>One per line. An entry matches an app's name or program name, or text anywhere in a window title (for private browser windows, or your bank's name). Matching apps are sent only as <code>app: (private)</code>.</p>
+  <textarea id="list" spellcheck="false"></textarea>
+  <div class="row">
+    <button id="save">Save</button>
+    <button id="defaults">Restore the default list</button>
+    <span id="saved"></span>
+  </div>
+  <script src="apps.js"></script>
+</body>
+</html>

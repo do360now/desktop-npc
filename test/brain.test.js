@@ -319,6 +319,8 @@ test('the note gives position, day, date and local time', () => {
   brain.setLocale('en-GB');
   try {
     assert.equal(brain.note({ x: 0.42, depth: 0.1 }, date), '[position: x=0.42, depth=0.10 | Saturday, 12 December 2026, 09:41]');
+    // S19: the app line, when the user allowed it
+    assert.equal(brain.note({ x: 0.42, depth: 0.1, app: 'app: Code, window: "brain.js"' }, date), '[position: x=0.42, depth=0.10 | Saturday, 12 December 2026, 09:41 | app: Code, window: "brain.js"]');
   } finally {
     brain.setLocale(undefined);
   }

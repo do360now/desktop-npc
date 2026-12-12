@@ -33,6 +33,12 @@ type to it, talk to it, and let it see you through the camera.
   local servers and cloud providers are a menu away.
 - **Hands you the controls.** Click it to drive it with the keyboard, or drag it
   around.
+- **Feels alive.** Its lens shows a mood (happy, curious, sleepy, surprised,
+  concerned), it glances at your cursor, and it sits down while you're away.
+- **Remembers and reminds.** It keeps short notes about you between conversations, and
+  "remind me in 20 minutes to call Sam" brings it back on time.
+- **Stays out of the way.** On several monitors it lives on the one you're working on,
+  and it steps out while a full-screen game, video or presentation is in front.
 
 ## Install
 
@@ -142,6 +148,10 @@ The tray menu (menu bar on a Mac) has the rest:
 | Remember things | On by default. Ai-01 keeps short notes about you (your name, what you're working on, what you like) so it knows them in later conversations and after a restart. Off: no new notes, and none are sent to the brain. |
 | What Ai-01 remembers... | Every note, with its date: delete any of them, or Forget everything. Kept in `memory.json`, at most 40 notes (the oldest goes first). |
 | Reminders... | The reminders still to come, soonest first, with Cancel. Kept in `reminders.json`, at most 50. |
+| Follow me across screens | On by default (only offered with more than one display). Ai-01 lives on the screen of the window you're working in: when that changes, it walks off into the distance and walks back in on the other screen, once it has finished what it was saying. A full-screen app on another screen doesn't move it. |
+| Hide during full-screen apps | On by default. While a full-screen game, video or presentation is in front on Ai-01's screen, it walks off and waits, thinking nothing; it comes back when full screen ends. Calling it (Ctrl+Alt+N) brings it out anyway; a reminder waits until full screen ends (the notification shows at once). |
+| Tell Ai-01 which app I'm using | **Off by default.** When on, each message to the brain says which app is in front and its window title (on a Mac, the app name only), for example `app: Visual Studio Code, window: "brain.js - desktop-npc"`, so what Ai-01 says can fit what you're doing. |
+| App context and private apps... | The same switch, what Ai-01 would be told right now, and the private list: apps (password managers, your banking app) and title markers (private browser windows) that are sent only as `app: (private)`. Saved in `screens.json` with the two settings above. |
 
 **Activity...** lists the last 200 times Ai-01 asked a brain: when, for what (typed,
 heard, a quiet tick, a welcome back), which brain and model, how long it took, whether
@@ -194,6 +204,13 @@ is worse than none.
   one went to the brain, like anything else you say. The text is shown in a system
   notification when it's due, so it may show on a locked screen, depending on your
   Windows notification settings.
+- **Which app you're using** is sent only if you tick **Tell Ai-01 which app I'm
+  using** (off by default). Window titles can contain document names, web page titles
+  and email subjects: with a local brain they stay on your computer, but with a cloud
+  provider they go to it with every request, its own idle thoughts included. Apps and
+  titles on the private list go as `app: (private)`. Following screens and hiding during
+  full-screen apps look at the window in front too, but only on your computer: nothing
+  about it is sent unless that box is ticked.
 - **Export conversation** writes your conversation to a file you choose. That file is
   personal: it holds what you said.
 - API keys are stored encrypted for your user account on your computer.
@@ -220,6 +237,9 @@ Mac app on a Mac.
 - For Listen (microphone), install Apple's command line tools before building:
   `xcode-select --install`. Without them the app still builds, with Listen
   unavailable.
+- The same tools build the window helper (app context, and following screens by
+  window; without it Ai-01 follows the cursor instead). Like Listen, it only works in
+  the packaged app.
 - Listen only works in the packaged app, not under `npm start`.
 - macOS asks for microphone, speech recognition and camera permission the first time
   each is switched on.
@@ -244,6 +264,11 @@ Early and experimental.
   sends camera pictures only when something changed, shows on its body when it is
   listening, seeing or having brain trouble, can use a cheaper brain for idle moments,
   and lists what it has been doing under **Activity...**.
+- 0.6.0 gave it a voice: voice settings and engines (Kokoro, a speech service), a robot
+  character, sound effects, and push to talk and a wake word for listening.
+- 0.7.0 made it more alive: moods and postures, long-term memory and conversation
+  export, reminders with chips, following you across monitors, stepping out of
+  full-screen apps, and (if you allow it) knowing which app you're in.
 
 ## How it's put together
 
@@ -256,6 +281,7 @@ Ai-01 is an [Electron](https://www.electronjs.org) app.
 | `src/doctor.js` | Check my setup: the checks and the report |
 | `src/store.js` | Small JSON files in the settings folder, written safely (memory, reminders) |
 | `src/reminders.js` | Reminders: saved, timed, re-armed on start, snoozed and cancelled |
+| `src/windows.js` | The window helper: which window is in front, on which screen, and whether it's full screen (PowerShell on Windows, `mac/window.swift` on a Mac) |
 | `src/core/` | Pure logic shared by main and the overlay, tested without Electron: turns, presence, status, the activity log, memory notes, the conversation export, the chips under the bubble, and more |
 | `src/voice/` | The voice engines that run in main: Kokoro (download, an English G2P without eSpeak, ONNX Runtime in a utility process) and the speech service |
 | `src/renderer/npc.js` | The body: movement, depth, jumping, animation, the speech bubble, and the controls |

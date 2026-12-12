@@ -5,6 +5,7 @@ contextBridge.exposeInMainWorld('npc', {
   setClickThrough: (on) => ipcRenderer.send('npc:click-through', on),
   setKeyboard: (on) => ipcRenderer.send('npc:keyboard', on),
   gone: () => ipcRenderer.send('npc:gone'),
+  steppedOut: () => ipcRenderer.send('npc:stepped-out'), // S19: walked off for a screen move or a full-screen app
   cameraFailed: () => ipcRenderer.send('npc:camera-failed'),
   chat: (event, body, requestId) => ipcRenderer.invoke('npc:chat', event, body, requestId),
   cancel: (requestId) => ipcRenderer.send('npc:cancel', requestId),
@@ -15,7 +16,7 @@ contextBridge.exposeInMainWorld('npc', {
   reminderAct: (id, what) => ipcRenderer.invoke('reminder:act', id, what), // S18 chips: 'snooze' | 'done'
   // main -> overlay
   on: (channel, handler) => {
-    if (!['summon', 'dismiss', 'talk', 'prefs', 'heard', 'note', 'controls', 'blur', 'reset', 'retry', 'presence', 'look', 'voice-progress', 'voice-status', 'cue', 'stop-talking', 'reminder'].includes(channel)) return;
+    if (!['summon', 'dismiss', 'talk', 'prefs', 'heard', 'note', 'controls', 'blur', 'reset', 'retry', 'presence', 'look', 'voice-progress', 'voice-status', 'cue', 'stop-talking', 'reminder', 'step-out'].includes(channel)) return;
     ipcRenderer.on(`npc:${channel}`, (_e, arg) => handler(arg));
   },
   // Brain settings window
@@ -46,6 +47,10 @@ contextBridge.exposeInMainWorld('npc', {
   remindersGet: () => ipcRenderer.invoke('reminders:get'),
   remindersCancel: (id) => ipcRenderer.invoke('reminders:cancel', id),
   onRemindersChanged: (handler) => ipcRenderer.on('reminders:changed', () => handler()),
+  // App context window (S19)
+  appsGet: () => ipcRenderer.invoke('apps:get'),
+  appsSave: (form) => ipcRenderer.invoke('apps:save', form),
+  onAppsChanged: (handler) => ipcRenderer.on('apps:changed', () => handler()),
   // Activity window
   activityGet: () => ipcRenderer.invoke('activity:get'),
   // Setup check window
