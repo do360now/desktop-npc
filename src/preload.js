@@ -6,10 +6,11 @@ contextBridge.exposeInMainWorld('npc', {
   setKeyboard: (on) => ipcRenderer.send('npc:keyboard', on),
   gone: () => ipcRenderer.send('npc:gone'),
   cameraFailed: () => ipcRenderer.send('npc:camera-failed'),
-  chat: (event, body) => ipcRenderer.invoke('npc:chat', event, body),
+  chat: (event, body, requestId) => ipcRenderer.invoke('npc:chat', event, body, requestId),
+  cancel: (requestId) => ipcRenderer.send('npc:cancel', requestId),
   // main -> overlay
   on: (channel, handler) => {
-    if (!['summon', 'dismiss', 'talk', 'prefs', 'heard', 'note', 'controls', 'blur'].includes(channel)) return;
+    if (!['summon', 'dismiss', 'talk', 'prefs', 'heard', 'note', 'controls', 'blur', 'reset'].includes(channel)) return;
     ipcRenderer.on(`npc:${channel}`, (_e, arg) => handler(arg));
   },
   // Brain settings window

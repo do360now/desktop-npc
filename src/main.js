@@ -75,7 +75,7 @@ function useBrain(id, change) {
   brainCfg.active = id;
   if (change) brainCfg.providers[id] = { ...brainCfg.providers[id], ...change };
   fs.writeFileSync(brainFile(), JSON.stringify(brainCfg, null, 2));
-  brain.forget(); // a different mind starts with a clean memory
+  resetConversation(); // a different mind starts with a clean memory
   brain.warmUp(runtime());
   refreshTray();
 }
@@ -321,7 +321,7 @@ function refreshTray() {
     { type: 'separator' },
     brainMenu(),
     { label: 'Show controls', click: () => { if (!present) summon(); send('controls'); } },
-    { label: 'Start a fresh conversation', click: () => brain.forget() },
+    { label: 'Start a fresh conversation', click: resetConversation },
     { label: MAC ? 'Start at login' : 'Start with Windows', type: 'checkbox', checked: app.getLoginItemSettings().openAtLogin, enabled: app.isPackaged, click: (item) => app.setLoginItemSettings({ openAtLogin: item.checked }) },
     { type: 'separator' },
     { label: 'Quit', click: () => app.quit() },
@@ -361,7 +361,28 @@ ipcMain.on('npc:camera-failed', () => {
   refreshTray();
 });
 
-ipcMain.handle('npc:chat', (_e, event, body) => brain.think(event, body, runtime()));
+// One AbortController per request to the model, so the overlay can cancel a turn.
+const controllers = new Map();
+
+ipcMain.handle('npc:chat', async (_e, event, body, requestId) => {
+  const controller = new AbortController();
+  controllers.set(requestId, controller);
+  try {
+    return await brain.think(event, body, runtime(), true, controller.signal);
+  } finally {
+    if (controllers.get(requestId) === controller) controllers.delete(requestId);
+  }
+});
+
+ipcMain.on('npc:cancel', (_e, id) => controllers.get(id)?.abort());
+
+// Forget the conversation: nothing already asked may answer into the new one.
+function resetConversation() {
+  for (const controller of controllers.values()) controller.abort();
+  controllers.clear();
+  brain.forget();
+  send('reset');
+}
 
 // ---- Brain settings window ----
 ipcMain.handle('brain:get', () => {

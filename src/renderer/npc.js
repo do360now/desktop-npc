@@ -1,14 +1,16 @@
-/* global NpcSprite */
+/* global NpcSprite, NpcTurns */
 // Ai-01's body: movement, depth, jumping, animation, speech, senses and controls.
 // What it does with the body is decided by the model (see brain.js); this file only
 // carries those decisions out. Depth z runs 0 (front, full size) to 1 (far
 // inside the monitor); beyond 1 it fades out, which is how it arrives and leaves.
 const S = NpcSprite;
 const api = window.npc;
+const turns = NpcTurns.create();
 
 const $ = (id) => document.getElementById(id);
 const npcEl = $('npc'), canvas = $('sprite'), shadowEl = $('shadow'), talkEl = $('talk');
 const bubbleEl = $('bubble'), askEl = $('ask'), inputEl = $('ask-input'), hintEl = $('hint');
+const askNoteEl = $('ask-note');
 const ctx = canvas.getContext('2d');
 
 // full size: about 1/8 of the monitor height, snapped to whole sprite pixels
@@ -32,12 +34,12 @@ const st = {
   x: window.innerWidth / 2, z: FAR, air: 0, vy: 0,
   dir: 'front', walking: false, walkPhase: 0, idleFor: 0,
   target: null, // { x, z, done }
-  controlled: false, typing: false, busy: false, held: false,
+  controlled: false, typing: false, held: false,
   alive: true, voice: true, camera: false,
   brainOk: true, // false after a failed model call: fall back to simple wandering
   nextTick: 5, lastThought: 0,
   waveUntil: 0, spinUntil: 0, blinkAt: 2, mouthUntil: 0,
-  hintUntil: 0,
+  hintUntil: 0, askNoteUntil: 0,
   plan: 0, // bumped to cancel whatever sequence of actions is running
   greeted: false, mac: false,
 };
@@ -131,12 +133,13 @@ function update(dt) {
 
   // Its own life: when a tick comes due, ask the model what it does next. If
   // the model can't be reached it just ambles about until it can.
-  if (st.mode === 'active' && st.alive && !st.controlled && !st.typing && !st.busy && !st.target && !st.held) {
+  if (st.mode === 'active' && st.alive && !st.controlled && !st.typing && !turns.busy() && !st.target && !st.held) {
     st.nextTick -= dt;
     if (st.nextTick <= 0) {
       st.nextTick = rand(5, 12);
       if (st.brainOk) {
-        think({ kind: 'tick', text: String(Math.round(now - st.lastThought)) });
+        const start = turns.tick({ kind: 'tick', text: String(Math.round(now - st.lastThought)) });
+        if (start) ask(start);
       } else {
         const roll = Math.random();
         if (roll < 0.15) jump();
@@ -191,6 +194,7 @@ function render() {
   const left = clamp(st.x - w / 2, 8, Math.max(8, window.innerWidth - w - 8));
   talkEl.style.transform = `translate(${left}px, ${Math.max(8, top - h)}px)`;
   hintEl.hidden = now > st.hintUntil;
+  askNoteEl.hidden = now > st.askNoteUntil;
   talkEl.style.opacity = visible ? 1 : 0;
 }
 
@@ -283,11 +287,23 @@ async function play(actions) {
   }
 }
 
-// One round trip to the model. event: { kind: 'typed' | 'heard' | 'tick', text }
-async function think(event) {
-  if (st.busy) return;
+// Wait until Ai-01 has finished saying its last reply (bubble typed out, voice quiet).
+async function quiet() {
+  await speechDone;
+  for (let waited = 0; window.speechSynthesis.speaking && waited < 30000; waited += 150) await sleep(150);
+}
+
+let generation = 0; // bumped whenever the turn manager is cleared (reset, leaving)
+
+// One round trip to the model, for a request the turn manager started.
+// start: { id, event: { kind: 'typed' | 'heard' | 'tick', text }, after }
+async function ask({ id, event, after }) {
+  const gen = generation;
+  if (after) { // a queued turn: let the reply before it be heard first
+    await quiet();
+    if (gen !== generation) return;
+  }
   const tick = event.kind === 'tick';
-  st.busy = true;
   if (!tick) {
     st.plan++;
     stopMoving();
@@ -295,11 +311,16 @@ async function think(event) {
   }
   let result;
   try {
-    result = await api.chat({ ...event, image: grabFrame() }, { x: st.x / window.innerWidth, depth: clamp(st.z, 0, 1) });
+    result = await api.chat({ ...event, image: grabFrame() }, { x: st.x / window.innerWidth, depth: clamp(st.z, 0, 1) }, id);
   } catch {
     result = { ok: false, say: 'Something went wrong inside me. Try again?', actions: [] };
   }
-  st.busy = false;
+  const { play, start } = turns.settle(id, result);
+  if (play) present(tick, result);
+  if (start) ask(start);
+}
+
+function present(tick, result) {
   st.brainOk = Boolean(result.ok);
   st.lastThought = now;
   st.nextTick = result.ok ? clamp(result.next, 15, 180) : rand(5, 12);
@@ -308,6 +329,22 @@ async function think(event) {
   if (result.say) say(result.say);
   else if (!tick) hideBubble();
   play(result.actions || []);
+}
+
+// Something the user typed or said. Returns the turn manager's decision.
+function userTurn(event) {
+  const decision = turns.user(event);
+  if (decision.cancel) api.cancel(decision.cancel);
+  if (decision.start) ask(decision.start);
+  return decision;
+}
+
+// Drop whatever is asked or waiting. Returns true if a request was in flight.
+function clearTurns() {
+  const { cancel } = turns.clear();
+  generation++;
+  if (cancel) api.cancel(cancel);
+  return Boolean(cancel);
 }
 
 // ---------- senses ----------
@@ -364,6 +401,7 @@ function arrive() {
 
 function leave() {
   if (st.mode === 'hidden' || st.mode === 'leaving') return;
+  if (clearTurns()) hideBubble(); // the answer won't come; stop the thinking dots (a goodbye already spoken plays on)
   release();
   stopCamera();
   st.plan++;
@@ -421,7 +459,15 @@ window.addEventListener('keydown', (e) => {
   if (e.target === inputEl) {
     if (e.key === 'Enter') {
       const text = inputEl.value.trim();
-      if (text) { inputEl.value = ''; think({ kind: 'typed', text }); }
+      if (text) {
+        const decision = userTurn({ kind: 'typed', text });
+        if (decision.accepted) inputEl.value = '';
+        else { // never discard it: keep the text in the box and say why
+          askNoteEl.textContent = decision.note;
+          askNoteEl.hidden = false;
+          st.askNoteUntil = now + 2.5;
+        }
+      }
     } else if (e.key === 'Escape') closeInput();
     return;
   }
@@ -490,9 +536,16 @@ api.on('prefs', (prefs) => {
   }
 });
 api.on('heard', (text) => {
-  // ignore the microphone while it is talking (it would hear its own voice) or thinking
-  if (st.mode !== 'active' || st.busy || window.speechSynthesis.speaking) return;
-  think({ kind: 'heard', text });
+  // ignore the microphone while it is talking: it would hear its own voice
+  if (st.mode !== 'active' || window.speechSynthesis.speaking) return;
+  userTurn({ kind: 'heard', text });
+});
+api.on('reset', () => {
+  // a fresh conversation or another brain: nothing asked before may answer
+  clearTurns();
+  st.plan++;
+  stopMoving();
+  hideBubble();
 });
 api.on('note', (text) => { if (st.mode !== 'hidden') say(text); });
 api.on('controls', () => { st.hintUntil = now + 8; });

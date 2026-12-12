@@ -78,30 +78,32 @@ const PRESETS = {
 };
 
 const history = [];
+// Bumped by forget(): a request that started in an older epoch may not touch history.
+let epoch = 0;
 
 // A failure Ai-01 can say out loud.
 class BrainError extends Error {}
 
 const trimUrl = (url) => String(url || '').replace(/\/+$/, '');
-const postJson = (url, body, headers = {}) => fetch(url, {
+const postJson = (url, body, headers = {}, signal) => fetch(url, {
   method: 'POST',
   headers: { 'Content-Type': 'application/json', ...headers },
   body: JSON.stringify(body),
-  signal: AbortSignal.timeout(120000),
+  signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(120000)]) : AbortSignal.timeout(120000),
 });
 
 function unreachable(error, what) {
-  console.error('[brain]', error);
+  if (error.name !== 'AbortError') console.error('[brain]', error);
   return new BrainError(error.name === 'TimeoutError' ? `${what} took too long to answer.` : `I can't reach ${what}.`);
 }
 
 // ---- ollama ----
 const capabilityCache = new Map();
 
-async function ollamaCapabilities(url, model) {
+async function ollamaCapabilities(url, model, signal) {
   const key = `${url}|${model}`;
   if (!capabilityCache.has(key)) {
-    const res = await postJson(`${url}/api/show`, { model });
+    const res = await postJson(`${url}/api/show`, { model }, {}, signal);
     if (res.status === 404) throw new BrainError(`The local model ${model} isn't installed. Run: ollama pull ${model}`);
     if (!res.ok) throw new BrainError(`Ollama answered with an error (${res.status}).`);
     capabilityCache.set(key, (await res.json()).capabilities || []);
@@ -109,11 +111,11 @@ async function ollamaCapabilities(url, model) {
   return capabilityCache.get(key);
 }
 
-async function askOllama(rt, text, image, past) {
+async function askOllama(rt, text, image, past, signal) {
   const url = trimUrl(rt.baseUrl);
   let res;
   try {
-    const capabilities = await ollamaCapabilities(url, rt.model);
+    const capabilities = await ollamaCapabilities(url, rt.model, signal);
     const user = { role: 'user', content: text };
     if (image && capabilities.includes('vision')) user.images = [image];
     const request = {
@@ -125,7 +127,7 @@ async function askOllama(rt, text, image, past) {
       options: { temperature: 0.8, num_ctx: 8192 },
     };
     if (capabilities.includes('thinking')) request.think = false; // answer straight away; this is small talk and steering
-    res = await postJson(`${url}/api/chat`, request);
+    res = await postJson(`${url}/api/chat`, request, {}, signal);
   } catch (error) {
     if (error instanceof BrainError) throw error;
     throw unreachable(error, 'my local model (is Ollama running?)');
@@ -144,7 +146,7 @@ const JSON_HINT = `
 Reply with a single JSON object and nothing else, in exactly this shape:
 {"say": "<what you say, or an empty string>", "actions": [{"type": "move" | "jump" | "wave" | "spin" | "leave", "x": <number>, "depth": <number>}], "next_check_seconds": <number>}`;
 
-async function askCompat(rt, text, image, past) {
+async function askCompat(rt, text, image, past, signal) {
   if (!rt.model) throw new BrainError('No model is chosen for this brain yet. Open Brain settings from my tray icon.');
   const label = rt.id === 'local' ? 'my local model server' : PRESETS[rt.id].label;
   const content = image && rt.vision
@@ -164,7 +166,7 @@ async function askCompat(rt, text, image, past) {
   let res;
   for (const format of formats) {
     try {
-      res = await postJson(`${trimUrl(rt.baseUrl)}/chat/completions`, format ? { ...request, response_format: format } : request, headers);
+      res = await postJson(`${trimUrl(rt.baseUrl)}/chat/completions`, format ? { ...request, response_format: format } : request, headers, signal);
     } catch (error) {
       throw unreachable(error, label);
     }
@@ -186,7 +188,7 @@ async function askCompat(rt, text, image, past) {
 // ---- Claude ----
 // With no saved key the SDK falls back to its own credential lookup
 // (ANTHROPIC_API_KEY, ANTHROPIC_AUTH_TOKEN, `ant auth login`).
-async function askClaude(rt, text, image, past) {
+async function askClaude(rt, text, image, past, signal) {
   const content = [];
   if (image) content.push({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: image } });
   content.push({ type: 'text', text });
@@ -202,8 +204,9 @@ async function askClaude(rt, text, image, past) {
       system: SYSTEM,
       output_config: { effort: 'low', format: { type: 'json_schema', schema: REPLY_SCHEMA } },
       messages: [...past, { role: 'user', content }],
-    });
+    }, { signal });
   } catch (error) {
+    if (signal?.aborted) throw error; // think() turns this into { aborted: true }
     console.error('[brain]', error);
     if (error instanceof Anthropic.AuthenticationError || error instanceof Anthropic.PermissionDeniedError) {
       throw new BrainError("My key to Claude didn't work. Check it in Brain settings.");
@@ -231,17 +234,30 @@ function describe(event) {
 // event: { kind: 'typed' | 'heard' | 'tick', text, image? (base64 JPEG) }
 // rt: { id, kind, baseUrl, model, vision, apiKey } - the brain to use
 // remember: false runs the exchange without touching the conversation (used by Test).
-async function think(event, body, rt, remember = true) {
+// signal: an AbortSignal; aborting gives { ok: false, aborted: true } and nothing to say.
+// A request that outlives forget() comes back { ok: false, stale: true } and is not kept.
+async function think(event, body, rt, remember = true, signal = undefined) {
   const text = `[position: x=${body.x.toFixed(2)}, depth=${body.depth.toFixed(2)}]\n${describe(event)}`;
   const fail = (say) => ({ ok: false, say, actions: [], next: 0 });
+  const started = epoch;
+  // Only a request from the current epoch, not aborted, may speak or be remembered.
+  const fenced = () => {
+    if (signal?.aborted) return { ...fail(''), aborted: true };
+    if (remember && epoch !== started) return { ...fail(''), stale: true };
+    return null;
+  };
 
   let raw;
   try {
-    raw = await ASK[rt.kind](rt, text, event.image, remember ? history : []);
+    raw = await ASK[rt.kind](rt, text, event.image, remember ? history : [], signal);
   } catch (error) {
+    const fence = fenced();
+    if (fence) return fence;
     if (error instanceof BrainError) return fail(error.message);
     throw error;
   }
+  const fence = fenced();
+  if (fence) return fence;
   const reply = parseReply(raw, { kind: event.kind });
   if (!reply) return fail('My thoughts came out scrambled. Ask me again?');
 
@@ -284,6 +300,9 @@ function warmUp(rt) {
 
 function forget() {
   history.length = 0;
+  epoch++;
 }
 
-module.exports = { think, forget, warmUp, listModels, PRESETS, PROMPT_VERSION };
+const currentEpoch = () => epoch;
+
+module.exports = { think, forget, currentEpoch, warmUp, listModels, PRESETS, PROMPT_VERSION };
