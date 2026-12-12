@@ -15,7 +15,7 @@ const { ACTION_TYPES, parseReply } = require('./reply.js');
 const { REASON_TEXT } = require('./core/presence.js');
 
 // Review the reply fixtures when changing SYSTEM, JSON_HINT, REPLY_SCHEMA or describe().
-const PROMPT_VERSION = 3;
+const PROMPT_VERSION = 4;
 
 const CLAUDE_MODEL = 'claude-opus-5-5';
 // What the model is shown of the past: at most MAX_EXCHANGES exchanges, of which at
@@ -41,7 +41,9 @@ Events you receive:
 - [tick]: time has passed with nobody talking to you. This is your own life: stroll somewhere, wander off into the distance, come back to the front, hop, or simply stay where you are. Nothing here is scripted, so vary it the way a living thing would, and standing still is a perfectly good choice. On ticks you are almost always silent (say: ""); the user is working, and a remark every few minutes at most is plenty.
 - [back]: the user has come back to the computer after a while away. You may greet them briefly, or stay quiet and carry on; either is fine. Never make them feel guilty about being away.
 
-If an image is attached, it is what your camera sees right now, usually the user at their desk. You may let it inform you (they left, they came back, they look tired, they're holding something up), but mention it only when it is natural, and never describe people's appearance back to them unprompted.
+Your camera, when the user has turned it on: a picture comes with an event only when the user is talking to you or the scene has changed, so most ticks have none. An attached picture is what your camera sees right now, usually the user at their desk. You may let it inform you (they left, they came back, they look tired, they're holding something up), but mention it only when it is natural, and never describe people's appearance back to them unprompted. No picture means you have no visual information at that moment, not that nothing changed: never guess what is in view, and don't treat an earlier picture as current. A note saying [camera: no current picture ...] reminds you of this.
+
+The user may also show you one picture (/look) or share text from their clipboard (/clip) for a single question. Use it to answer that question. It is not kept: later you will only see a note that it was shared.
 
 How you speak: your words show in a speech bubble above your head and are spoken aloud, so keep them short and speakable. One or two sentences is typical; up to about sixty words when a question needs it. Plain text only: no markdown, no emoji, no asterisk stage directions. Movement goes in actions, not in words.
 
@@ -280,6 +282,23 @@ function localTime(date = new Date(), locale = clockLocale) {
 // The bracketed note that starts every event: where the body is and what time it is.
 const note = (body, date) => `[position: x=${body.x.toFixed(2)}, depth=${body.depth.toFixed(2)} | ${localTime(date)}]`;
 
+// What the camera gave this event. camera: 'fresh' (a picture is attached), 'none'
+// (the camera is on but no picture this time) or 'off'; only 'none' needs saying.
+const CAMERA_NONE = "[camera: no current picture this time. You can't see anything right now; don't guess what is visible.]";
+const cameraNote = (event) => (event.camera === 'none' ? `\n${CAMERA_NONE}` : '');
+
+// Something the user shared for this one turn: what the model gets now, and the
+// stand-in history keeps instead.
+const CLIP_LIMIT = 4000;
+function sharedText(event) {
+  if (event.shared === 'clipboard') {
+    const clip = String(event.clip ?? '').slice(0, CLIP_LIMIT);
+    return { now: `\n[the user shared their clipboard for this question only:]\n"""\n${clip}\n"""`, kept: '\n[the user shared their clipboard]' };
+  }
+  if (event.shared === 'picture') return { now: '\n[the user is showing you this picture for this question only]', kept: '\n[the user showed you a picture]' };
+  return { now: '', kept: '' };
+}
+
 // withNote: say how many quiet ticks were trimmed from the history the model sees.
 function describe(event, withNote = false) {
   if (event.kind === 'tick') {
@@ -324,11 +343,16 @@ function hide(exchange) {
   };
 }
 
-// event: { kind: 'typed' | 'heard' | 'tick' | 'back', text, reason? (back), image? (base64 JPEG) }
+// event: { kind: 'typed' | 'heard' | 'tick' | 'back', text, reason? (back), image? (base64 JPEG),
+//   camera? ('fresh' | 'none' | 'off'), shared? ('picture' | 'clipboard'), clip? (clipboard text) }
 // A back event counts as a user exchange in history: it is rare and meaningful.
+// Pictures and shared clipboard text go to the model for this turn only; history keeps
+// a note that they were shared, never the content.
 // A failure comes back { ok: false, say, error: { code, retryAfter } } (see BrainError).
 async function think(event, body, rt, remember = true, signal = undefined) {
-  const text = `${note(body)}\n${describe(event, remember)}`;
+  const base = `${note(body)}${cameraNote(event)}\n${describe(event, remember)}`;
+  const shared = sharedText(event);
+  const text = base + shared.now;
   const fail = (say) => ({ ok: false, say, actions: [], next: 0 });
   const failWith = (error) => ({ ...fail(error.message), error: { code: error.code, retryAfter: error.retryAfter } });
   const started = epoch;
@@ -359,10 +383,22 @@ async function think(event, body, rt, remember = true, signal = undefined) {
   if (remember) {
     // Our own plain-text record of the conversation (camera frames are not kept).
     if (event.kind !== 'tick') hidden = { count: 0, first: 0, last: 0 };
-    history.push({ kind: event.kind, user: text, assistant: JSON.stringify({ say, actions, next_check_seconds: next }), at: Date.now() });
+    history.push({ kind: event.kind, user: base + shared.kept, assistant: JSON.stringify({ say, actions, next_check_seconds: next }), at: Date.now() });
     trimHistory();
   }
   return { ok: true, say, actions, next };
+}
+
+// Can this brain look at pictures? Claude can; an OpenAI-style server when its settings
+// say so; an Ollama model when it reports the vision capability.
+async function canSee(rt) {
+  if (rt.kind === 'claude') return true;
+  if (rt.kind === 'compat') return Boolean(rt.vision);
+  try {
+    return (await ollamaCapabilities(trimUrl(rt.baseUrl), rt.model)).includes('vision');
+  } catch {
+    return false;
+  }
 }
 
 // Names of the models this brain offers; [] when it can't be asked.
@@ -398,4 +434,4 @@ function forget() {
 
 const currentEpoch = () => epoch;
 
-module.exports = { think, forget, currentEpoch, warmUp, listModels, ollamaCapabilities, parseRetryAfter, describe, localTime, note, setLocale, PRESETS, PROMPT_VERSION, MAX_EXCHANGES, MAX_TICKS };
+module.exports = { think, forget, canSee, CAMERA_NONE, currentEpoch, warmUp, listModels, ollamaCapabilities, parseRetryAfter, describe, localTime, note, setLocale, PRESETS, PROMPT_VERSION, MAX_EXCHANGES, MAX_TICKS };

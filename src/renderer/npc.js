@@ -1,4 +1,4 @@
-/* global NpcSprite, NpcTurns, NpcSpeech, NpcBreaker */
+/* global NpcSprite, NpcTurns, NpcSpeech, NpcBreaker, NpcFrames, NpcCommands */
 // Ai-01's body: movement, depth, jumping, animation, speech, senses and controls.
 // What it does with the body is decided by the model (see brain.js); this file only
 // carries those decisions out. Depth z runs 0 (front, full size) to 1 (far
@@ -7,6 +7,7 @@ const S = NpcSprite;
 const api = window.npc;
 const turns = NpcTurns.create();
 const breaker = NpcBreaker.create(); // how long to wait before asking a failing brain again
+const frames = NpcFrames.create(); // does a camera picture go with this event?
 
 const $ = (id) => document.getElementById(id);
 const npcEl = $('npc'), canvas = $('sprite'), shadowEl = $('shadow'), talkEl = $('talk');
@@ -401,7 +402,7 @@ async function ask({ id, event, after }) {
   }
   let result;
   try {
-    result = await api.chat({ ...event, image: grabFrame() }, { x: st.x / window.innerWidth, depth: clamp(st.z, 0, 1) }, id);
+    result = await api.chat({ ...event, ...cameraFor(event) }, { x: st.x / window.innerWidth, depth: clamp(st.z, 0, 1) }, id);
   } catch {
     result = { ok: false, say: 'Something went wrong inside me. Try again?', actions: [] };
   }
@@ -477,19 +478,73 @@ async function startCamera() {
 }
 
 function stopCamera() {
+  frames.reset();
   if (!cameraStream) return;
   cameraStream.getTracks().forEach((track) => track.stop());
   cameraStream = null;
   video.srcObject = null;
 }
 
-// what the camera sees right now, as a small base64 JPEG (or undefined)
-function grabFrame() {
-  if (!cameraStream || !video.videoWidth) return undefined;
+// what a video element shows right now, as a small base64 JPEG (or undefined)
+function grabFrame(source = video) {
+  if (!source.srcObject || !source.videoWidth) return undefined;
   frameCanvas.width = 480;
-  frameCanvas.height = Math.round(480 * video.videoHeight / video.videoWidth);
-  frameCanvas.getContext('2d').drawImage(video, 0, 0, frameCanvas.width, frameCanvas.height);
+  frameCanvas.height = Math.round(480 * source.videoHeight / source.videoWidth);
+  frameCanvas.getContext('2d').drawImage(source, 0, 0, frameCanvas.width, frameCanvas.height);
   return frameCanvas.toDataURL('image/jpeg', 0.7).split(',')[1];
+}
+
+// The camera's view as a 16x16 grayscale thumbnail, for change detection.
+const thumbCanvas = document.createElement('canvas');
+thumbCanvas.width = 64;
+thumbCanvas.height = 48;
+const thumbCtx = thumbCanvas.getContext('2d', { willReadFrequently: true });
+function thumbNow() {
+  thumbCtx.drawImage(video, 0, 0, thumbCanvas.width, thumbCanvas.height);
+  return NpcFrames.thumb(thumbCtx.getImageData(0, 0, thumbCanvas.width, thumbCanvas.height));
+}
+
+// What the camera gives this event: { image, camera: 'fresh' } or { camera: 'none' | 'off' }.
+// User turns always get a picture; ticks and [back] only when the scene changed (or
+// the last picture sent is 5 minutes old). A /look event brings its own picture.
+function cameraFor(event) {
+  if (event.image) return { camera: 'fresh' };
+  if (!st.camera) return { camera: 'off' };
+  if (!cameraStream || !video.videoWidth) return { camera: 'none' };
+  const thumb = thumbNow();
+  const { send, why, diff } = frames.decide(event.kind, thumb);
+  console.log(`[camera] ${event.kind}: ${send ? 'frame sent' : 'frame skipped'} (${why}, diff ${Number.isFinite(diff) ? diff.toFixed(1) : '-'})`);
+  if (!send) return { camera: 'none' };
+  const image = grabFrame();
+  if (!image) return { camera: 'none' };
+  frames.sent(thumb);
+  return { image, camera: 'fresh' };
+}
+
+// /look: one picture for one question, even while See is off; the camera closes again
+// straight away. Returns the picture, or undefined after saying why not.
+async function lookOnce() {
+  const allowed = await api.lookOnce(); // checks the brain can see; lets the camera open once
+  if (!allowed.ok) { say(allowed.say); return undefined; }
+  if (cameraStream && video.videoWidth) return grabFrame(); // See is on: use what it sees
+  let stream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480 }, audio: false });
+    const once = document.createElement('video');
+    once.srcObject = stream;
+    once.muted = true;
+    await once.play();
+    await sleep(600); // let the webcam settle its exposure; first frames are often dark
+    const image = grabFrame(once);
+    once.srcObject = null;
+    if (!image) throw new Error('no frame');
+    return image;
+  } catch {
+    say("I couldn't open the camera. Is it connected, and is camera access allowed in Windows privacy settings?");
+    return undefined;
+  } finally {
+    if (stream) stream.getTracks().forEach((track) => track.stop());
+  }
 }
 
 // ---------- presence: is anybody there? ----------
@@ -569,6 +624,7 @@ function takeControl() {
 }
 
 function release() {
+  dropClipOffer();
   if (!st.controlled && !st.typing) return;
   st.controlled = false;
   st.typing = false;
@@ -588,6 +644,7 @@ function openInput() {
 }
 
 function closeInput() {
+  dropClipOffer();
   st.typing = false;
   inputEl.blur();
   refreshPanel();
@@ -598,20 +655,73 @@ const KEYMAP = {
   KeyA: 'left', KeyD: 'right', KeyW: 'up', KeyS: 'down',
 };
 
+// Send something typed (or a /look or /clip) as a user turn; the box empties if it went.
+function sendTyped(event) {
+  const decision = userTurn(event);
+  if (decision.accepted) inputEl.value = '';
+  else { // never discard it: keep the text in the box and say why
+    askNoteEl.textContent = decision.note;
+    askNoteEl.hidden = false;
+    st.askNoteUntil = now + 2.5;
+  }
+}
+
+// /clip waits for a second Enter: { question, clip, preview } while the preview shows.
+let clipOffer = null;
+
+function showChip(text) {
+  speech++;
+  speaker.stop();
+  bubbleEl.hidden = false;
+  bubbleEl.textContent = text;
+}
+
+function dropClipOffer() {
+  if (!clipOffer) return;
+  if (!bubbleEl.hidden && bubbleEl.textContent === clipOffer.preview) hideBubble();
+  clipOffer = null;
+}
+
+let commandBusy = false; // a /look or /clip is fetching its picture or text
+async function runCommand({ command, question }) {
+  if (commandBusy) return;
+  commandBusy = true;
+  try {
+    if (command === 'look') {
+      const image = await lookOnce();
+      if (image) sendTyped({ kind: 'typed', text: question || 'What do you see?', image, shared: 'picture' });
+      return;
+    }
+    const clip = await api.readClipboard();
+    const preview = NpcCommands.preview(clip);
+    showChip(preview);
+    if (clip.text.trim()) clipOffer = { question: question || 'Have a look at this.', clip: clip.text, preview };
+  } finally {
+    commandBusy = false;
+  }
+}
+
+inputEl.addEventListener('input', dropClipOffer); // the text changed: the offer is off
+
 window.addEventListener('keydown', (e) => {
   if (e.target === inputEl) {
     if (e.key === 'Enter') {
       const text = inputEl.value.trim();
-      if (text) {
-        const decision = userTurn({ kind: 'typed', text });
-        if (decision.accepted) inputEl.value = '';
-        else { // never discard it: keep the text in the box and say why
-          askNoteEl.textContent = decision.note;
-          askNoteEl.hidden = false;
-          st.askNoteUntil = now + 2.5;
-        }
+      if (clipOffer) { // the second Enter: send it, if the preview is still showing
+        const offer = clipOffer;
+        if (bubbleEl.hidden || bubbleEl.textContent !== offer.preview) { showChip(offer.preview); return; }
+        clipOffer = null;
+        hideBubble();
+        sendTyped({ kind: 'typed', text: offer.question, shared: 'clipboard', clip: offer.clip });
+        return;
       }
-    } else if (e.key === 'Escape') closeInput();
+      const command = NpcCommands.parse(text);
+      if (command) runCommand(command);
+      else if (text) sendTyped({ kind: 'typed', text });
+    } else if (e.key === 'Escape') {
+      if (clipOffer) dropClipOffer(); // Esc cancels the preview; the box stays open
+      else closeInput();
+    }
     return;
   }
   if (!st.controlled) return;
@@ -693,6 +803,16 @@ api.on('reset', () => {
   hideBubble();
 });
 api.on('presence', onPresence);
+api.on('look', () => { // tray "Look now": the text box, with /look typed
+  const open = () => {
+    if (st.mode === 'entering') return setTimeout(open, 100);
+    if (st.mode !== 'active') return;
+    openInput();
+    inputEl.value = '/look ';
+    inputEl.setSelectionRange(inputEl.value.length, inputEl.value.length);
+  };
+  open();
+});
 api.on('retry', () => resetBreaker(true)); // tray "Retry now", or a new API key saved
 api.on('note', (text) => { if (st.mode !== 'hidden') say(text); });
 api.on('controls', () => { st.hintUntil = now + 8; });

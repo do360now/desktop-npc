@@ -339,3 +339,65 @@ test('history trimming keeps a [back] like a user turn, and it clears the trimme
   const after = await run([tick(), tick(), tick(), tick(), back, tick()]);
   assert.doesNotMatch(after.at(-1).content, /not shown/);
 });
+
+// ---- S09: honest camera labels and one-turn sharing ----
+const okReply = () => reply({ say: 'ok', actions: [], next_check_seconds: 60 });
+const lastUser = (request) => request.body.messages.at(-1).content;
+
+test('camera none: the note says plainly there is no current picture', async () => {
+  const requests = stubFetch(okReply(), okReply(), okReply());
+  await brain.think({ kind: 'tick', text: '60', camera: 'none' }, body, rt);
+  await brain.think({ kind: 'tick', text: '60', camera: 'fresh' }, body, rt);
+  await brain.think({ kind: 'tick', text: '60', camera: 'off' }, body, rt);
+  assert.equal(lastUser(requests[0]).split('\n')[1], "[camera: no current picture this time. You can't see anything right now; don't guess what is visible.]");
+  assert.equal(brain.CAMERA_NONE, lastUser(requests[0]).split('\n')[1]);
+  assert.doesNotMatch(lastUser(requests[1]), /\[camera:/);
+  assert.doesNotMatch(lastUser(requests[2]), /\[camera:/);
+});
+
+test('the system prompt explains when pictures come and what none means', async () => {
+  const requests = stubFetch(okReply());
+  await brain.think(typed('hi'), body, rt);
+  const system = requests[0].body.messages[0].content;
+  assert.match(system, /only when the user is talking to you or the scene has changed/);
+  assert.match(system, /No picture means you have no visual information/);
+  assert.match(system, /\/look/);
+});
+
+test('shared clipboard text goes to the model once; history keeps only a note', async () => {
+  const requests = stubFetch(okReply(), okReply());
+  await brain.think({ kind: 'typed', text: 'summarise this', shared: 'clipboard', clip: 'SECRET PLANS '.repeat(400) }, body, rt);
+  const sent = lastUser(requests[0]);
+  assert.match(sent, /\[typed\] The user typed to you: "summarise this"/);
+  assert.match(sent, /\[the user shared their clipboard for this question only:\]/);
+  assert.ok(sent.includes('SECRET PLANS'));
+  assert.ok(sent.length < 4300, 'capped at 4,000 characters');
+  await brain.think(typed('thanks'), body, rt);
+  const past = requests[1].body.messages.slice(1, -1).map((m) => m.content).join('\n');
+  assert.ok(!past.includes('SECRET PLANS'));
+  assert.match(past, /\[the user shared their clipboard\]/);
+});
+
+test('a /look picture is sent once; history says a picture was shown', async () => {
+  const requests = stubFetch(okReply(), okReply());
+  const visionRt = { ...rt, vision: true };
+  await brain.think({ kind: 'typed', text: 'what am I holding?', image: 'AAAA', camera: 'fresh', shared: 'picture' }, body, visionRt);
+  const content = lastUser(requests[0]);
+  assert.ok(Array.isArray(content));
+  assert.equal(content[1].image_url.url, 'data:image/jpeg;base64,AAAA');
+  assert.match(content[0].text, /showing you this picture for this question only/);
+  await brain.think(typed('cool'), body, visionRt);
+  const pastUser = requests[1].body.messages[1].content;
+  assert.equal(typeof pastUser, 'string');
+  assert.match(pastUser, /\[the user showed you a picture\]$/);
+});
+
+test('canSee(): Claude yes, compat by its setting, Ollama by capability', async () => {
+  assert.equal(await brain.canSee({ kind: 'claude' }), true);
+  assert.equal(await brain.canSee({ kind: 'compat', vision: false }), false);
+  assert.equal(await brain.canSee({ kind: 'compat', vision: true }), true);
+  globalThis.fetch = async () => new Response(JSON.stringify({ capabilities: ['completion', 'vision'] }), { status: 200 });
+  assert.equal(await brain.canSee({ kind: 'ollama', baseUrl: 'http://stub-see', model: 'eyes' }), true);
+  globalThis.fetch = async () => { throw new Error('down'); };
+  assert.equal(await brain.canSee({ kind: 'ollama', baseUrl: 'http://stub-down', model: 'x' }), false);
+});

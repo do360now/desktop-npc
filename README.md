@@ -96,6 +96,8 @@ usual profile, to try a first run.
 | Arrow keys or WASD | walk; Up goes into the screen, Down comes back |
 | Space | jump |
 | Enter, while in control | open the text box |
+| `/look <question>` in the text box | show Ai-01 one camera picture for that question, even with See off; the camera closes straight after |
+| `/clip <question>` in the text box | share your clipboard's text (up to 4,000 characters) for that question; a preview asks first: Enter sends, Esc cancels |
 | Drag Ai-01 | pick it up and drop it |
 
 On a Mac the shortcuts use Control+Option in place of Ctrl+Alt.
@@ -107,7 +109,8 @@ The tray menu (menu bar on a Mac) has the rest:
 | Alive | The model decides what Ai-01 does on its own. Off: it only acts when spoken to. |
 | Speak aloud | Replies are spoken as well as shown. |
 | Listen (microphone) | Ai-01 hears what you say. |
-| See (camera) | Ai-01 gets a camera picture with each thing it's asked. Needs a model that understands images. |
+| Look now (one picture) | Opens the text box with `/look ` typed: one camera picture for one question. |
+| See (camera) | Ai-01 sees you through the camera: a picture goes with everything you say, and with its own thoughts only when the scene has changed (at most one every 5 minutes otherwise). Needs a model that understands images. |
 | Brain | Choose the model. |
 | Check my setup... | See what works and how to fix what doesn't (above). |
 | Show controls | Show the key list for a few seconds. |
@@ -118,8 +121,15 @@ The tray menu (menu bar on a Mac) has the rest:
 - The microphone and camera are off until you switch them on, and the microphone
   switches off when Ai-01 goes away.
 - With a local model, nothing leaves your computer.
-- With a cloud provider, your conversation is sent to that provider, along with
-  camera pictures if the camera is on.
+- With a cloud provider, your conversation is sent to that provider. With See on, so
+  is a camera picture each time you type or speak, and when Ai-01 thinks on its own,
+  but only if the scene has changed since the last picture it sent (or 5 minutes have
+  passed). With See off, a picture is sent only when you use `/look`.
+- `/clip` sends your clipboard's text only after you've seen the preview and pressed
+  Enter. It warns you if the text looks like a password or key.
+- A `/look` picture or `/clip` text is used for that one question. Ai-01 keeps only a
+  note that you shared something, not the picture or the text. Camera pictures are
+  never kept.
 - With a cloud provider, every decision Ai-01 makes is a paid request, including the
   ones it makes on its own. Untick **Alive** to stop those.
 - Ai-01 pauses its own thinking while you're away: when the screen is locked, the

@@ -74,12 +74,17 @@ html, body {
 }
 
 #ask-note,
+#ask-tip,
 #hint {
   padding: 3px 8px;
   font-size: 11px;
   color: #fdf6e3;
   background: rgba(27, 19, 38, 0.85);
   white-space: nowrap;
+}
+
+#ask-tip {
+  color: #b8b0cc;
 }
 
 [hidden] {

@@ -9,9 +9,11 @@ contextBridge.exposeInMainWorld('npc', {
   chat: (event, body, requestId) => ipcRenderer.invoke('npc:chat', event, body, requestId),
   cancel: (requestId) => ipcRenderer.send('npc:cancel', requestId),
   brainState: (state) => ipcRenderer.send('npc:brain-state', state),
+  lookOnce: () => ipcRenderer.invoke('npc:look-once'),
+  readClipboard: () => ipcRenderer.invoke('npc:clipboard'),
   // main -> overlay
   on: (channel, handler) => {
-    if (!['summon', 'dismiss', 'talk', 'prefs', 'heard', 'note', 'controls', 'blur', 'reset', 'retry', 'presence'].includes(channel)) return;
+    if (!['summon', 'dismiss', 'talk', 'prefs', 'heard', 'note', 'controls', 'blur', 'reset', 'retry', 'presence', 'look'].includes(channel)) return;
     ipcRenderer.on(`npc:${channel}`, (_e, arg) => handler(arg));
   },
   // Brain settings window

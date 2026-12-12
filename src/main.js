@@ -7,6 +7,7 @@ const Sprite = require('./sprite.js');
 const brain = require('./brain.js');
 const doctor = require('./doctor.js');
 const Presence = require('./core/presence.js');
+const Commands = require('./core/commands.js');
 
 const HOTKEY_SUMMON = 'Control+Alt+N';
 const HOTKEY_TALK = 'Control+Alt+T';
@@ -390,6 +391,12 @@ function talk() {
   send('talk');
 }
 
+// Tray "Look now": the text box opens with /look already typed.
+function lookNow() {
+  if (!present) summon();
+  send('look');
+}
+
 // ---- tray ----
 function trayIcon() {
   const rgba = Sprite.draw({ dir: 'front' });
@@ -413,6 +420,18 @@ async function setCamera(on) {
   prefs.camera = on;
   pushPrefs();
   refreshTray();
+}
+
+// /look: one picture even while See is off. The overlay may open the camera once,
+// within LOOK_WINDOW ms; the allowance clears itself after one request or on expiry.
+const LOOK_WINDOW = 5000;
+let lookUntil = 0;
+const lookAllowed = () => Date.now() < lookUntil;
+function mediaAllowed(consume) {
+  if (prefs.camera) return true;
+  if (!lookAllowed()) return false;
+  if (consume) lookUntil = 0;
+  return true;
 }
 
 function brainMenu() {
@@ -457,6 +476,7 @@ function refreshTray() {
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: present ? 'Send Ai-01 away' : 'Call Ai-01', accelerator: HOTKEY_SUMMON, click: toggle },
     { label: 'Type to Ai-01', accelerator: HOTKEY_TALK, click: talk },
+    { label: 'Look now (one picture)', click: lookNow },
     { type: 'separator' },
     { label: 'Alive (the model decides what it does)', type: 'checkbox', checked: prefs.alive, click: flag('alive') },
     { label: 'Speak aloud', type: 'checkbox', checked: prefs.voice, click: flag('voice') },
@@ -527,6 +547,22 @@ ipcMain.handle('npc:chat', async (_e, event, body, requestId) => {
     if (controllers.get(requestId) === controller) controllers.delete(requestId);
   }
 });
+
+// /look: may the overlay take one picture? { ok } or { ok: false, say }.
+ipcMain.handle('npc:look-once', async () => {
+  if (!(await brain.canSee(runtime()))) {
+    return { ok: false, say: "My brain can't see pictures. Choose a model with vision in Brain settings, then try /look again." };
+  }
+  if (!prefs.camera && MAC && !(await systemPreferences.askForMediaAccess('camera'))) {
+    return { ok: false, say: "I'm not allowed to use the camera. Allow Ai-01 under Camera in System Settings, Privacy & Security." };
+  }
+  lookUntil = Date.now() + LOOK_WINDOW;
+  console.log('[camera] one picture allowed for /look');
+  return { ok: true };
+});
+
+// /clip: the overlay has no clipboard of its own. Capped, with a secret check, for the preview.
+ipcMain.handle('npc:clipboard', async () => Commands.clip(await clipboard.readText())); // a Promise in Electron 45
 
 ipcMain.on('npc:cancel', (_e, id) => controllers.get(id)?.abort());
 
@@ -654,9 +690,9 @@ if (DOCTOR_CLI) {
 
   app.whenReady().then(() => {
     // The only web content is our own local pages; the one permission they may
-    // use is the camera, and only while "See (camera)" is ticked.
-    session.defaultSession.setPermissionRequestHandler((_wc, permission, allow) => allow(permission === 'media' && prefs.camera));
-    session.defaultSession.setPermissionCheckHandler((_wc, permission) => permission === 'media' && prefs.camera);
+    // use is the camera, and only while "See (camera)" is ticked, or once for /look.
+    session.defaultSession.setPermissionRequestHandler((_wc, permission, allow) => allow(permission === 'media' && mediaAllowed(true)));
+    session.defaultSession.setPermissionCheckHandler((_wc, permission) => permission === 'media' && mediaAllowed(false));
 
     if (MAC) app.dock.hide(); // a menu-bar app: no Dock icon
     const firstRun = !fs.existsSync(brainFile());
