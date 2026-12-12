@@ -4,9 +4,9 @@ const S = require('../src/sprite.js');
 
 const at = (buf, x, y) => Array.from(buf.slice((y * S.W + x) * 4, (y * S.W + x) * 4 + 4)).join(',');
 const differs = (a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b)) !== 0;
-// standing still, no bob, at 64x80 (S20b): head top at y = 15
-const LENS = [31, 22]; // a front lens pixel (lit centre of the iris, not the glint or the ring)
-const SCOPE = [43, 20]; // the front scope light (not its glint)
+// standing still, no bob, at 64x80 (PS1 2.5D): head top body row at y = 8 (outline at y = 7)
+const LENS = [32, 14]; // a front lens pixel (lit centre of the lens, not the glint)
+const SCOPE = [42, 12]; // the front scope light (not its glint)
 
 test('draw returns a W x H RGBA buffer for every status and facing', () => {
   const statuses = [undefined, {}, { sensing: true, t: 3 }, { health: 'limited' }, { health: 'offline' }, { thinking: true, t: 5 }];
@@ -52,7 +52,7 @@ test('without a status Ai-01 looks as before (plain red scope)', () => {
 });
 
 // ---- S16: moods and postures ----
-const LENS_BOX = { x: 26, y: 17, w: 12, h: 10 }; // the front lens housing, standing still
+const LENS_BOX = { x: 26, y: 10, w: 12, h: 9 }; // the front lens housing, standing still
 const lensPixels = (buf) => {
   const out = [];
   for (let y = LENS_BOX.y; y < LENS_BOX.y + LENS_BOX.h; y++) for (let x = LENS_BOX.x; x < LENS_BOX.x + LENS_BOX.w; x++) out.push(at(buf, x, y));
@@ -107,7 +107,7 @@ test('held and seated poses render and differ from standing', () => {
   const headTop = (buf) => { for (let y = 0; y < S.H; y++) if (at(buf, 32, y).endsWith(',255')) return y; return -1; };
   assert.equal(headTop(S.draw({ seated: true })) - headTop(S.draw({})), S.SEAT);
   // dimmed lens while resting
-  assert.notEqual(at(S.draw({ seated: true, status: {} }), 31, 22 + S.SEAT), at(S.draw({ seated: true, dim: true, status: {} }), 31, 22 + S.SEAT));
+  assert.notEqual(at(S.draw({ seated: true, status: {} }), LENS[0], LENS[1] + S.SEAT), at(S.draw({ seated: true, dim: true, status: {} }), LENS[0], LENS[1] + S.SEAT));
 });
 
 test('props (S18): the clock and the envelope show in the claw from the front and sides', () => {

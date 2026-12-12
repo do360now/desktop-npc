@@ -757,7 +757,7 @@ function trayIcon(sensing = false) {
   // wants a double-density image, so it gets the 64x80 art (S20b).
   const k = MAC ? 2 : 1;
   const rgba = Sprite.draw({ dir: 'front', status: { sensing, t: Sprite.STEPS / 2 } }, k);
-  const size = 20 * k, ox = 6 * k, oy = 5 * k + (k - 1), artW = (Sprite.W / Sprite.RES) * k; // 64x80 stands one row lower
+  const size = 20 * k, ox = 6 * k, oy = 5, artW = (Sprite.W / Sprite.RES) * k; // frames head + chest at both 1x and 2x
   const out = Buffer.alloc(size * size * 4);
   for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
     const s = ((y + oy) * artW + x + ox) * 4, d = (y * size + x) * 4;
