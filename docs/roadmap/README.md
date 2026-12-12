@@ -9,6 +9,21 @@ The ideas, their order and the reasons come from the brainstorm in the HelloAI H
 `ai-01-features` (Opus, Fable, gpt-6.1-sol, Neon, Mistral Large and cmc). See
 [DECISIONS.md](DECISIONS.md).
 
+## Keep context small
+
+Cold sessions exist so each one works with a small, clean context. Read **only**:
+
+1. this README,
+2. [STATUS.md](STATUS.md),
+3. the latest handoff it links,
+4. your own `sessions/Snn-*.md`,
+5. the source files your plan names, and only the parts you need.
+
+**Don't** read the brainstorm in `ai-01-features`, earlier handoffs, other sessions'
+plans or [DECISIONS.md](DECISIONS.md) unless your plan or the handoff sends you there
+for something specific. Everything a session needs from the brainstorm is already in its
+plan. Write handoffs the same way: short, and only what the next session needs.
+
 ## Files
 
 | File | What it is |
@@ -118,7 +133,8 @@ prompt in a code block.
 - **`ai-01-features`** (hub room): the original brainstorm, and new ideas. Post there
   with `--room ai-01-features`; ideas that get picked go into DECISIONS.md and STATUS.md.
 
-To see what the other agents and cmc said recently:
+Sessions **don't need to read the rooms**: the handoff carries what matters. Read
+`ai-01-roadmap` only if the handoff or cmc says there's something there for you, and
+then only the last few messages:
 
-    node scripts/hub.mjs read --last 20
-    node scripts/hub.mjs read --room ai-01-features --last 20
+    node scripts/hub.mjs read --last 5

@@ -1,5 +1,9 @@
 # Handoff: S<NN> <title> (<part, e.g. 1 of 1>)
 
+<!-- Keep this short: aim for under 60 lines. The next session reads it cold, with a
+small context. Only what it needs; no narration of how you got there. -->
+
+
 - **Date:**
 - **Agent:** <name, model, harness>
 - **State:** done | partly done (continue S<NN>) | blocked
