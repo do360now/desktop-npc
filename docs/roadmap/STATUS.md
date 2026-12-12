@@ -1,6 +1,6 @@
 # Status
 
-**Next up:** S20, event bus and mock brain (starts M6) (S06 still waits on cmc: GitHub billing, then re-run the rc.1 release)
+**Next up:** S21, hub connection (S06 still waits on cmc: GitHub billing, then re-run the rc.1 release)
 
 **M1 Reliable daily driver: done** (v0.4.0 on `roadmap`, 2026-12-12).
 
@@ -38,11 +38,14 @@ own row and the "Next up" line when it stops.
 | [S17](sessions/S17-long-term-memory.md) | M5 | Long-term memory and export | done (cmc's by-hand check pending) | 2026-12-12 | claude-opus-5.5 | [S17](handoffs/S17-long-term-memory.md) |
 | [S18](sessions/S18-reminders-chips.md) | M5 | Reminders and chips | done (cmc's by-hand check pending) | 2026-12-12 | claude-opus-5.5 | [S18](handoffs/S18-reminders-chips.md) |
 | [S19](sessions/S19-displays-context.md) | M5 | Monitors, full-screen ducking, window context (closes M5) | done (cmc's multi-monitor check pending) | 2026-12-12 | claude-opus-5.5 | [S19](handoffs/S19-displays-context.md) |
-| [S20](sessions/S20-event-bus.md) | M6 | Event bus and mock brain | todo | | | |
+| [S20](sessions/S20-event-bus.md) | M6 | Event bus and mock brain | done | 2026-12-12 | claude-opus-5.5 | [S20](handoffs/S20-event-bus.md) |
 | [S21](sessions/S21-hub-connection.md) | M6 | Hub connection | todo | | | |
 | [S22](sessions/S22-courier.md) | M6 | Courier: messages from agents (closes M6) | todo | | | |
 
 ## Waiting on cmc
+
+- S20 (optional): `npm run mock-brain`, Brain settings > Local server `http://127.0.0.1:8089/v1`,
+  model `mock`; try `/slow/v1` and `/ratelimit/v1` as the address, then back to the real brain.
 
 - M5: tag `v0.7.0` if you want (merged into `main` and pushed 2026-12-12; the `roadmap`
   branch was deleted, local and remote: the next session creates it again from `main`).
