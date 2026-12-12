@@ -60,14 +60,36 @@ with a model that can see images.
 
 ## Build from source
 
-Needs Node.js 20 or later.
+Needs [Node.js](https://nodejs.org) 20 or later and git.
 
+    git clone https://github.com/do360now/desktop-npc
+    cd desktop-npc
     npm install
-    npm start          # run
-    npm run dist       # Windows: build the installer into dist/
-    npm run dist:mac   # macOS: build the .dmg and .zip into dist/
+    npm start          # run it straight from source
 
-Building for the Mac must be done on a Mac. For Listen (microphone) to work there,
-install Apple's command line tools first (`xcode-select --install`); without them
-the app still builds, with Listen unavailable. Listen also only works in the packaged
-Mac app, not under `npm start`.
+To build a package into `dist/`:
+
+    npm run dist       # on Windows: the installer (.exe)
+    npm run dist:mac   # on a Mac: the .dmg and .zip
+
+A package can only be built on its own system: the Windows installer on Windows,
+the Mac app on a Mac.
+
+### Setting up on a Mac
+
+1. Install Node.js 20 or later.
+2. For Listen (microphone), install Apple's command line tools before building:
+   `xcode-select --install`. Without them the app still builds, with Listen
+   unavailable.
+3. Clone, `npm install`, then `npm start` to try it or `npm run dist:mac` to
+   build the app.
+4. For the default brain, install [Ollama](https://ollama.com) and run
+   `ollama pull qwen3:8b`. Any other brain can be chosen in Brain settings.
+5. The built app is not signed, so the first time, right-click it and choose Open.
+
+Listen only works in the packaged Mac app, not under `npm start`. macOS asks for
+microphone, speech recognition and camera permission the first time each is
+switched on.
+
+The Mac version has not been tested yet. If the build or first run fails, the
+output it prints is the thing to report.
