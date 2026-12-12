@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Tray, Menu, clipboard, globalShortcut, ipcMain, nativeImage, powerMonitor, screen, safeStorage, session, shell, systemPreferences } = require('electron');
+const { app, BrowserWindow, Tray, Menu, clipboard, globalShortcut, ipcMain, nativeImage, powerMonitor, screen, safeStorage, session, shell, systemPreferences, utilityProcess } = require('electron');
 const { spawn } = require('child_process');
 const fs = require('fs');
 const os = require('os');
@@ -10,6 +10,8 @@ const Presence = require('./core/presence.js');
 const Commands = require('./core/commands.js');
 const Activity = require('./core/activity.js');
 const Voices = require('./core/voices.js');
+const Kokoro = require('./voice/kokoro.js');
+const SpeechApi = require('./voice/speech-api.js');
 
 const HOTKEY_SUMMON = 'Control+Alt+N';
 const HOTKEY_TALK = 'Control+Alt+T';
@@ -287,7 +289,7 @@ function openSettings() {
 function openVoice() {
   if (voiceWin) return voiceWin.focus();
   voiceWin = new BrowserWindow({
-    width: 500, height: 680, resizable: false, minimizable: false, maximizable: false,
+    width: 520, height: 820, resizable: true, minimizable: false, maximizable: false,
     title: 'Ai-01 - Voice settings', autoHideMenuBar: true,
     webPreferences: { preload: path.join(__dirname, 'preload.js') },
   });
@@ -703,7 +705,68 @@ function resetConversation() {
 
 // ---- Voice settings window ----
 ipcMain.handle('voice:get', () => ({ cfg: voiceCfg, defaults: Voices.DEFAULTS, systemLang: systemLang() }));
-ipcMain.handle('voice:save', (_e, form) => saveVoiceCfg(form));
+ipcMain.handle('voice:save', (_e, form) => {
+  // The speech-service key goes to safeStorage, never into voice.json.
+  if (form && form.apiKey !== undefined) saveKey('speech-api', String(form.apiKey).trim());
+  return saveVoiceCfg(form);
+});
+
+// ---- Voice engines (S13): Kokoro on this computer, or a speech API ----
+let kokoro = null;
+const getKokoro = () => kokoro || (kokoro = Kokoro.createKokoro({
+  userData: app.getPath('userData'),
+  utilityProcess,
+  workerPath: path.join(__dirname, 'voice', 'kokoro-worker.js'),
+  log: (what, extra) => console.log(`[voice] ${what}`, extra ? JSON.stringify(extra) : ''),
+}));
+let lastVoiceError = ''; // shown in the voice window
+const voiceJobs = new Map(); // overlay request id -> AbortController
+
+function engineStatus() {
+  return { kokoro: getKokoro().status(), apiKey: Boolean(loadKeys()['speech-api']), lastError: lastVoiceError };
+}
+const toVoiceWin = (channel, arg) => { if (voiceWin && !voiceWin.isDestroyed()) voiceWin.webContents.send(`npc:${channel}`, arg); };
+
+// One sentence -> audio. Engine and settings come from the saved voiceCfg unless the voice
+// window previews unsaved ones. Returns { pcm, sampleRate } (Kokoro) or { bytes } (API).
+async function synthesize(text, cfg, signal) {
+  const c = Voices.normalize(cfg || voiceCfg);
+  if (c.engine === 'kokoro') return getKokoro().synth(text, c.kokoroVoice, c.rate, signal);
+  if (c.engine === 'speech-api') return SpeechApi.synth(text, c.api, (cfg && cfg.apiKey) || loadKeys()['speech-api'], c.rate, signal);
+  throw new Error('the system voice speaks in the overlay');
+}
+
+ipcMain.handle('voice:synth', async (_e, text, requestId, cfg) => {
+  const controller = new AbortController();
+  voiceJobs.set(requestId, controller);
+  try {
+    return { ok: true, audio: await synthesize(text, cfg, controller.signal) };
+  } catch (error) {
+    if (controller.signal.aborted) return { ok: false, aborted: true };
+    lastVoiceError = `${new Date().toLocaleTimeString()}: ${error.message}`;
+    console.warn('[voice] falling back to the system voice:', error.message);
+    toVoiceWin('voice-status', engineStatus());
+    return { ok: false, error: error.message };
+  } finally {
+    voiceJobs.delete(requestId);
+  }
+});
+ipcMain.on('voice:cancel', (_e, requestId) => {
+  const c = voiceJobs.get(requestId);
+  if (c) c.abort();
+});
+ipcMain.handle('voice:status', () => engineStatus());
+ipcMain.handle('voice:install', async (e) => {
+  try {
+    // progress goes to the window that asked
+    await getKokoro().install((st) => { if (!e.sender.isDestroyed()) e.sender.send('npc:voice-progress', st); });
+    return { ok: true };
+  } catch (error) {
+    return { ok: false, error: getKokoro().status().lastError || error.message };
+  }
+});
+ipcMain.handle('voice:install-cancel', () => getKokoro().cancelInstall());
+ipcMain.handle('voice:remove', () => { getKokoro().remove(); return engineStatus(); });
 
 // ---- Brain settings window ----
 ipcMain.handle('brain:get', () => {
@@ -899,6 +962,6 @@ if (DOCTOR_CLI) {
     }
   });
 
-  app.on('will-quit', () => { globalShortcut.unregisterAll(); stopListening(); });
+  app.on('will-quit', () => { globalShortcut.unregisterAll(); stopListening(); if (kokoro) kokoro.stop(); });
   app.on('window-all-closed', () => { /* keep running in the tray */ });
 }

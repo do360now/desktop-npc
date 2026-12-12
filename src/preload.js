@@ -13,7 +13,7 @@ contextBridge.exposeInMainWorld('npc', {
   readClipboard: () => ipcRenderer.invoke('npc:clipboard'),
   // main -> overlay
   on: (channel, handler) => {
-    if (!['summon', 'dismiss', 'talk', 'prefs', 'heard', 'note', 'controls', 'blur', 'reset', 'retry', 'presence', 'look'].includes(channel)) return;
+    if (!['summon', 'dismiss', 'talk', 'prefs', 'heard', 'note', 'controls', 'blur', 'reset', 'retry', 'presence', 'look', 'voice-progress', 'voice-status'].includes(channel)) return;
     ipcRenderer.on(`npc:${channel}`, (_e, arg) => handler(arg));
   },
   // Brain settings window
@@ -26,6 +26,13 @@ contextBridge.exposeInMainWorld('npc', {
   // Voice settings window
   voiceGet: () => ipcRenderer.invoke('voice:get'),
   voiceSave: (form) => ipcRenderer.invoke('voice:save', form),
+  voiceStatus: () => ipcRenderer.invoke('voice:status'),
+  voiceInstall: () => ipcRenderer.invoke('voice:install'),
+  voiceInstallCancel: () => ipcRenderer.invoke('voice:install-cancel'),
+  voiceRemove: () => ipcRenderer.invoke('voice:remove'),
+  // Voice engines (S13), overlay and voice window: one sentence -> audio, made in main
+  voiceSynth: (text, requestId, cfg) => ipcRenderer.invoke('voice:synth', text, requestId, cfg),
+  voiceCancel: (requestId) => ipcRenderer.send('voice:cancel', requestId),
   // Activity window
   activityGet: () => ipcRenderer.invoke('activity:get'),
   // Setup check window

@@ -22,6 +22,17 @@
     button.plain { color: #fdf6e3; background: #3a3358; }
     #status { margin-top: 14px; min-height: 22px; color: #8fe3a0; }
     #status.bad { color: #ff9a8a; }
+    input[type=text], input[type=password] {
+      width: 100%; box-sizing: border-box; padding: 7px 10px; font: 13px "Segoe UI", sans-serif;
+      color: #fdf6e3; background: #2b2140; border: 2px solid #4b5bd7; outline: none;
+    }
+    .line { margin: 4px 0 0; font-size: 12.5px; color: #a79fc0; }
+    .privacy { color: #ffd24a; }
+    .box { margin-top: 10px; padding: 10px 12px; background: #241b36; border: 1px solid #3a3358; }
+    .box .row { margin-top: 8px; }
+    progress { width: 100%; height: 10px; accent-color: #ffd24a; }
+    [hidden] { display: none !important; }
+    #lastError { margin-top: 8px; font-size: 12px; color: #ff9a8a; }
     .note { margin-top: 16px; padding-top: 12px; border-top: 1px solid #3a3358; font-size: 12.5px; color: #a79fc0; }
   </style>
 </head>
@@ -29,16 +40,53 @@
   <h1>Ai-01's voice</h1>
   <p>Choose how Ai-01 sounds when "Speak aloud" is on. Press Preview to hear it before you save.</p>
 
+  <label for="engine">Voice engine</label>
+  <select id="engine">
+    <option value="system">System voices (installed on this computer)</option>
+    <option value="kokoro">Kokoro: natural voice, runs on this computer</option>
+    <option value="speech-api">Speech service (a cloud service or your own server)</option>
+  </select>
+  <p class="line" id="engineLine"></p>
+
+  <div class="box" id="kokoroBox" hidden>
+    <label for="kvoice" style="margin-top:0">Kokoro voice <small>(English only)</small></label>
+    <select id="kvoice"></select>
+    <p class="line" id="kStatus"></p>
+    <div id="kAsk" hidden>
+      <p class="line" id="kAskText"></p>
+      <div class="row"><button id="kYes">Download</button><button id="kNo" class="plain">Not now</button></div>
+    </div>
+    <div id="kProgress" hidden>
+      <progress id="kBar" max="1" value="0"></progress>
+      <div class="row"><button id="kStop" class="plain">Stop download</button></div>
+    </div>
+    <div class="row" id="kInstalled" hidden><button id="kRemove" class="plain">Delete the voice files</button></div>
+  </div>
+
+  <div class="box" id="apiBox" hidden>
+    <p class="line privacy">Every sentence Ai-01 says is sent to this service, separately from the brain.</p>
+    <label for="apiUrl">Address <small>(ends in /v1)</small></label>
+    <input id="apiUrl" type="text" placeholder="https://api.openai.com/v1 or http://localhost:8880/v1" spellcheck="false">
+    <label for="apiModel">Model</label>
+    <input id="apiModel" type="text" placeholder="tts-1, gpt-4o-mini-tts, kokoro..." spellcheck="false">
+    <label for="apiVoice">Voice name</label>
+    <input id="apiVoice" type="text" placeholder="alloy, onyx, am_michael..." spellcheck="false">
+    <label for="apiKey">Key <small id="keyHint">(none saved; leave empty for a local server)</small></label>
+    <input id="apiKey" type="password" placeholder="kept encrypted on this computer" spellcheck="false">
+    <div class="row"><button id="apiTest" class="plain">Test</button></div>
+  </div>
+  <div id="lastError"></div>
+
   <label for="lang">Language <small>(Ai-01 also answers in it)</small></label>
   <select id="lang"></select>
 
-  <label for="voice">Voice</label>
+  <label for="voice">Voice <small id="voiceHint"></small></label>
   <select id="voice"></select>
 
   <label for="rate">Speed</label>
   <div class="slider"><input id="rate" type="range" min="0.7" max="1.4" step="0.05"><output id="rateOut"></output></div>
 
-  <label for="pitch">Pitch</label>
+  <label for="pitch">Pitch <small id="pitchHint"></small></label>
   <div class="slider"><input id="pitch" type="range" min="0.6" max="1.4" step="0.05"><output id="pitchOut"></output></div>
 
   <label for="volume">Volume</label>
@@ -51,9 +99,10 @@
   </div>
   <div id="status"></div>
 
-  <p class="note">These are the voices installed on this computer. On Windows, Settings &gt; Time &amp; language &gt; Speech adds more, including other languages. The Edge "Natural" online voices can't be used here. More natural voices are coming in a later version.</p>
+  <p class="note">These are the voices installed on this computer. On Windows, Settings &gt; Time &amp; language &gt; Speech adds more, including other languages. The Edge "Natural" online voices can't be used here. Kokoro and the speech service fall back to the system voice if they fail.</p>
 
   <script src="../core/voices.js"></script>
+  <script src="../core/engines.js"></script>
   <script src="voice.js"></script>
 </body>
 </html>

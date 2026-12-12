@@ -15,7 +15,8 @@
     "dist:mac": "node scripts/make-icon.js && node scripts/build-mac-helper.js && electron-builder --mac --publish never"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^1.20.0"
+    "@anthropic-ai/sdk": "^1.20.0",
+    "onnxruntime-node": "1.31.1"
   },
   "devDependencies": {
     "electron": "45.7.0",
@@ -34,7 +35,11 @@
     "win": {
       "target": "nsis",
       "icon": "build/icon.png",
-      "signAndEditExecutable": false
+      "signAndEditExecutable": false,
+      "files": [
+        "!**/node_modules/onnxruntime-node/bin/napi-v6/{darwin,linux}/**",
+        "!**/node_modules/onnxruntime-node/bin/napi-v6/win32/arm64/**"
+      ]
     },
     "nsis": {
       "oneClick": true,
@@ -69,7 +74,13 @@
         "NSMicrophoneUsageDescription": "Ai-01 listens through the microphone when you switch on Listen, so you can talk to it.",
         "NSSpeechRecognitionUsageDescription": "Ai-01 turns what you say into text so it can answer you.",
         "NSCameraUsageDescription": "Ai-01 looks through the camera when you switch on See, so it can see you."
-      }
-    }
+      },
+      "files": [
+        "!**/node_modules/onnxruntime-node/bin/napi-v6/{win32,linux}/**"
+      ]
+    },
+    "asarUnpack": [
+      "**/node_modules/onnxruntime-node/**"
+    ]
   }
 }

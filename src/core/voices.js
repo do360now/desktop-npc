@@ -7,7 +7,19 @@
   else root.NpcVoices = factory();
 })(typeof self !== 'undefined' ? self : this, function () {
   // voiceURI '' = pick automatically; lang '' = the system language.
-  const DEFAULTS = Object.freeze({ voiceURI: '', lang: '', rate: 1.0, pitch: 1.0, volume: 1.0 });
+  // engine (S13): 'system' (installed voices), 'kokoro' (local neural voice, downloaded on
+  // first use) or 'speech-api' (an OpenAI-compatible /v1/audio/speech endpoint).
+  const DEFAULTS = Object.freeze({
+    voiceURI: '', lang: '', rate: 1.0, pitch: 1.0, volume: 1.0,
+    engine: 'system', kokoroVoice: 'am_michael', api: Object.freeze({ baseUrl: '', model: '', voice: '' }),
+  });
+  const ENGINES = Object.freeze(['system', 'kokoro', 'speech-api']);
+  // Kokoro-82M's American English voices that Ai-01 offers (Kokoro reads English only here).
+  const KOKORO_VOICES = Object.freeze([
+    ['am_michael', 'Michael'], ['am_adam', 'Adam'], ['am_echo', 'Echo'], ['am_eric', 'Eric'],
+    ['am_fenrir', 'Fenrir'], ['am_liam', 'Liam'], ['am_onyx', 'Onyx'], ['am_puck', 'Puck'],
+    ['af_heart', 'Heart'], ['af_bella', 'Bella'], ['af_nicole', 'Nicole'], ['af_sarah', 'Sarah'], ['af_sky', 'Sky'],
+  ]);
   const RANGES = Object.freeze({ rate: [0.7, 1.4], pitch: [0.6, 1.4], volume: [0, 1] });
 
   // The voice Ai-01 prefers among English ones when nothing is saved: cmc chose Microsoft
@@ -24,12 +36,20 @@
   // Whatever was saved or sent from the form, made safe: known fields, numbers in range.
   function normalize(cfg) {
     const c = cfg && typeof cfg === 'object' ? cfg : {};
+    const a = c.api && typeof c.api === 'object' ? c.api : {};
     return {
       voiceURI: typeof c.voiceURI === 'string' ? c.voiceURI.slice(0, 300) : '',
       lang: typeof c.lang === 'string' && /^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$/.test(c.lang) ? c.lang : '',
       rate: clamp(c.rate, RANGES.rate, DEFAULTS.rate),
       pitch: clamp(c.pitch, RANGES.pitch, DEFAULTS.pitch),
       volume: clamp(c.volume, RANGES.volume, DEFAULTS.volume),
+      engine: ENGINES.includes(c.engine) ? c.engine : DEFAULTS.engine,
+      kokoroVoice: KOKORO_VOICES.some(([id]) => id === c.kokoroVoice) ? c.kokoroVoice : DEFAULTS.kokoroVoice,
+      api: {
+        baseUrl: typeof a.baseUrl === 'string' && /^https?:\/\/\S+$/i.test(a.baseUrl.trim()) ? a.baseUrl.trim().replace(/\/+$/, '').slice(0, 300) : '',
+        model: typeof a.model === 'string' ? a.model.trim().slice(0, 100) : '',
+        voice: typeof a.voice === 'string' ? a.voice.trim().slice(0, 100) : '',
+      },
     };
   }
 
@@ -98,5 +118,5 @@
   };
   const sampleFor = (tag) => SAMPLES[base(tag)] || SAMPLES.en;
 
-  return { DEFAULTS, RANGES, normalize, pickVoice, languageName, languagesOf, languageLine, isEnglish, sampleFor, SAMPLES };
+  return { DEFAULTS, ENGINES, KOKORO_VOICES, RANGES, normalize, pickVoice, languageName, languagesOf, languageLine, isEnglish, sampleFor, SAMPLES };
 });

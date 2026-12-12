@@ -22,6 +22,9 @@ function voicesReady() {
 
 function form() {
   return NpcVoices.normalize({
+    engine: $('engine').value,
+    kokoroVoice: $('kvoice').value,
+    api: { baseUrl: $('apiUrl').value, model: $('apiModel').value, voice: $('apiVoice').value },
     lang: $('lang').value,
     voiceURI: $('voice').value,
     rate: Number($('rate').value),
@@ -76,11 +79,103 @@ function show(cfg) {
   $('rate').value = c.rate;
   $('pitch').value = c.pitch;
   $('volume').value = Math.round(c.volume * 100);
+  $('engine').value = c.engine;
+  $('kvoice').value = c.kokoroVoice;
+  $('apiUrl').value = c.api.baseUrl;
+  $('apiModel').value = c.api.model;
+  $('apiVoice').value = c.api.voice;
   showNumbers();
+  showEngine();
+}
+
+// ---------- engines (S13) ----------
+const ENGINE_LINES = {
+  system: 'The voices Windows (or macOS) has installed. Nothing leaves this computer.',
+  kokoro: 'A natural neural voice that runs on this computer. Downloaded once (with your OK); after that nothing you hear is sent anywhere. English only.',
+  'speech-api': 'Any OpenAI-compatible speech service: a cloud one, with its key, or a server on your own computer. Every sentence Ai-01 says is sent there.',
+};
+let engineStatus = { kokoro: { installed: false, downloading: false, totalMB: 340 }, apiKey: false, lastError: '' };
+
+function showEngine() {
+  const e = $('engine').value;
+  $('engineLine').textContent = ENGINE_LINES[e];
+  $('kokoroBox').hidden = e !== 'kokoro';
+  $('apiBox').hidden = e !== 'speech-api';
+  $('pitchHint').textContent = e === 'system' ? '' : '(system voices only, for now)';
+  $('pitch').disabled = e !== 'system';
+  $('voiceHint').textContent = e === 'system' ? '' : '(system voice: used if the engine above fails)';
+  const k = engineStatus.kokoro;
+  $('kStatus').textContent = k.downloading ? `Downloading... ${Math.round(k.done / 1e6)} of ${k.totalMB} MB`
+    : k.installed ? 'Downloaded. Ready.'
+      : `Not downloaded yet (about ${k.totalMB} MB).${k.lastError ? ` ${k.lastError}` : ''}`;
+  $('kProgress').hidden = !k.downloading;
+  $('kBar').value = k.total ? k.done / k.total : 0;
+  $('kInstalled').hidden = !k.installed || k.downloading;
+  if (e !== 'kokoro' || k.installed || k.downloading) $('kAsk').hidden = true;
+  $('keyHint').textContent = engineStatus.apiKey ? '(one is saved; type a new one to replace it)' : '(none saved; leave empty for a local server)';
+  $('lastError').textContent = engineStatus.lastError ? `Last voice problem: ${engineStatus.lastError}` : '';
+}
+
+function askDownload() {
+  const k = engineStatus.kokoro;
+  if (k.installed || k.downloading) return;
+  $('kAskText').textContent = `Download the Kokoro voice, about ${k.totalMB} MB? It's saved on this computer, from Hugging Face and GitHub, and checked before use.`;
+  $('kAsk').hidden = false;
+}
+
+async function refreshStatus() {
+  engineStatus = await api.voiceStatus();
+  showEngine();
+}
+
+async function install() {
+  $('kAsk').hidden = true;
+  engineStatus.kokoro.downloading = true;
+  showEngine();
+  const r = await api.voiceInstall();
+  await refreshStatus();
+  status(r.ok ? 'Kokoro is ready. Press Preview to hear it, then Save.' : `Download didn't finish: ${r.error}`, !r.ok);
+}
+
+// Kokoro / speech-service preview: synthesize with the unsaved form, play it here.
+let previewCtx = null;
+let previewSource = null;
+async function previewRemote(c, isTest) {
+  if (c.engine === 'kokoro' && !engineStatus.kokoro.installed) { askDownload(); return status('Download the voice first.', true); }
+  status(isTest ? 'Testing...' : 'Making the preview...');
+  const cfg = { ...c, apiKey: $('apiKey').value.trim() || undefined };
+  const sample = NpcVoices.sampleFor('en');
+  const t = performance.now();
+  const r = await api.voiceSynth(sample, `preview-${Date.now()}`, cfg);
+  await refreshStatus();
+  if (!r.ok) return status(`${isTest ? 'Test failed' : "Couldn't make the preview"}: ${r.error}`, true);
+  previewCtx = previewCtx || new AudioContext();
+  let buffer;
+  if (r.audio.pcm) {
+    buffer = previewCtx.createBuffer(1, r.audio.pcm.length, r.audio.sampleRate);
+    buffer.copyToChannel(r.audio.pcm, 0);
+  } else {
+    const b = r.audio.bytes;
+    try {
+      buffer = await previewCtx.decodeAudioData(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength));
+    } catch {
+      return status('The service answered, but not with audio Ai-01 can play.', true);
+    }
+  }
+  if (previewSource) try { previewSource.stop(); } catch { /* ended */ }
+  previewSource = previewCtx.createBufferSource();
+  previewSource.buffer = buffer;
+  const gain = previewCtx.createGain();
+  gain.gain.value = c.volume;
+  previewSource.connect(gain);
+  gain.connect(previewCtx.destination);
+  previewSource.start();
+  status(`${isTest ? 'It works. ' : ''}Made in ${Math.round(performance.now() - t)} ms, ${buffer.duration.toFixed(1)} s of speech.`);
 }
 
 function preview() {
   const c = form();
+  if (c.engine !== 'system') return previewRemote(c, false);
   const voice = NpcVoices.pickVoice(synth.getVoices(), c, systemLang);
   synth.cancel();
   const u = new SpeechSynthesisUtterance(NpcVoices.sampleFor(voice ? voice.lang : c.lang || systemLang));
@@ -95,7 +190,10 @@ function preview() {
 
 async function save(cfg, message) {
   try {
-    show(await api.voiceSave(cfg));
+    const key = $('apiKey').value.trim();
+    show(await api.voiceSave(key ? { ...cfg, apiKey: key } : cfg));
+    $('apiKey').value = '';
+    await refreshStatus();
     status(message);
   } catch (error) {
     status(`Couldn't save: ${error.message}`, true);
@@ -104,13 +202,22 @@ async function save(cfg, message) {
 
 $('lang').addEventListener('change', () => { fillVoices(''); status(''); });
 $('voice').addEventListener('change', () => status(''));
+$('engine').addEventListener('change', () => { status(''); showEngine(); if ($('engine').value === 'kokoro') askDownload(); });
+$('kYes').addEventListener('click', install);
+$('kNo').addEventListener('click', () => { $('kAsk').hidden = true; status('Kokoro needs the download. Until then Ai-01 uses the system voice.'); });
+$('kStop').addEventListener('click', () => api.voiceInstallCancel());
+$('kRemove').addEventListener('click', async () => { engineStatus = await api.voiceRemove(); showEngine(); status('Voice files deleted.'); });
+$('apiTest').addEventListener('click', () => previewRemote({ ...form(), engine: 'speech-api' }, true));
+api.on('voice-progress', (k) => { engineStatus.kokoro = k; showEngine(); });
+api.on('voice-status', (st) => { engineStatus = st; showEngine(); });
 for (const id of ['rate', 'pitch', 'volume']) $(id).addEventListener('input', showNumbers);
 $('preview').addEventListener('click', preview);
 $('save').addEventListener('click', () => save(form(), 'Saved. Ai-01 speaks this way from its next sentence.'));
 $('reset').addEventListener('click', () => save(defaults, 'Back to the defaults, and saved.'));
 
 (async () => {
-  const [got] = await Promise.all([api.voiceGet(), voicesReady()]);
+  for (const [id, name] of NpcVoices.KOKORO_VOICES) $('kvoice').add(new Option(`${name} (${id.startsWith('am_') ? 'male' : 'female'})`, id));
+  const [got] = await Promise.all([api.voiceGet(), voicesReady(), refreshStatus()]);
   systemLang = got.systemLang || systemLang;
   defaults = got.defaults || defaults;
   show(got.cfg);

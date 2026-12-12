@@ -123,7 +123,7 @@ The tray menu (menu bar on a Mac) has the rest:
 | --- | --- |
 | Alive | The model decides what Ai-01 does on its own. Off: it only acts when spoken to. |
 | Speak aloud | Replies are spoken as well as shown. |
-| Voice settings... | Pick the language, voice, speed, pitch and volume, and press Preview to hear them. Ai-01 answers in the language you pick ("Automatic" uses the system language). It uses the voices installed on your computer; on Windows, Settings > Time & language > Speech adds more. Saved in `voice.json`. |
+| Voice settings... | Pick the voice engine, language, voice, speed, pitch and volume, and press Preview to hear them. Ai-01 answers in the language you pick ("Automatic" uses the system language). Engines: **System voices** (installed on your computer; on Windows, Settings > Time & language > Speech adds more), **Kokoro** (a natural voice that runs on your computer, English only; about 340 MB, downloaded once when you agree) or a **Speech service** (any OpenAI-compatible `/v1/audio/speech` address, cloud or your own server). If an engine fails, Ai-01 says so once and uses the system voice. Saved in `voice.json`; Kokoro's files in `voices/`. |
 | Listen (microphone) | Ai-01 hears what you say. |
 | Look now (one picture) | Opens the text box with `/look ` typed: one camera picture for one question. |
 | See (camera) | Ai-01 sees you through the camera: a picture goes with everything you say, and with its own thoughts only when the scene has changed (at most one every 5 minutes otherwise). Needs a model that understands images. |
@@ -162,6 +162,11 @@ is worse than none.
 - Ai-01 pauses its own thinking while you're away: when the screen is locked, the
   computer sleeps, or there's been no keyboard or mouse input for 20 minutes (after 10
   minutes it thinks less often). Watching a long video counts as idle.
+- Speech: the system voices and Kokoro speak on your computer. Kokoro's model, voices
+  and dictionaries are downloaded once, after you agree, from Hugging Face and GitHub
+  (pinned versions, checked with SHA-256); after that it sends nothing anywhere. With a
+  **Speech service**, every sentence Ai-01 says is sent to that service, separately from
+  the brain (and paid for, if it's a paid one).
 - API keys are stored encrypted for your user account on your computer.
 
 ## Build from source
@@ -220,10 +225,14 @@ Ai-01 is an [Electron](https://www.electronjs.org) app.
 | `src/brain.js` | The link between a model and the body: what the model is told, and how its answer becomes speech and actions |
 | `src/doctor.js` | Check my setup: the checks and the report |
 | `src/core/` | Pure logic shared by main and the overlay, tested without Electron: turns, presence, status, the activity log, and more |
+| `src/voice/` | The voice engines that run in main: Kokoro (download, an English G2P without eSpeak, ONNX Runtime in a utility process) and the speech service |
 | `src/renderer/npc.js` | The body: movement, depth, jumping, animation, the speech bubble, and the controls |
 | `src/sprite.js` | The pixel art, drawn in code |
 | `mac/listen.swift` | Speech recognition on the Mac |
 
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE). The Kokoro voice, downloaded only if you choose it, is
+[Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) (Apache-2.0) with dictionaries
+from [misaki](https://github.com/hexgrad/misaki) (Apache-2.0); it runs on
+[ONNX Runtime](https://onnxruntime.ai) (MIT).

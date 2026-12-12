@@ -258,8 +258,11 @@ function slog(what, extra = {}) {
   console.log('[speech]', JSON.stringify({ t: Math.round(performance.now()), what, ...extra }));
 }
 
-// The one helper for "is the voice busy": speaking or queued.
-const isSpeaking = () => window.speechSynthesis.speaking || window.speechSynthesis.pending;
+// The one helper for "is the voice busy": speaking, queued, or a neural voice (S13)
+// making or playing its sentences.
+let speakCtl = null; // AbortController of the reply being spoken by any engine
+let playing = null;  // the AudioBufferSourceNode of a Kokoro / speech-API sentence
+const isSpeaking = () => window.speechSynthesis.speaking || window.speechSynthesis.pending || Boolean(speakCtl) || Boolean(playing);
 
 // One AudioContext for the page. A sleeping output device (USB and Bluetooth
 // especially) eats the first word(s) of whatever plays next, and on cmc's machine
@@ -305,6 +308,99 @@ function voicesReady() {
 // The voice from Voice settings (S12), or the automatic pick: see src/core/voices.js.
 const pickVoice = () => NpcVoices.pickVoice(window.speechSynthesis.getVoices(), st.voiceCfg, st.systemLang || navigator.language);
 
+// The system voice (installed voices, browser speech): resolves when the sentence ends,
+// fails or is cancelled.
+function speakSystem(text, cfg0, signal, hooks = {}) {
+  return new Promise(async (resolve) => {
+    await voicesReady();
+    if ((hooks.isCurrent && !hooks.isCurrent()) || (signal && signal.aborted)) return resolve(); // replaced while waiting: never start late
+    const synth = window.speechSynthesis;
+    const utterance = new SpeechSynthesisUtterance(text);
+    const voice = pickVoice();
+    if (voice) utterance.voice = voice;
+    const cfg = NpcVoices.normalize(cfg0);
+    utterance.rate = cfg.rate;
+    utterance.pitch = cfg.pitch;
+    utterance.volume = cfg.volume;
+    const called = performance.now();
+    const head = text.slice(0, 24);
+    const done = () => { if (signal) signal.removeEventListener('abort', done); resolve(); };
+    if (signal) signal.addEventListener('abort', done, { once: true });
+    utterance.onstart = () => { slog('onstart', { head, latency: Math.round(performance.now() - called) }); if (hooks.onstart) hooks.onstart(); };
+    utterance.onend = () => { slog('onend', { head }); done(); };
+    utterance.onerror = (e) => { slog('onerror', { head, error: e.error }); done(); };
+    slog('speak', { head, voices: synth.getVoices().length, voice: voice ? voice.name : null, audio: audioCtx ? `${audioCtx.state}@${Math.round(audioCtx.currentTime * 1000)}` : 'none' });
+    synth.speak(utterance);
+  });
+}
+
+// Kokoro and the speech API make audio in the main process (S13); it comes back here.
+let voiceReq = 0;
+const remoteEngine = {
+  synth: async (text, cfg, signal) => {
+    const id = `v${++voiceReq}`;
+    const onAbort = () => window.npc.voiceCancel(id);
+    signal.addEventListener('abort', onAbort, { once: true });
+    try {
+      const r = await window.npc.voiceSynth(text, id);
+      if (r.ok) return r.audio;
+      throw new Error(r.aborted ? 'aborted' : r.error);
+    } finally {
+      signal.removeEventListener('abort', onAbort);
+    }
+  },
+};
+
+// Play one sentence of audio ({ pcm, sampleRate } or encoded { bytes }) with Web Audio.
+async function playAudio(audio, signal, hooks = {}) {
+  await wakeAudio();
+  if (signal.aborted) return;
+  let buffer;
+  if (audio.pcm) {
+    buffer = audioCtx.createBuffer(1, Math.max(1, audio.pcm.length), audio.sampleRate);
+    buffer.copyToChannel(audio.pcm, 0);
+  } else {
+    const b = audio.bytes;
+    buffer = await audioCtx.decodeAudioData(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength));
+  }
+  if (signal.aborted) return; // replaced while decoding: never plays late
+  await new Promise((resolve) => {
+    const source = audioCtx.createBufferSource();
+    source.buffer = buffer;
+    const gain = audioCtx.createGain();
+    gain.gain.value = NpcVoices.normalize(st.voiceCfg).volume;
+    source.connect(gain);
+    gain.connect(audioCtx.destination);
+    const stop = () => { try { source.stop(); } catch { /* not started */ } };
+    source.onended = () => {
+      signal.removeEventListener('abort', stop);
+      if (playing === source) playing = null;
+      resolve();
+    };
+    signal.addEventListener('abort', stop, { once: true });
+    playing = source;
+    source.start();
+    slog('play', { seconds: Math.round(buffer.duration * 10) / 10 });
+    if (hooks.onstart) hooks.onstart();
+  });
+}
+
+// One speak() for every engine, with fallback to the system voice: src/core/engines.js.
+const voiceEngines = NpcEngines.create({
+  engines: { system: { speak: speakSystem }, kokoro: remoteEngine, 'speech-api': remoteEngine },
+  play: playAudio,
+  log: slog,
+  onError: (engine) => (engine === 'speech-api'
+    ? "My voice service isn't answering, so I'll use my own voice."
+    : "My new voice isn't working, so I'll use my old one."),
+});
+
+function stopVoice() {
+  window.speechSynthesis.cancel();
+  if (speakCtl) { speakCtl.abort(); speakCtl = null; }
+  if (playing) { try { playing.stop(); } catch { /* ended */ } playing = null; }
+}
+
 // Decides when a sentence may actually be spoken (cancel only when needed, a beat
 // after a real cancel, wake the device after a long silence): see src/core/speech.js.
 const speaker = NpcSpeech.create({
@@ -312,27 +408,17 @@ const speaker = NpcSpeech.create({
   setTimeout: (fn, ms) => setTimeout(fn, ms),
   clearTimeout: (h) => clearTimeout(h),
   isBusy: isSpeaking,
-  cancel: () => window.speechSynthesis.cancel(),
+  cancel: stopVoice,
   wake: wakeAudio,
   onEvent: slog,
   speak: async (text, hooks) => {
-    await voicesReady();
-    if (!hooks.isCurrent()) return; // replaced while waiting for voices: never start late
-    const synth = window.speechSynthesis;
-    const utterance = new SpeechSynthesisUtterance(text);
-    const voice = pickVoice();
-    if (voice) utterance.voice = voice;
-    const cfg = NpcVoices.normalize(st.voiceCfg);
-    utterance.rate = cfg.rate;
-    utterance.pitch = cfg.pitch;
-    utterance.volume = cfg.volume;
-    const called = performance.now();
-    const head = text.slice(0, 24);
-    utterance.onstart = () => { slog('onstart', { head, latency: Math.round(performance.now() - called) }); if (hooks.onstart) hooks.onstart(); };
-    utterance.onend = () => { slog('onend', { head }); if (hooks.onend) hooks.onend(); };
-    utterance.onerror = (e) => { slog('onerror', { head, error: e.error }); if (hooks.onerror) hooks.onerror(e); };
-    slog('speak', { head, voices: synth.getVoices().length, voice: voice ? voice.name : null, audio: audioCtx ? `${audioCtx.state}@${Math.round(audioCtx.currentTime * 1000)}` : 'none' });
-    synth.speak(utterance);
+    const ctl = new AbortController();
+    speakCtl = ctl;
+    try {
+      await voiceEngines.speak(text, st.voiceCfg, ctl.signal, hooks);
+    } finally {
+      if (speakCtl === ctl) speakCtl = null;
+    }
   },
 });
 

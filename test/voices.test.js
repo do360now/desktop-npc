@@ -12,9 +12,9 @@ const SABINA = voice('Microsoft Sabina - Spanish (Mexico)', 'es-MX');
 const HEDDA = voice('Microsoft Hedda - German (Germany)', 'de-DE', true);
 
 test('normalize() keeps known fields and clamps numbers', () => {
-  assert.deepEqual(V.normalize(undefined), { ...V.DEFAULTS });
+  assert.deepEqual(V.normalize(undefined), { ...V.DEFAULTS, api: { ...V.DEFAULTS.api } });
   assert.deepEqual(V.normalize({ voiceURI: 'x', lang: 'es-ES', rate: 9, pitch: 0.1, volume: -1, evil: 1 }),
-    { voiceURI: 'x', lang: 'es-ES', rate: 1.4, pitch: 0.6, volume: 0 });
+    { voiceURI: 'x', lang: 'es-ES', rate: 1.4, pitch: 0.6, volume: 0, engine: 'system', kokoroVoice: 'am_michael', api: { baseUrl: '', model: '', voice: '' } });
   assert.equal(V.normalize({ rate: 'fast' }).rate, 1.0);
   assert.equal(V.normalize({ lang: 'not a tag!' }).lang, '');
 });
@@ -78,4 +78,14 @@ test('sampleFor() has a sentence per shipped language and falls back to English'
   assert.equal(V.sampleFor('pt-BR'), V.SAMPLES.pt);
   assert.equal(V.sampleFor('ja-JP'), V.SAMPLES.en);
   assert.equal(V.sampleFor(''), V.SAMPLES.en);
+});
+
+test('normalize() keeps the engine settings (S13)', () => {
+  const c = V.normalize({ engine: 'kokoro', kokoroVoice: 'af_heart', api: { baseUrl: ' http://localhost:8880/v1/ ', model: 'kokoro', voice: 'am_adam' } });
+  assert.equal(c.engine, 'kokoro');
+  assert.equal(c.kokoroVoice, 'af_heart');
+  assert.deepEqual(c.api, { baseUrl: 'http://localhost:8880/v1', model: 'kokoro', voice: 'am_adam' });
+  assert.equal(V.normalize({ engine: 'piper' }).engine, 'system');
+  assert.equal(V.normalize({ kokoroVoice: '../../x' }).kokoroVoice, 'am_michael');
+  assert.equal(V.normalize({ api: { baseUrl: 'file:///etc/passwd' } }).api.baseUrl, '');
 });
