@@ -512,6 +512,7 @@ function sfx(name, { cue = false } = {}) {
 
 // Decides when a sentence may actually be spoken (cancel only when needed, a beat
 // after a real cancel, wake the device after a long silence): see src/core/speech.js.
+let spoken = 0; // ids for the speech events (S20)
 const speaker = NpcSpeech.create({
   now: () => performance.now(),
   setTimeout: (fn, ms) => setTimeout(fn, ms),
@@ -523,10 +524,19 @@ const speaker = NpcSpeech.create({
   speak: async (text, hooks) => {
     const ctl = new AbortController();
     speakCtl = ctl;
+    // S20: started/ended on main's bus (metadata only, never the text)
+    const id = ++spoken;
+    const engine = NpcVoices.normalize(st.voiceCfg).engine;
+    let started = false;
+    const onstart = () => {
+      if (!started) { started = true; api.speech({ id, started: true, engine }); }
+      if (hooks && hooks.onstart) hooks.onstart();
+    };
     try {
-      await voiceEngines.speak(text, st.voiceCfg, ctl.signal, hooks);
+      await voiceEngines.speak(text, st.voiceCfg, ctl.signal, { ...hooks, onstart });
     } finally {
       if (speakCtl === ctl) speakCtl = null;
+      if (started) api.speech({ id, ended: true, engine });
     }
   },
 });

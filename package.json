@@ -10,6 +10,7 @@
     "start": "electron .",
     "test": "node --test",
     "doctor": "electron . --doctor",
+    "mock-brain": "node scripts/mock-brain.mjs",
     "icon": "node scripts/make-icon.js",
     "dist": "node scripts/make-icon.js && electron-builder --win nsis --publish never",
     "dist:mac": "node scripts/make-icon.js && node scripts/build-mac-helper.js && electron-builder --mac --publish never"

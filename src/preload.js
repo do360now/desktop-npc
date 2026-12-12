@@ -13,6 +13,7 @@ contextBridge.exposeInMainWorld('npc', {
   lookOnce: () => ipcRenderer.invoke('npc:look-once'),
   readClipboard: () => ipcRenderer.invoke('npc:clipboard'),
   replied: () => ipcRenderer.send('npc:replied'), // S15: a reply finished: wake mode's follow-up window
+  speech: (info) => ipcRenderer.send('npc:speech', info), // S20: { id, started | ended, engine } for the bus
   reminderAct: (id, what) => ipcRenderer.invoke('reminder:act', id, what), // S18 chips: 'snooze' | 'done'
   // main -> overlay
   on: (channel, handler) => {

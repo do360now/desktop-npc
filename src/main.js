@@ -9,6 +9,7 @@ const doctor = require('./doctor.js');
 const Presence = require('./core/presence.js');
 const Commands = require('./core/commands.js');
 const Activity = require('./core/activity.js');
+const Bus = require('./core/bus.js');
 const Memory = require('./core/memory.js');
 const Transcript = require('./core/transcript.js');
 const { jsonStore } = require('./store.js');
@@ -47,6 +48,12 @@ let appsWin = null;
 let tray = null;
 let listener = null; // speech-recognition child process while the microphone is on
 let present = false; // is Ai-01 on screen (or on the way in)?
+
+// The nervous system (S20): inputs, replies, state, speech and reminders pass through
+// here; the activity panel (and S21/S22) subscribe. Metadata only: see src/core/bus.js.
+const bus = Bus.create();
+// AI01_DEBUG_BUS=1: print every bus event (metadata only) to this console.
+if (process.env.AI01_DEBUG_BUS === '1') for (const type of Bus.TYPES) bus.on(type, (p) => console.log(`[bus] ${type}`, JSON.stringify(p)));
 
 // What Ai-01 is allowed to do. Microphone and camera start off and are only
 // ever switched on from the tray menu or the listen hotkey.
@@ -496,6 +503,8 @@ function deliverReminder(r) {
   delivered.set(r.id, r);
   if (delivered.size > 20) delivered.delete(delivered.keys().next().value);
   console.log(`[reminders] due${r.missed ? ' (missed while off)' : ''}`); // never the text: the terminal may be shared
+  bus.emit('input', { id: r.id, kind: 'reminder', at: Date.now() });
+  bus.emit('reminder', { id: r.id, fired: true, missed: Boolean(r.missed) });
   if (!present) summon({ auto: true });
   send('reminder', { id: r.id, text: r.text, missed: r.missed });
   if (Notification.isSupported()) {
@@ -833,7 +842,19 @@ function listenMenu() {
 const sensing = () => Boolean(listener) || (prefs.camera && present);
 let traySensing = false;
 
+// What the body is doing, on the bus whenever any of it changes (S20). refreshTray runs
+// after every one of these changes, so it is the one place that reports them.
+const emitState = Bus.onChange(bus, 'state');
+function reportState() {
+  emitState({
+    presence: presence.state.state,
+    brain: brainHealth.ok ? 'ok' : brainHealth.code || 'error',
+    listen: listenMode, listening: Boolean(listener), camera: prefs.camera, present,
+  });
+}
+
 function refreshTray() {
+  reportState();
   if (!tray) return;
   if (sensing() !== traySensing) {
     traySensing = sensing();
@@ -912,6 +933,15 @@ ipcMain.on('npc:brain-state', (_e, state) => {
   refreshTray();
 });
 
+// The overlay's voice started or stopped one reply (S20): on the bus, nothing else.
+const SPEECH_ENGINES = ['system', 'kokoro', 'speech-api'];
+ipcMain.on('npc:speech', (_e, info) => {
+  const id = Number(info?.id);
+  if (!Number.isFinite(id)) return;
+  const engine = SPEECH_ENGINES.includes(info.engine) ? info.engine : 'system';
+  bus.emit('speech', info.ended ? { id, ended: true, engine } : { id, started: true, engine });
+});
+
 ipcMain.on('npc:camera-failed', () => {
   prefs.camera = false;
   refreshTray();
@@ -921,15 +951,18 @@ ipcMain.on('npc:camera-failed', () => {
 const controllers = new Map();
 
 // The last turns, metadata only (S11): never what was said, typed, heard or seen.
+// A bus subscriber since S20: one entry per `reply`.
 const activity = Activity.createLog();
+Activity.subscribe(bus, activity);
 
-// One line in the activity log for a finished turn.
-function logTurn(event, role, rt, started, result) {
+// A finished turn on the bus: metadata only, never the text of the reply.
+function emitReply(id, event, role, rt, started, result) {
   const code = result.aborted ? 'cancelled' : result.stale ? 'stale' : result.error?.code;
-  activity.add({
-    at: started, kind: event.kind, role, provider: rt.id, model: rt.model,
-    ms: Date.now() - started, ok: result.ok, code,
-    image: result.image, clip: event.shared === 'clipboard',
+  bus.emit('reply', {
+    id, ok: Boolean(result.ok), code: result.ok ? null : code || 'error',
+    ms: Date.now() - started, role, provider: rt.id, model: rt.model,
+    actions: (result.actions || []).map((a) => a.type), mood: result.ok ? result.mood : undefined,
+    kind: event.kind, at: started, image: Boolean(result.image), clip: event.shared === 'clipboard',
     inTokens: result.usage?.inTokens, outTokens: result.usage?.outTokens,
   });
 }
@@ -940,12 +973,13 @@ ipcMain.handle('npc:chat', async (_e, event, body, requestId) => {
   const role = Activity.roleFor(event.kind); // ticks and welcome-backs: the idle brain
   const rt = runtime(role);
   const started = Date.now();
+  bus.emit('input', { id: requestId, kind: event.kind, at: started });
   // S19: which app the user is in, only when they allowed it (main decides, not the page)
   body = { x: Number(body?.x) || 0, depth: Number(body?.depth) || 0, app: appContextLine() || undefined };
   try {
     const result = await brain.think(event, body, rt, true, controller.signal);
     if (result.error) console.warn(`[brain] ${new Date().toISOString().slice(11, 19)} ${event.kind} (${role}) failed: ${result.error.code}`);
-    logTurn(event, role, rt, started, result);
+    emitReply(requestId, event, role, rt, started, result);
     if (result.ok) rememberNote(result.remember); // reply.js already dropped it on non-user turns
     // likewise only from the user; the overlay shows the real due time under the bubble
     if (result.ok && result.reminder) result.reminderAt = setReminder(result.reminder);
@@ -955,7 +989,7 @@ ipcMain.handle('npc:chat', async (_e, event, body, requestId) => {
     delete result.reminder;
     return result;
   } catch (error) {
-    logTurn(event, role, rt, started, { ok: false, error: { code: 'error' } });
+    emitReply(requestId, event, role, rt, started, { ok: false, error: { code: 'error' } });
     throw error;
   } finally {
     if (controllers.get(requestId) === controller) controllers.delete(requestId);
@@ -993,7 +1027,12 @@ ipcMain.handle('reminder:act', (_e, id, what) => {
   const r = delivered.get(String(id));
   if (!r) return false;
   delivered.delete(r.id);
-  if (what === 'snooze') return Boolean(reminders.snooze(r));
+  if (what === 'snooze') {
+    const ok = Boolean(reminders.snooze(r));
+    if (ok) bus.emit('reminder', { id: r.id, snoozed: true });
+    return ok;
+  }
+  bus.emit('reminder', { id: r.id, done: true });
   return true; // done
 });
 ipcMain.handle('reminders:get', () => reminders?.list() || []);
@@ -1395,6 +1434,7 @@ function applyPresence(change) {
   if (!change) return;
   console.warn(`[presence] ${new Date().toISOString().slice(11, 19)} ${change.state} (${change.reason}, away ${change.awaySeconds}s${change.back ? ', back' : ''})`);
   send('presence', change);
+  reportState();
 }
 
 // true when the session is locked; Windows and macOS report it, elsewhere only "locked" is trusted.

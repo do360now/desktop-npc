@@ -1,0 +1,67 @@
+# How Ai-01 is put together
+
+Ai-01 has a **nervous system**: the main process, which decides, remembers and connects.
+It also has a **body**: the overlay page, which moves, speaks and senses. They talk over
+Electron IPC (`src/preload.js` lists every channel). Inside main, one **bus** carries
+every signal, so new parts subscribe to it instead of being wired into `main.js` by hand.
+
+```
+                         MAIN PROCESS (nervous system)
+  ┌──────────────────────────────────────────────────────────────────────┐
+  │  senses in main            bus (src/core/bus.js)        subscribers  │
+  │  ─────────────            ─────────────────────        ───────────── │
+  │  listener (mic) ──┐                                  ┌─> activity log │
+  │  presence (lock) ─┤   input · reply · state ·        │   (S11 panel)  │
+  │  reminders ───────┼──> speech · reminder  ───────────┼─> hub (S21)    │
+  │  npc:chat ────────┤   (metadata only)                └─> courier (S22)│
+  │  npc:speech ──────┘                                                   │
+  │                                                                      │
+  │  npc:chat ─> brain.think() ─> ask{Ollama,Compat,Claude} ─> parseReply │
+  │              src/brain.js      (the model)            src/reply.js    │
+  │              epoch fence: an aborted or stale turn says nothing       │
+  │              (S02)        validator: any reply becomes a safe shape   │
+  └───────────────▲──────────────────────────────────────┬───────────────┘
+            IPC   │ chat, speech, gone, brain-state…      │ summon, heard, prefs…
+  ┌───────────────┴──────────────────────────────────────▼───────────────┐
+  │  OVERLAY (body): src/renderer/npc.js                                 │
+  │  turn manager (core/turns.js): one turn at a time, nothing lost      │
+  │  breaker (core/breaker.js): back off after failures (S04)            │
+  │  sprite + moods (sprite.js, pixels.js) · voice (core/engines.js,     │
+  │  speech.js, audiofx.js) · camera · bubble and chips                  │
+  └──────────────────────────────────────────────────────────────────────┘
+```
+
+## The bus
+
+`src/core/bus.js` is a small typed emitter: `on(type, fn)` returns `off()`, and
+`emit(type, payload)` runs the handlers in the order they subscribed. A handler that
+throws is logged and never stops the others. Unknown types are refused, so a typo can't
+send events nowhere. `Bus.onChange(bus, type)` emits a snapshot only when it changed.
+
+**Payloads are metadata, never content.** Nothing that was said, typed, heard or seen
+goes on the bus. A subscriber that genuinely needs text (S21 posting to the hub) gets it
+passed explicitly, not broadcast.
+
+| Type | Payload | Emitted from (`src/main.js`) |
+| --- | --- | --- |
+| `input` | `{ id, kind: typed\|heard\|tick\|back\|reminder\|hub, at }` | `npc:chat` (a turn starts); `deliverReminder` (kind `reminder`) |
+| `reply` | `{ id, ok, code, ms, role, provider, model, actions: [types], mood, kind, at, image, clip, inTokens, outTokens }` | `npc:chat` (a turn ends, including cancelled `cancelled` and stale `stale`) |
+| `state` | `{ presence, brain, listen, listening, camera, present }` | `reportState()`, from `refreshTray()` and `applyPresence()`; only on change |
+| `speech` | `{ id, started \| ended, engine }` | `npc:speech`, sent by the overlay's speaker when a reply's voice starts and stops |
+| `reminder` | `{ id, fired, missed }` / `{ id, snoozed }` / `{ id, done }` | `deliverReminder`, `reminder:act` |
+
+`AI01_DEBUG_BUS=1` prints every event to the terminal.
+
+The activity panel is a subscriber (`Activity.subscribe(bus, log)`): one entry per
+`reply`, and its log keeps only its own fields, so ids, actions and moods never reach the
+list.
+
+## Testing without a model
+
+`scripts/mock-brain.mjs` is an OpenAI-compatible server (`node:http`, no dependency) on
+`127.0.0.1:8089`. It cycles through the valid replies in `test/fixtures/replies/`, or
+plays a scenario: `slow`, `error` (500), `garbage` (not JSON), `ratelimit` (429 with
+`retry-after`), `auth` (401). You pick the scenario with `?scenario=`, the
+`x-mock-scenario` header, a path prefix (`/slow/v1`) or `--scenario`.
+`test/e2e-brain.test.js` runs `brain.think()` against it through the real `askCompat`
+path and checks the fence and the breaker.

@@ -232,6 +232,14 @@ To build a package into `dist/`:
 A package can only be built on its own system: the Windows installer on Windows, the
 Mac app on a Mac.
 
+To try Ai-01 without a real model, run the mock brain: `npm run mock-brain` starts a
+small server on `127.0.0.1:8089` (this computer only) that answers with canned replies.
+In Brain settings choose **Local: llama.cpp / LM Studio / other server**, address
+`http://127.0.0.1:8089/v1`, model `mock`. To see how Ai-01 copes with a broken brain, use
+`http://127.0.0.1:8089/slow/v1` (or `error`, `garbage`, `ratelimit`, `auth`) as the
+address. `AI01_DEBUG_BUS=1 npm start` prints every internal event (metadata only) to the
+terminal. See [docs/architecture.md](docs/architecture.md).
+
 ### Extra steps on a Mac
 
 - For Listen (microphone), install Apple's command line tools before building:
@@ -282,11 +290,14 @@ Ai-01 is an [Electron](https://www.electronjs.org) app.
 | `src/store.js` | Small JSON files in the settings folder, written safely (memory, reminders) |
 | `src/reminders.js` | Reminders: saved, timed, re-armed on start, snoozed and cancelled |
 | `src/windows.js` | The window helper: which window is in front, on which screen, and whether it's full screen (PowerShell on Windows, `mac/window.swift` on a Mac) |
-| `src/core/` | Pure logic shared by main and the overlay, tested without Electron: turns, presence, status, the activity log, memory notes, the conversation export, the chips under the bubble, and more |
+| `src/core/` | Pure logic shared by main and the overlay, tested without Electron: the event bus, turns, presence, status, the activity log, memory notes, the conversation export, the chips under the bubble, and more |
 | `src/voice/` | The voice engines that run in main: Kokoro (download, an English G2P without eSpeak, ONNX Runtime in a utility process) and the speech service |
 | `src/renderer/npc.js` | The body: movement, depth, jumping, animation, the speech bubble, and the controls |
 | `src/sprite.js` | The pixel art, drawn in code |
 | `mac/listen.swift` | Speech recognition on the Mac |
+| `scripts/mock-brain.mjs` | A pretend brain for tests and demos (`npm run mock-brain`) |
+
+How the parts talk to each other: [docs/architecture.md](docs/architecture.md).
 
 ## License
 

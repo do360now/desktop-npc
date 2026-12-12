@@ -113,5 +113,12 @@
     };
   }
 
-  return { CAP, FIELDS, roleFor, resolveRole, usageFrom, createLog, failed };
+  // S20: the log as a bus subscriber: one entry per `reply` event. clean() keeps only
+  // FIELDS, so the reply's other metadata (id, actions, mood) never lands in the list.
+  // Returns off().
+  function subscribe(bus, log) {
+    return bus.on('reply', (r) => log.add(r));
+  }
+
+  return { CAP, FIELDS, roleFor, resolveRole, usageFrom, createLog, failed, subscribe };
 });
