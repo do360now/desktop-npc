@@ -1,6 +1,6 @@
 # Status
 
-**Next up:** S21, hub connection (S06 still waits on cmc: GitHub billing, then re-run the rc.1 release)
+**Next up:** S20b, detailed pixel Ai-01 and a smooth entrance (cmc's request), then S21 hub connection (S06 still waits on cmc: GitHub billing, then re-run the rc.1 release)
 
 **M1 Reliable daily driver: done** (v0.4.0 on `roadmap`, 2026-12-12).
 
@@ -39,6 +39,7 @@ own row and the "Next up" line when it stops.
 | [S18](sessions/S18-reminders-chips.md) | M5 | Reminders and chips | done (cmc's by-hand check pending) | 2026-12-12 | claude-opus-5.5 | [S18](handoffs/S18-reminders-chips.md) |
 | [S19](sessions/S19-displays-context.md) | M5 | Monitors, full-screen ducking, window context (closes M5) | done (cmc's multi-monitor check pending) | 2026-12-12 | claude-opus-5.5 | [S19](handoffs/S19-displays-context.md) |
 | [S20](sessions/S20-event-bus.md) | M6 | Event bus and mock brain | done | 2026-12-12 | claude-opus-5.5 | [S20](handoffs/S20-event-bus.md) |
+| [S20b](sessions/S20b-detailed-pixels.md) | M6 | Detailed pixel Ai-01 (64×80) and a smooth entrance (cmc's request) | todo (planned) | 2026-12-12 | claude-opus-5.5 | [S20b](handoffs/S20b-detailed-pixels.md) |
 | [S21](sessions/S21-hub-connection.md) | M6 | Hub connection | todo | | | |
 | [S22](sessions/S22-courier.md) | M6 | Courier: messages from agents (closes M6) | todo | | | |
 
