@@ -2,6 +2,9 @@
 
 **A little robot that lives on your desktop, with an AI model for a mind.**
 
+[helloai.com/ai-01](https://helloai.com/ai-01): what Ai-01 is, downloads, and what it does
+with your data.
+
 Ai-01 stands on your taskbar or Dock, in front of whatever you're working on. It
 walks, jumps, and wanders off "into" the monitor and back. Nothing it does is
 scripted: an AI model decides when it moves, where it goes, and what it says. You can
