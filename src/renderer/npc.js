@@ -1,4 +1,4 @@
-/* global NpcSprite, NpcTurns */
+/* global NpcSprite, NpcTurns, NpcSpeech */
 // Ai-01's body: movement, depth, jumping, animation, speech, senses and controls.
 // What it does with the body is decided by the model (see brain.js); this file only
 // carries those decisions out. Depth z runs 0 (front, full size) to 1 (far
@@ -35,7 +35,7 @@ const st = {
   dir: 'front', walking: false, walkPhase: 0, idleFor: 0,
   target: null, // { x, z, done }
   controlled: false, typing: false, held: false,
-  alive: true, voice: true, camera: false,
+  alive: true, voice: true, camera: false, debugSpeech: false,
   brainOk: true, // false after a failed model call: fall back to simple wandering
   nextTick: 5, lastThought: 0,
   waveUntil: 0, spinUntil: 0, blinkAt: 2, mouthUntil: 0,
@@ -128,6 +128,7 @@ function update(dt) {
   } else if (st.mode === 'leaving' && !st.target) {
     st.mode = 'hidden';
     hideBubble();
+    if (audioCtx && audioCtx.state === 'running') audioCtx.suspend(); // let the output device sleep while Ai-01 is away
     api.gone();
   }
 
@@ -214,10 +215,53 @@ let speech = 0;
 let speechDone = Promise.resolve();
 
 // Speech debug log: localStorage.ai01DebugSpeech = '1', or AI01_DEBUG_SPEECH=1 (via prefs).
-let lastSpeechEnd = 0; // performance.now() when the voice last went quiet (0: never spoke)
 function slog(what, extra = {}) {
   if (!st.debugSpeech && localStorage.getItem('ai01DebugSpeech') !== '1') return;
   console.log('[speech]', JSON.stringify({ t: Math.round(performance.now()), what, ...extra }));
+}
+
+// The one helper for "is the voice busy": speaking or queued.
+const isSpeaking = () => window.speechSynthesis.speaking || window.speechSynthesis.pending;
+
+// One AudioContext for the page. A sleeping output device (USB and Bluetooth
+// especially) eats the first word(s) of whatever plays next, and on cmc's machine
+// it dozes after a few seconds. A 200 ms silent buffer is not enough to wake it
+// (the wake itself eats the buffer), so instead a zero-gain loop keeps the device
+// awake while Ai-01 is on screen; the device may sleep again once it is hidden.
+// Power cost: the output device stays on while Ai-01 is visible.
+let audioCtx = null;
+let keepAwake = null; // { source, gain } once the loop runs
+async function wakeAudio() {
+  if (!audioCtx) {
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    audioCtx.onstatechange = () => slog('ctxstate', { state: audioCtx.state, t2: Math.round(audioCtx.currentTime * 1000) });
+  }
+  if (audioCtx.state === 'suspended') await audioCtx.resume();
+  if (!keepAwake) {
+    const gain = audioCtx.createGain();
+    gain.gain.value = 0; // silence: only the device staying awake
+    const source = audioCtx.createBufferSource();
+    source.buffer = audioCtx.createBuffer(1, audioCtx.sampleRate, audioCtx.sampleRate); // 1 s of silence
+    source.loop = true;
+    source.connect(gain);
+    gain.connect(audioCtx.destination);
+    source.start();
+    keepAwake = { source, gain };
+    slog('keepawake', { state: audioCtx.state });
+  }
+}
+
+// getVoices() can come back empty until voiceschanged fires; wait for it (at most 1 s).
+let voicesReadyP = null;
+function voicesReady() {
+  if (!voicesReadyP) {
+    voicesReadyP = new Promise((resolve) => {
+      if (window.speechSynthesis.getVoices().length > 0) return resolve();
+      const timeout = setTimeout(resolve, 1000);
+      window.speechSynthesis.addEventListener('voiceschanged', () => { clearTimeout(timeout); resolve(); }, { once: true });
+    });
+  }
+  return voicesReadyP;
 }
 
 function pickVoice() {
@@ -225,54 +269,70 @@ function pickVoice() {
   return voices.find((v) => /david|mark|guy|daniel|alex|fred/i.test(v.name)) || voices[0] || null;
 }
 
-function speakAloud(text) {
-  const synth = window.speechSynthesis;
-  slog('cancel', { speaking: synth.speaking, pending: synth.pending });
-  synth.cancel();
-  if (!st.voice) return;
-  const utterance = new SpeechSynthesisUtterance(text);
-  const voice = pickVoice();
-  if (voice) utterance.voice = voice;
-  utterance.rate = 1.05;
-  utterance.pitch = 0.8;
-  const called = performance.now();
-  const head = text.slice(0, 24);
-  utterance.onstart = () => slog('onstart', { head, latency: Math.round(performance.now() - called) });
-  utterance.onend = () => { lastSpeechEnd = performance.now(); slog('onend', { head }); };
-  utterance.onerror = (e) => { lastSpeechEnd = performance.now(); slog('onerror', { head, error: e.error }); };
-  slog('speak', {
-    head,
-    silence: lastSpeechEnd ? Math.round(called - lastSpeechEnd) : null,
-    voices: synth.getVoices().length,
-    voice: voice ? voice.name : null,
-  });
-  synth.speak(utterance);
-}
+// Decides when a sentence may actually be spoken (cancel only when needed, a beat
+// after a real cancel, wake the device after a long silence): see src/core/speech.js.
+const speaker = NpcSpeech.create({
+  now: () => performance.now(),
+  setTimeout: (fn, ms) => setTimeout(fn, ms),
+  clearTimeout: (h) => clearTimeout(h),
+  isBusy: isSpeaking,
+  cancel: () => window.speechSynthesis.cancel(),
+  wake: wakeAudio,
+  onEvent: slog,
+  speak: async (text, hooks) => {
+    await voicesReady();
+    if (!hooks.isCurrent()) return; // replaced while waiting for voices: never start late
+    const synth = window.speechSynthesis;
+    const utterance = new SpeechSynthesisUtterance(text);
+    const voice = pickVoice();
+    if (voice) utterance.voice = voice;
+    utterance.rate = 1.05;
+    utterance.pitch = 0.8;
+    const called = performance.now();
+    const head = text.slice(0, 24);
+    utterance.onstart = () => { slog('onstart', { head, latency: Math.round(performance.now() - called) }); if (hooks.onstart) hooks.onstart(); };
+    utterance.onend = () => { slog('onend', { head }); if (hooks.onend) hooks.onend(); };
+    utterance.onerror = (e) => { slog('onerror', { head, error: e.error }); if (hooks.onerror) hooks.onerror(e); };
+    slog('speak', { head, voices: synth.getVoices().length, voice: voice ? voice.name : null, audio: audioCtx ? `${audioCtx.state}@${Math.round(audioCtx.currentTime * 1000)}` : 'none' });
+    synth.speak(utterance);
+  },
+});
 
 function hideBubble() {
   speech++;
   bubbleEl.hidden = true;
   slog('hide', { speaking: window.speechSynthesis.speaking });
-  window.speechSynthesis.cancel();
+  speaker.stop();
 }
 
 function say(text) {
   const id = ++speech;
   bubbleEl.hidden = false;
   bubbleEl.textContent = '';
-  speakAloud(text);
-  speechDone = (async () => {
-    for (let i = 1; i <= text.length && id === speech; i++) {
-      bubbleEl.textContent = text.slice(0, i);
-      st.mouthUntil = now + 0.15;
-      await sleep(28);
-    }
-    return id;
-  })();
-  speechDone.then(async () => {
-    await sleep(Math.max(3500, text.length * 70));
-    if (id === speech) bubbleEl.hidden = true;
-  });
+  let typing = false;
+  const startTyping = () => { // the bubble types along once the voice actually starts
+    if (typing || id !== speech) return;
+    typing = true;
+    speechDone = (async () => {
+      for (let i = 1; i <= text.length && id === speech; i++) {
+        bubbleEl.textContent = text.slice(0, i);
+        st.mouthUntil = now + 0.15;
+        await sleep(28);
+      }
+      return id;
+    })();
+    speechDone.then(async () => {
+      await sleep(Math.max(3500, text.length * 70));
+      if (id === speech) bubbleEl.hidden = true;
+    });
+  };
+  if (st.voice) {
+    speaker.say(text, { onstart: startTyping });
+    setTimeout(startTyping, 800); // in case onstart never fires
+  } else {
+    speaker.stop(); // speech just off: anything still playing stops now
+    startTyping(); // no voice: the bubble types at once
+  }
 }
 
 async function showThinking() {
@@ -301,7 +361,7 @@ async function play(actions) {
       st.spinUntil = now + 0.8;
       await sleep(800);
     } else if (a.type === 'leave') {
-      await speechDone;
+      await quiet(); // let a goodbye finish being said before walking off
       await sleep(1200);
       if (plan === st.plan) leave();
     }
@@ -311,7 +371,7 @@ async function play(actions) {
 // Wait until Ai-01 has finished saying its last reply (bubble typed out, voice quiet).
 async function quiet() {
   await speechDone;
-  for (let waited = 0; window.speechSynthesis.speaking && waited < 30000; waited += 150) await sleep(150);
+  for (let waited = 0; isSpeaking() && waited < 30000; waited += 150) await sleep(150);
 }
 
 let generation = 0; // bumped whenever the turn manager is cleared (reset, leaving)
@@ -407,6 +467,7 @@ function grabFrame() {
 // ---------- arriving and leaving ----------
 function arrive() {
   if (st.mode === 'active' || st.mode === 'entering') return;
+  wakeAudio(); // start the keep-awake loop now, so the device is up before the greeting
   if (st.mode === 'hidden') { st.z = FAR; st.x = rand(0.3, 0.7) * window.innerWidth; }
   if (st.camera) startCamera();
   // start from a clean slate: nothing held, nothing pressed, not in anyone's hands
@@ -422,7 +483,8 @@ function arrive() {
 
 function leave() {
   if (st.mode === 'hidden' || st.mode === 'leaving') return;
-  if (clearTurns()) hideBubble(); // the answer won't come; stop the thinking dots (a goodbye already spoken plays on)
+  if (clearTurns()) hideBubble(); // the answer won't come; stop the thinking dots
+  speaker.stop(); // sent away mid-sentence: stop at once, and nothing may start later
   release();
   stopCamera();
   st.plan++;
@@ -550,7 +612,7 @@ api.on('prefs', (prefs) => {
   st.mac = prefs.mac;
   st.voice = prefs.voice;
   st.debugSpeech = Boolean(prefs.debugSpeech);
-  if (!prefs.voice) window.speechSynthesis.cancel();
+  if (!prefs.voice) speaker.stop(); // muting mid-sentence stops at once
   if (prefs.camera !== st.camera) {
     st.camera = prefs.camera;
     if (!st.camera) stopCamera();
@@ -559,7 +621,7 @@ api.on('prefs', (prefs) => {
 });
 api.on('heard', (text) => {
   // ignore the microphone while it is talking: it would hear its own voice
-  if (st.mode !== 'active' || window.speechSynthesis.speaking) return;
+  if (st.mode !== 'active' || isSpeaking()) return;
   userTurn({ kind: 'heard', text });
 });
 api.on('reset', () => {
