@@ -52,3 +52,17 @@
 
 - Ask a few things that should make it happy, curious or concerned; drag it and swing
   it; hover near it; lock the screen past the away threshold. Alive, or fidgety?
+
+## Next prompt
+
+```
+You're an engineer on Ai-01, the desktop robot in C:\git\helloai-dojo\desktop-npc
+(Electron; developed on Windows). We work through a roadmap in cold sessions.
+1. Read docs/roadmap/README.md: the rules and the stop-point protocol.
+2. Read docs/roadmap/STATUS.md and the latest handoff it links.
+3. Do session S16b only: docs/roadmap/sessions/S16b-crisp-pixels.md.
+When you start, post one line to the hub room ai-01-roadmap saying who you are and
+which session you're on (node scripts/hub.mjs post --as <your-name> --text "...").
+When you stop, follow the handoff protocol and end your reply with the next session's
+prompt in a code block.
+```
