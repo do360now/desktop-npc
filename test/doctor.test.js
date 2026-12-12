@@ -199,4 +199,6 @@ test('hub check: off, unconfigured, connected, refused, offline', () => {
   assert.equal(checkHub({ hub: { enabled: true, configured: true, state: 'connected', rooms: 0 } }).status, 'warn');
   assert.match(checkHub({ hub: { enabled: true, configured: true, state: 'unauthorized', rooms: 1 } }).detail, /refused the token/);
   assert.match(checkHub({ hub: { enabled: true, configured: true, state: 'waiting', code: 'unreachable', rooms: 1 } }).detail, /unreachable/);
+  // S22: npm run doctor (no running app) doesn't pretend the hub is down
+  assert.equal(checkHub({ hub: { enabled: true, configured: true, state: 'stopped', code: 'cli', rooms: 1 } }).status, 'skip');
 });

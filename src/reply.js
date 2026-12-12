@@ -9,10 +9,12 @@
   else root.Reply = factory();
 })(typeof self !== 'undefined' ? self : this, function () {
   const LIMITS = Object.freeze({ maxActions: 8, maxSayChars: 600, minNext: 15, maxNext: 180, defaultNext: 45, maxRememberChars: 140,
-    minRemindSeconds: 30, maxRemindSeconds: 7 * 24 * 3600, maxRemindChars: 120 });
+    minRemindSeconds: 30, maxRemindSeconds: 7 * 24 * 3600, maxRemindChars: 120, maxPostChars: 1000 });
   // remind (S18) is not a body action: validateReply() takes it out of actions and returns it
   // as reminder, for main to schedule.
-  const ACTION_TYPES = Object.freeze(['move', 'jump', 'wave', 'spin', 'leave', 'remind']);
+  // post (S22) is not a body action either: it comes back as post, an answer to a hub room
+  // that main only offers; nothing is posted until the user confirms it.
+  const ACTION_TYPES = Object.freeze(['move', 'jump', 'wave', 'spin', 'leave', 'remind', 'post']);
   // How Ai-01 feels, shown in its lens (S16). Most replies are neutral.
   const MOODS = Object.freeze(['neutral', 'happy', 'curious', 'sleepy', 'surprised', 'concerned']);
   const USER_TURNS = ['typed', 'heard'];
@@ -53,10 +55,12 @@
   }
 
   // obj: what extractJson() returned. kind: the event being answered
-  // ('typed' | 'heard' | 'tick' | 'back' | 'hub'). Returns { ok: true, say, actions, next, mood,
-  // remember, reminder, fixes }; reminder is null or { seconds, text }
+  // ('typed' | 'heard' | 'tick' | 'back' | 'hub'). rooms: the hub rooms the user watches, the
+  // only ones a post may name (S22). Returns { ok: true, say, actions, next, mood, remember,
+  // reminder, post, fixes }; reminder is null or { seconds, text }; post is null or
+  // { room, text } (room '' means the room of the latest notice)
   // or { ok: false, reason }. fixes lists what had to be repaired.
-  function validateReply(obj, { kind } = {}) {
+  function validateReply(obj, { kind, rooms = [] } = {}) {
     if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return { ok: false, reason: 'the reply is not an object' };
     if (typeof obj.say !== 'string') return { ok: false, reason: 'say is missing or not a string' };
     // A long list of bad actions must not create an unbounded log or echo model text.
@@ -70,6 +74,7 @@
 
     const actions = [];
     let reminder = null;
+    let post = null;
     const given = Array.isArray(obj.actions) ? obj.actions : [];
     if (given !== obj.actions) fixes.add('defaulted actions');
     for (const a of given) {
@@ -111,6 +116,19 @@
         reminder = { seconds, text: shorten(text, LIMITS.maxRemindChars) };
         if (reminder.text !== text) fixes.add('shortened remind');
         continue;
+      } else if (a.type === 'post') {
+        // Only when the user asked, and only to a room they watch. A hub message never
+        // gets here (dropped above), so a room can't make Ai-01 post anything.
+        if (!USER_TURNS.includes(kind)) { fixes.add('dropped unsolicited post'); continue; }
+        if (post) { fixes.add('dropped extra post'); continue; }
+        const text = typeof a.text === 'string' ? a.text.replace(/\s+/g, ' ').trim() : '';
+        if (!text) { fixes.add('dropped invalid post'); continue; }
+        const asked = typeof a.room === 'string' ? a.room.trim().replace(/^#/, '').toLowerCase() : '';
+        const room = asked ? (rooms || []).find((r) => String(r).toLowerCase() === asked) : '';
+        if (room === undefined) { fixes.add('dropped post to an unwatched room'); continue; }
+        post = { room, text: shorten(text, LIMITS.maxPostChars) };
+        if (post.text !== text) fixes.add('shortened post');
+        continue;
       }
       actions.push(action);
     }
@@ -143,16 +161,16 @@
       remember = shorten(remember, LIMITS.maxRememberChars);
     }
 
-    return { ok: true, say, actions, next, mood, remember, reminder, fixes: [...fixes] };
+    return { ok: true, say, actions, next, mood, remember, reminder, post, fixes: [...fixes] };
   }
 
-  // Raw model text to a validated reply ({ say, actions, next, mood, remember, reminder, fixes }),
-  // or null when there is nothing usable in it.
+  // Raw model text to a validated reply ({ say, actions, next, mood, remember, reminder, post,
+  // fixes }), or null when there is nothing usable in it.
   function parseReply(raw, opts) {
     const result = validateReply(extractJson(raw), opts);
     if (!result.ok) return null;
-    const { say, actions, next, mood, remember, reminder, fixes } = result;
-    return { say, actions, next, mood, remember, reminder, fixes };
+    const { say, actions, next, mood, remember, reminder, post, fixes } = result;
+    return { say, actions, next, mood, remember, reminder, post, fixes };
   }
 
   return { LIMITS, ACTION_TYPES, MOODS, extractJson, validateReply, parseReply };

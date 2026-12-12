@@ -9,6 +9,7 @@
     "mood": "neutral",
     "remember": "The user's name is Sam.",
     "reminder": null,
+    "post": null,
     "fixes": []
   }
 }

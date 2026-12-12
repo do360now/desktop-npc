@@ -25,6 +25,7 @@
     "mood": "curious",
     "remember": "",
     "reminder": null,
+    "post": null,
     "fixes": [
       "moved hub walk to the front"
     ]

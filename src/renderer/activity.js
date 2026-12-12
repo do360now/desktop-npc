@@ -9,7 +9,7 @@ const PRESENCE = {
   away: 'away (Ai-01 has stopped thinking)',
 };
 const REASON = { idle: 'no keyboard or mouse', locked: 'screen locked', asleep: 'computer asleep' };
-const EVENT = { typed: 'typed', heard: 'heard', tick: 'tick', back: 'welcome back' };
+const EVENT = { typed: 'typed', heard: 'heard', tick: 'tick', back: 'welcome back', hub: 'hub notice', post: 'posted to hub' };
 
 function cell(text, cls) {
   const td = document.createElement('td');

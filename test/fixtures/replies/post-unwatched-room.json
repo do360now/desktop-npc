@@ -1,0 +1,17 @@
+{
+  "name": "post-unwatched-room",
+  "kind": "heard",
+  "raw": "{\"say\":\"Posting.\",\"actions\":[{\"type\":\"post\",\"x\":0,\"depth\":0,\"seconds\":0,\"text\":\"hi\",\"room\":\"secret-room\"}],\"next_check_seconds\":30,\"mood\":\"neutral\",\"remember\":\"\"}",
+  "expect": {
+    "say": "Posting.",
+    "actions": [],
+    "next": 30,
+    "mood": "neutral",
+    "remember": "",
+    "reminder": null,
+    "post": null,
+    "fixes": [
+      "dropped post to an unwatched room"
+    ]
+  }
+}

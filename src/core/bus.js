@@ -23,6 +23,7 @@
 // |            |   state: connecting|connected|waiting|stopped|unauthorized               |
 // |            | { room, seq, reason, held: true } a message deserves telling (never text) |
 // |            | { id, room, count, told: true } Ai-01 was sent to tell about it            |
+// |            | { room, seq, posted: true, ok, code, ms } the user's confirmed answer (S22) |
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();
   else root.NpcBus = factory();

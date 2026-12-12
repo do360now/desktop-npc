@@ -16,6 +16,10 @@ contextBridge.exposeInMainWorld('npc', {
   speech: (info) => ipcRenderer.send('npc:speech', info), // S20: { id, started | ended, engine } for the bus
   reminderAct: (id, what) => ipcRenderer.invoke('reminder:act', id, what), // S18 chips: 'snooze' | 'done'
   hubDone: () => ipcRenderer.send('npc:hub-done'), // S21: a hub notice was told (or dropped)
+  hubAct: (what, room) => ipcRenderer.invoke('hub:act', what, room), // S22 chips: 'open' | 'mute'
+  hubPropose: (text) => ipcRenderer.invoke('hub:propose', text), // S22: /reply or @room -> an offer to confirm
+  hubPost: (id) => ipcRenderer.invoke('hub:post', id), // S22: the user said yes
+  hubCancel: (id) => ipcRenderer.invoke('hub:cancel', id),
   // main -> overlay
   on: (channel, handler) => {
     if (!['summon', 'dismiss', 'talk', 'prefs', 'heard', 'note', 'controls', 'blur', 'reset', 'retry', 'presence', 'look', 'voice-progress', 'voice-status', 'cue', 'stop-talking', 'reminder', 'step-out', 'hub'].includes(channel)) return;

@@ -223,7 +223,9 @@ function checkHub(ctx) {
   if (!h || !h.enabled) return result('hub', label, 'skip', 'Off. Turn it on in the tray: Hub > Hub settings...');
   if (!h.configured) return result('hub', label, 'warn', 'On, but the address or token is missing.', 'Fill in Hub > Hub settings... in the tray.');
   const rooms = `${h.rooms} room${h.rooms === 1 ? '' : 's'} watched`;
-  if (h.state === 'connected') return result('hub', label, h.rooms ? 'ok' : 'warn', `Connected, listening only; ${rooms}.`, h.rooms ? '' : 'Pick rooms to watch in Hub > Hub settings...');
+  // npm run doctor runs without the app: the connection is only checked from the tray
+  if (h.code === 'cli') return result('hub', label, 'skip', `Set up; ${rooms}. The connection is checked from the tray while Ai-01 runs.`);
+  if (h.state === 'connected') return result('hub', label, h.rooms ? 'ok' : 'warn', `Connected; posts only what you confirm; ${rooms}.`, h.rooms ? '' : 'Pick rooms to watch in Hub > Hub settings...');
   if (h.state === 'unauthorized') return result('hub', label, 'warn', 'The hub refused the token.', 'Paste the current token in Hub > Hub settings...');
   return result('hub', label, 'warn', `Not connected (${h.code || h.state}); Ai-01 keeps retrying. ${rooms}.`, 'Check that the hub is running and the address is right.');
 }

@@ -46,7 +46,7 @@
   // The only fields an entry may have. Anything else handed to add() is dropped, so
   // text can't slip in by accident.
   const FIELDS = ['at', 'kind', 'role', 'provider', 'model', 'ms', 'ok', 'code', 'image', 'clip', 'inTokens', 'outTokens'];
-  const KINDS = ['typed', 'heard', 'tick', 'back'];
+  const KINDS = ['typed', 'heard', 'tick', 'back', 'hub', 'post']; // post (S22): an answer posted to a hub room, not a brain call
 
   function clean(raw, now) {
     return {
@@ -98,6 +98,7 @@
         const entry = clean(raw || {}, now());
         entries.push(entry);
         if (entries.length > cap) entries.splice(0, entries.length - cap);
+        if (entry.kind === 'post') return entry; // listed, but not a brain call: not in the totals
         day.push({ at: entry.at, ok: entry.ok, code: entry.code, image: entry.image, inTokens: entry.inTokens, outTokens: entry.outTokens });
         prune(now());
         return entry;
@@ -116,8 +117,13 @@
   // S20: the log as a bus subscriber: one entry per `reply` event. clean() keeps only
   // FIELDS, so the reply's other metadata (id, actions, mood) never lands in the list.
   // Returns off().
+  // S22: a post to a hub room is listed too, as the room and whether it went (never the text).
   function subscribe(bus, log) {
-    return bus.on('reply', (r) => log.add(r));
+    const offReply = bus.on('reply', (r) => log.add(r));
+    const offHub = bus.on('hub', (h) => {
+      if (h && h.posted) log.add({ kind: 'post', role: 'main', provider: 'hub', model: String(h.room || ''), ms: h.ms, ok: h.ok, code: h.code });
+    });
+    return () => { offReply(); offHub(); };
   }
 
   return { CAP, FIELDS, roleFor, resolveRole, usageFrom, createLog, failed, subscribe };

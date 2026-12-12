@@ -1,4 +1,4 @@
-/* global NpcSprite, NpcPixels, NpcTurns, NpcSpeech, NpcBreaker, NpcFrames, NpcCommands, NpcStatus, NpcAudioFx, NpcChips */
+/* global NpcSprite, NpcPixels, NpcTurns, NpcSpeech, NpcBreaker, NpcFrames, NpcCommands, NpcStatus, NpcAudioFx, NpcChips, NpcCourier */
 // Ai-01's body: movement, depth, jumping, animation, speech, senses and controls.
 // What it does with the body is decided by the model (see brain.js); this file only
 // carries those decisions out. Depth z runs 0 (front, full size) to 1 (far
@@ -68,6 +68,7 @@ const st = {
   spokeAt: -Infinity, // last moment its voice or an effect was playing (S14)
   prop: null, // what it holds in its claw: null | 'clock' | 'envelope' (S18)
   reminder: null, // the reminder on show: { id, satDown }, while its chips are up (S18)
+  hub: null, // the hub notice on show: { room, shown }, while Ai-01 holds the envelope (S22)
 };
 const MOOD_HOLD = 20; // seconds a mood shows before easing back to neutral
 const GLANCE_EVERY = 0.3; // seconds between glance changes
@@ -655,6 +656,7 @@ async function ask({ id, event, after }) {
   if (hub) {
     if (play) presentHub(event, result);
     else if (st.mode === 'active') showNote(event.fallback); // cut short by the user: still say there was something
+    if (!st.hub?.shown) endHub(); // nothing on show: put the envelope away
     api.hubDone();
   } else if (play) present(tick, result);
   if (start) ask(start);
@@ -693,9 +695,10 @@ function present(tick, result) {
   if (tick && st.reminder) return; // a reminder is on show: don't talk or wander over it
   if (result.ok) setMood(result.mood);
   if (!tick && result.ok) sfx('blip');
-  if (result.say) say(result.say);
+  if (!tick && result.postOffer) showPostOffer(result.postOffer); // S22: "tell the room ...": the exact text, to confirm
+  else if (result.say) say(result.say);
   else if (!tick) hideBubble();
-  if (!tick && result.ok && result.say) setChips(NpcChips.forReply(result.say)); // a long answer: Copy
+  if (!tick && result.ok && result.say && !result.postOffer) setChips(NpcChips.forReply(result.say)); // a long answer: Copy
   // the time the harness set, whatever the reply says, so a wrong one shows (S18)
   if (result.reminderAt) showNote(`Reminder set for ${dueLabel(result.reminderAt)}`);
   else if (result.reminderAt === 0) showNote("I couldn't set that reminder (too many waiting)");
@@ -704,8 +707,8 @@ function present(tick, result) {
 }
 
 // A hub notice answered (S21): the summary in the bubble, the room under it. The brain's
-// actions were already cut to walk-to-the-front, wave and hop (reply.js). A failed brain
-// gives the plain line main sent; a summary of "" (not worth telling) only shows the note.
+// actions were already cut to walk-to-the-front, wave and hop (reply.js). A failed brain,
+// or a summary of "", gives the plain line main sent.
 function presentHub(event, result) {
   if (result.error?.code !== 'gone') { // 'gone': main no longer held the notice, not the brain failing
     breaker.report(result);
@@ -713,12 +716,71 @@ function presentHub(event, result) {
   }
   if (st.mode !== 'active') return;
   if (result.ok) setMood(result.mood);
-  const text = result.ok ? result.say : event.fallback;
-  showNote(text ? `From the hub: ${event.room}` : event.fallback, 10);
-  if (!text) return;
+  // S22: the room already passed hubpolicy, so it always arrives: an empty summary ("not
+  // worth telling") gives main's plain line, with the envelope and chips all the same
+  const text = (result.ok && result.say) || event.fallback;
+  showNote(`From the hub: ${event.room}`, 10);
   sfx('blip');
-  say(text);
+  say(text, { hold: 20000 });
+  // S22: the courier's chips, made here from the room name main sent: Open room, Mute, Reply
+  setChips(NpcChips.forHub(event.room));
+  st.hub = { room: event.room, shown: true };
   play(result.ok ? result.actions || [] : [{ type: 'wave' }]);
+}
+
+function endHub() {
+  st.hub = null;
+  if (st.prop === 'envelope') st.prop = null;
+}
+
+// ---------- answering a room (S22) ----------
+// main made the offer: { id, room, text, until } with the text exactly as it will be posted,
+// or { error }. Nothing is posted until Post is clicked, or "yes" typed or said in time.
+let postOffer = null; // { id, until (ms), room }
+
+function showPostOffer(offer) {
+  if (!offer) return;
+  if (offer.error) { say(offer.error); return; }
+  postOffer = { id: offer.id, room: offer.room, until: offer.until };
+  const words = `Post this to ${offer.room}? "${offer.text}"`;
+  speech++; // the confirmation replaces whatever was in the bubble, and isn't spoken word for word
+  speaker.stop();
+  if (st.voice) speaker.say(`Post this to ${offer.room}?`);
+  bubbleEl.hidden = false;
+  bubbleEl.textContent = words;
+  setChips(NpcChips.forPost(offer.id));
+  const id = speech;
+  sleep(Math.max(0, offer.until - Date.now())).then(() => {
+    if (postOffer?.id !== offer.id) return;
+    postOffer = null;
+    if (id === speech) { bubbleEl.hidden = true; showNote('Not posted (no answer in 30 seconds)'); }
+  });
+}
+
+async function answerPost(yes) {
+  const offer = postOffer;
+  if (!offer) return false;
+  postOffer = null;
+  chips = [];
+  if (!yes) {
+    api.hubCancel(offer.id);
+    hideBubble();
+    showNote('Not posted');
+    return true;
+  }
+  showChip('Posting...');
+  const r = await api.hubPost(offer.id);
+  say(r?.say || "Something went wrong, so nothing was posted.");
+  if (r?.ok) setMood('happy');
+  return true;
+}
+
+// A "yes" or "no" typed or said while an offer shows answers it; anything else goes on.
+function answersOffer(text) {
+  if (!postOffer || Date.now() > postOffer.until) return false;
+  if (NpcCourier.isYes(text)) { answerPost(true); return true; }
+  if (NpcCourier.isNo(text)) { answerPost(false); return true; }
+  return false;
 }
 
 // Something the user typed or said. Returns the turn manager's decision.
@@ -762,6 +824,8 @@ function chipsShowing() {
 function syncChips() {
   const show = chipsShowing();
   if (!show && st.reminder?.shown) endReminder();
+  if (!show && st.hub?.shown) endHub();
+  if (!show && postOffer && chips.some((c) => c.kind === 'post')) { api.hubCancel(postOffer.id); postOffer = null; } // the offer was hidden: it's off
   if (chipsEl.hidden === !show) return;
   chipsEl.hidden = !show;
   if (show) return;
@@ -778,6 +842,20 @@ async function useChip(chip, button) {
     api.copy(chip.arg);
     button.textContent = 'Copied';
     button.disabled = true;
+    return;
+  }
+  if (chip.kind === 'post' || chip.kind === 'cancel') { answerPost(chip.kind === 'post'); return; }
+  if (chip.kind === 'open' || chip.kind === 'mute') {
+    const r = await api.hubAct(chip.kind, chip.arg); // main checks the room and builds the address
+    button.disabled = true;
+    if (chip.kind === 'mute') button.textContent = r?.ok ? 'Muted' : 'Not muted';
+    else showNote(r?.ok ? `Opening ${chip.arg} in your browser` : "I couldn't open the hub page");
+    return;
+  }
+  if (chip.kind === 'reply') {
+    hideBubble();
+    openInput();
+    if (st.typing) { inputEl.value = `@${chip.arg} `; inputEl.setSelectionRange(inputEl.value.length, inputEl.value.length); }
     return;
   }
   const id = chip.arg;
@@ -867,7 +945,7 @@ function queueHub(n) {
   deliverHub();
 }
 
-const hubFree = () => st.mode === 'active' && st.presence !== 'away' && !turns.busy() && !st.reminder
+const hubFree = () => st.mode === 'active' && st.presence !== 'away' && !turns.busy() && !st.reminder && !st.hub && !postOffer
   && !st.typing && !st.held && !isSpeaking() && bubbleEl.hidden;
 
 async function deliverHub() {
@@ -878,13 +956,15 @@ async function deliverHub() {
       while (!hubFree()) await sleep(400);
       const n = hubQueue.shift();
       const plan = ++st.plan;
+      st.prop = 'envelope'; // S22: it comes holding the message
+      st.hub = { room: n.room, shown: false };
       if (!st.controlled) {
         await moveTo(clamp(st.x, 0.08 * window.innerWidth, 0.92 * window.innerWidth), 0);
-        if (st.mode !== 'active' || plan !== st.plan) { hubQueue.unshift(n); continue; } // interrupted: try again when free
+        if (st.mode !== 'active' || plan !== st.plan) { endHub(); hubQueue.unshift(n); continue; } // interrupted: try again when free
       }
       st.dir = 'front';
       const start = turns.tick({ kind: 'hub', hub: n.id, room: n.room, fallback: n.fallback });
-      if (!start) { hubQueue.unshift(n); continue; }
+      if (!start) { endHub(); hubQueue.unshift(n); continue; }
       await ask(start);
     }
   } finally {
@@ -1163,6 +1243,15 @@ async function runCommand({ command, question }) {
   }
 }
 
+// /reply ... or @room ... (S22): main parses it against the watched rooms and makes the
+// offer; an @ that names no watched room is an ordinary message after all.
+async function proposeTyped(text) {
+  const offer = await api.hubPropose(text);
+  if (offer === null) { sendTyped({ kind: 'typed', text }); return; }
+  inputEl.value = '';
+  showPostOffer(offer);
+}
+
 inputEl.addEventListener('input', dropClipOffer); // the text changed: the offer is off
 
 window.addEventListener('keydown', (e) => {
@@ -1177,8 +1266,10 @@ window.addEventListener('keydown', (e) => {
         sendTyped({ kind: 'typed', text: offer.question, shared: 'clipboard', clip: offer.clip });
         return;
       }
+      if (text && answersOffer(text)) { inputEl.value = ''; return; } // "yes" to a post offer (S22)
       const command = NpcCommands.parse(text);
       if (command) runCommand(command);
+      else if (/^(\/reply\b|@\S)/i.test(text)) proposeTyped(text);
       else if (text) sendTyped({ kind: 'typed', text });
     } else if (e.key === 'Escape') {
       if (clipOffer) dropClipOffer(); // Esc cancels the preview; the box stays open
@@ -1282,6 +1373,7 @@ api.on('heard', (text) => {
   // after: the recognizer hands over a phrase only once it has ended, so its own last
   // words can arrive just after it stopped
   if (st.mode !== 'active' || isSpeaking() || now - st.spokeAt < SELF_TAIL) return;
+  if (answersOffer(text)) return; // "yes" said to a post offer (S22)
   userTurn({ kind: 'heard', text });
 });
 // Push to talk (S15): the microphone is open now (chirp), and it stops talking when pressed.

@@ -1,0 +1,18 @@
+{
+  "name": "post-typed",
+  "kind": "typed",
+  "raw": "{\"say\":\"Here is what I will post. Post it?\",\"actions\":[{\"type\":\"post\",\"x\":0,\"depth\":0,\"seconds\":0,\"text\":\"  thanks,\\n I'll test it tonight \",\"room\":\"\"}],\"next_check_seconds\":60,\"mood\":\"happy\",\"remember\":\"\"}",
+  "expect": {
+    "say": "Here is what I will post. Post it?",
+    "actions": [],
+    "next": 60,
+    "mood": "happy",
+    "remember": "",
+    "reminder": null,
+    "post": {
+      "room": "",
+      "text": "thanks, I'll test it tonight"
+    },
+    "fixes": []
+  }
+}

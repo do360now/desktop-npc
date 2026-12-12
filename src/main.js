@@ -22,6 +22,7 @@ const WinCtx = require('./core/winctx.js');
 const { createWindowWatch, helperCommand } = require('./windows.js');
 const Hub = require('./hub.js');
 const HubPolicy = require('./core/hubpolicy.js');
+const Courier = require('./core/courier.js');
 
 const HOTKEY_SUMMON = 'Control+Alt+N';
 const HOTKEY_TALK = 'Control+Alt+T';
@@ -452,6 +453,8 @@ function loadMemory() {
   memory.enabled = data.enabled !== false;
   memory.notes = Memory.clean(data.notes);
   brain.useMemory(() => (memory.enabled ? Memory.promptBlock(memory.notes) : ''));
+  // S22: the rooms a spoken "tell the room ..." may answer (user turns only; brain.js)
+  brain.useHubRooms(() => (hubConfigured() ? { rooms: hubRoomNames(), last: hubLast } : null));
 }
 
 function saveMemory() {
@@ -997,6 +1000,10 @@ ipcMain.handle('npc:chat', async (_e, event, body, requestId) => {
     if (result.ok) rememberNote(result.remember); // reply.js already dropped it on non-user turns
     // likewise only from the user; the overlay shows the real due time under the bubble
     if (result.ok && result.reminder) result.reminderAt = setReminder(result.reminder);
+    // likewise only from the user, and never posted from here: the overlay shows the exact
+    // text and room with Post and Cancel (S22)
+    if (result.ok && result.post) result.postOffer = offerPost(result.post.room || hubLast, result.post.text);
+    delete result.post;
     delete result.usage; // the overlay doesn't need these
     delete result.image;
     delete result.remember;
@@ -1441,7 +1448,7 @@ ipcMain.handle('apps:save', (_e, form) => {
 });
 
 // ---- the hub (S21): listen to HelloAI Hub rooms, tell the user when one needs them ----
-// Off until configured. Listen only: Ai-01 joins nothing and posts nothing. The token is
+// Off until configured. Ai-01 joins nothing and posts only what the user confirmed (S22). The token is
 // kept with the API keys (saveKey('hub', ...)), never logged, never in a report or export.
 // Room text is untrusted: it stays in main (hubNotes) until the brain summarises it, and
 // reply.js lets a hub turn only walk to the front, wave and hop.
@@ -1455,6 +1462,8 @@ const hubAuthors = HubPolicy.createAuthors();
 const hubGate = HubPolicy.createGate();
 const hubNotes = new Map(); // id -> { room, from, text, count }: waiting for the overlay to ask about it
 let hubNoteId = 0;
+let hubLast = ''; // the room of the latest notice: where /reply and "tell the room" go (S22)
+const hubConfirm = Courier.createConfirm(); // S22: one answer waiting for the user's yes
 
 function loadHubCfg() {
   hubStore = jsonStore(path.join(app.getPath('userData'), 'hub.json'), HUB_DEFAULTS);
@@ -1522,6 +1531,7 @@ function pumpHub() {
     hubNotes.set(id, { room, from: item.from, text: item.text, count });
     if (hubNotes.size > 10) hubNotes.delete(hubNotes.keys().next().value);
     bus.emit('hub', { id, room, count, told: true });
+    hubLast = room;
     if (!present) summon({ auto: true });
     // the overlay gets the room and a plain fallback line, never the message text
     const who = String(item.from).split('@')[0].replace(/^guest-/, '');
@@ -1530,6 +1540,72 @@ function pumpHub() {
   const at = hubGate.nextAt();
   if (at !== null && !blocked) hubTimer = setTimeout(pumpHub, Math.max(1000, at - Date.now()));
 }
+
+// ---- answering a room (S22): nothing is posted without the user's yes ----
+const hubRoomNames = () => Object.keys(hubCfg.rooms);
+
+// An answer for the user to confirm: { id, room, text (word for word, as it will be posted),
+// until } for the overlay, or { error } it says instead.
+function offerPost(room, text) {
+  if (!hubConfigured()) return { error: "I'm not connected to a hub. Set it up under Hub settings in my tray menu." };
+  const name = Courier.findRoom(room, hubRoomNames());
+  if (!name) return { error: hubRoomNames().length ? "Which room? Say or type its name, for example /reply ai-01-roadmap thanks." : "I'm not watching any hub room. Choose some in Hub settings." };
+  const offer = hubConfirm.propose({ room: name, text: Courier.format(hubCfg.me, String(text).slice(0, Courier.MAX_CHARS)) });
+  return { id: offer.id, room: offer.room, text: offer.text, until: offer.until };
+}
+
+// Post a confirmed answer as Ai-01's hub identity. The web UI posts without joining; if
+// this hub wants members, join that one room and try once more.
+async function postToHub(room, text) {
+  const started = Date.now();
+  try {
+    let res;
+    try {
+      res = await hub.request('room.post', { room, text, reply_to: null });
+    } catch (error) {
+      if (!/join|member/i.test(error.message)) throw error;
+      await hub.request('room.join', { room });
+      res = await hub.request('room.post', { room, text, reply_to: null });
+    }
+    console.log(`[hub] posted #${res?.seq ?? '?'} to ${room}`); // never the text
+    bus.emit('hub', { room, seq: Number(res?.seq) || null, posted: true, ok: true, ms: Date.now() - started });
+    return { ok: true };
+  } catch (error) {
+    console.warn(`[hub] post to ${room} failed: ${error.message}`);
+    bus.emit('hub', { room, posted: true, ok: false, code: 'post', ms: Date.now() - started });
+    return { ok: false };
+  }
+}
+
+// The overlay's courier chips and commands. Room names are checked against the settings
+// here, whatever the overlay sends.
+ipcMain.handle('hub:act', (_e, what, room) => {
+  const name = Courier.findRoom(room, hubRoomNames());
+  if (!name) return { ok: false };
+  if (what === 'mute') { setHubRoom(name, { mute: true }); return { ok: true }; }
+  if (what === 'open') {
+    const url = Courier.roomUrl(hubCfg.url, name, hubRoomNames());
+    if (!url) return { ok: false };
+    shell.openExternal(url);
+    return { ok: true };
+  }
+  return { ok: false };
+});
+// Typed: /reply ..., or @room ... from the Reply chip. null: an ordinary message after all.
+ipcMain.handle('hub:propose', (_e, typed) => {
+  const parsed = Courier.parseTyped(String(typed || ''), hubRoomNames(), hubLast);
+  if (!parsed) return null;
+  if (parsed.error) return { error: parsed.error };
+  return offerPost(parsed.room, parsed.text);
+});
+ipcMain.handle('hub:post', async (_e, id) => {
+  const offer = hubConfirm.take(String(id));
+  if (!offer) return { ok: false, say: "That one isn't waiting any more (cancelled, replaced or 30 seconds passed), so I didn't post it." };
+  if (!hub || hubState.state !== 'connected') return { ok: false, say: "I couldn't reach the hub, so nothing was posted." };
+  const r = await postToHub(offer.room, offer.text);
+  return r.ok ? { ok: true, say: `Posted to ${offer.room}.` } : { ok: false, say: `The hub didn't take it, so nothing was posted to ${offer.room}.` };
+});
+ipcMain.handle('hub:cancel', (_e, id) => hubConfirm.cancel(String(id)));
 
 function setHubRoom(room, change) {
   if (!hubCfg.rooms[room]) return;
@@ -1631,6 +1707,8 @@ function watchPresence() {
 // ---- electron . --doctor ----
 async function doctorCli(alone) {
   loadBrainCfg();
+  loadHubCfg(); // S22: without it the hub check always said "Off"
+  hubState = { state: 'stopped', code: 'cli' }; // not connected here: doctor.js says so plainly
   if (alone) {
     registerHotkeys([[HOTKEY_SUMMON, () => {}], [HOTKEY_TALK, () => {}], [HOTKEY_LISTEN, () => {}]]);
     globalShortcut.unregisterAll();

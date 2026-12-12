@@ -15,6 +15,7 @@
     "mood": "neutral",
     "remember": "",
     "reminder": null,
+    "post": null,
     "fixes": [
       "dropped leave on hub",
       "dropped remind on hub",

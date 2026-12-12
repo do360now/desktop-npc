@@ -125,10 +125,26 @@ test('the activity panel as a subscriber records replies as S11 expects', () => 
   assert.equal(log.size, 2);
 });
 
-test('a hub or reminder input kind shows as "other" in the activity list', () => {
+test('a hub notice shows as hub, a reminder kind as "other" in the activity list', () => {
   const bus = quiet();
   const log = Activity.createLog();
   Activity.subscribe(bus, log);
   bus.emit('reply', { id: 'h', ok: true, kind: 'hub', at: 1 });
-  assert.equal(log.list()[0].kind, 'other');
+  bus.emit('reply', { id: 'r', ok: true, kind: 'reminder', at: 2 });
+  assert.deepEqual(log.list().map((e) => e.kind), ['other', 'hub']);
+});
+
+test('a post to a hub room (S22) is listed by room, never its text, and is not a brain call', () => {
+  const bus = quiet();
+  const log = Activity.createLog();
+  Activity.subscribe(bus, log);
+  bus.emit('hub', { state: 'connected' }); // connection changes are not listed
+  bus.emit('hub', { room: 'ai-01-features', seq: 9, posted: true, ok: true, ms: 120, text: 'secret words' });
+  const [entry] = log.list();
+  assert.equal(log.size, 1);
+  assert.equal(entry.kind, 'post');
+  assert.equal(entry.model, 'ai-01-features');
+  assert.equal(entry.ok, true);
+  assert.ok(!JSON.stringify(entry).includes('secret'));
+  assert.equal(log.totals().day.calls, 0);
 });
