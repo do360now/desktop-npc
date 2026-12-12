@@ -33,6 +33,8 @@
     limited: { lens: hex('#2a9ba1'), hi: hex('#86c9cc'), lo: hex('#0f565d') },
     offline: { lens: hex('#ffad33'), hi: hex('#ffe3a6'), lo: hex('#a35f0e') },
   };
+  const SEAT = 4; // how much lower the body sits when seated
+  const clampLook = (v) => Math.max(-1, Math.min(1, Math.round(v || 0)));
   const mix = (a, b, k) => a.map((v, i) => Math.round(v + (b[i] - v) * k));
   const STEPS = 8; // status.t runs 0..STEPS-1; the renderer quantises time to it
   const SWEEP = [0, 1, 2, 3, 3, 2, 1, 0]; // thinking: the scan line goes there and back
@@ -52,19 +54,41 @@
     if (s.light) g.px(x, y, s.light);
   }
 
-  // The lens rectangle (x, y, w, h), in the health colours, with the thinking scan line.
-  function lens(g, p, x, y, w, h) {
+  // Moods (S16) shape the lens; status sets its colour; lensGlow its brightness.
+  const MOODS = ['neutral', 'happy', 'curious', 'sleepy', 'surprised', 'concerned'];
+  // Where the lens sits for a mood, from its neutral rectangle and its housing.
+  function lensBox(mood, box, housing) {
+    if (mood === 'surprised') return { x: housing.x, y: housing.y, w: housing.w, h: box.h + 1 }; // wide open
+    if (mood === 'curious') return { ...box, y: box.y - 1, h: box.h + 1 }; // a little bigger
+    return box;
+  }
+
+  // The lens rectangle (x, y, w, h), in the health colours, with the thinking scan line,
+  // then cut to the mood's shape. hiAt: the column of the highlight.
+  function lens(g, p, x, y, w, h, hiAt = x) {
     const status = p.status || {};
-    const L = LENS[status.health] || LENS.ok;
+    let L = LENS[status.health] || LENS.ok;
+    if (p.dim) L = { lens: mix(L.lens, L.lo, 0.45), hi: mix(L.hi, L.lens, 0.5), lo: L.lo };
     if (p.blink) { g.rect(x + (w > 2 ? 0 : 1), y + 1, w > 2 ? w : 1, 1, L.lo); return; }
     // talking: a flash per syllable; with a real voice (S14) lensGlow 0..1 follows its loudness
     const lit = typeof p.lensGlow === 'number' ? mix(L.lens, L.hi, Math.min(1, Math.max(0, p.lensGlow))) : p.mouth ? L.hi : L.lens;
     g.rect(x, y, w, h, lit);
     if (w > 2) g.rect(x + 1, y + 1, w - 2, 1, L.lo); else g.px(x + 1, y + h - 1, L.lo);
-    g.px(x, y, L.hi);
+    g.px(hiAt, y, L.hi);
     if (status.thinking) {
       const col = Math.min(w - 1, Math.floor((SWEEP[(status.t || 0) % STEPS] * w) / 4));
       g.rect(x + col, y, 1, h, L.hi);
+    }
+    const shut = C.darkLo, lid = C.darkHi;
+    if (p.mood === 'happy') { // narrowed from below into an arch
+      g.rect(x, y + h - 1, w, 1, shut);
+      if (w > 2) g.rect(x + 1, y + h - 2, w - 2, 1, shut); else g.px(x, y + h - 2, shut);
+    } else if (p.mood === 'concerned') { // a slanted lid from above
+      g.rect(x, y, w, 1, lid);
+      g.px(w > 2 ? x : x + 1, y + 1, lid);
+    } else if (p.mood === 'sleepy') { // half closed
+      g.rect(x, y, w, h - 1, lid);
+      g.rect(x, y + h - 2, w, 1, C.outline);
     }
   }
 
@@ -87,7 +111,7 @@
   }
 
   // ---- front and back ----
-  function legsFront(g, top, liftL, liftR, spread) {
+  function legsFront(g, top, liftL, liftR, spread, dx = 0, seated = false) {
     const leg = (x, lift, footX) => {
       const bottom = FOOT_Y - lift;
       g.rect(x, top, 4, bottom - 3 - top, C.dark);
@@ -98,17 +122,23 @@
       g.rect(footX + 2, bottom - 3, 3, 2, C.silver); // toe plate
       g.rect(footX + 2, bottom - 3, 3, 1, C.silverHi);
       g.rect(footX, bottom - 1, 7, 1, C.silverLo); // sole rim
+      if (seated) { // thighs coming toward us: knees as wide caps
+        g.rect(x - 1, top, 6, 2, C.dark);
+        g.rect(x, top, 4, 1, C.darkHi);
+      }
     };
-    leg(10 - spread, liftL, 8 - spread);
-    leg(18 + spread, liftR, 17 + spread);
+    leg(10 - spread + dx, liftL, 8 - spread + dx);
+    leg(18 + spread + dx, liftR, 17 + spread + dx);
   }
 
   function drawFront(g, p, back) {
     const f = p.frame;
-    const bob = p.jumping ? 0 : p.walking ? (f % 2 ? -1 : 0) : p.breathe ? -1 : 0;
-    const y0 = 7 + bob;
+    const bob = p.jumping || p.held ? 0 : p.walking ? (f % 2 ? -1 : 0) : p.breathe ? -1 : 0;
+    const y0 = 7 + bob + (p.seated ? SEAT : 0) - (p.jolt ? 2 : 0);
 
-    if (p.jumping) legsFront(g, y0 + 20, 3, 3, 1);
+    if (p.held) legsFront(g, y0 + 20, 0, 0, -1, p.sway || 0); // dangling, feet together
+    else if (p.seated) legsFront(g, y0 + 20, 0, 0, 1, 0, true);
+    else if (p.jumping) legsFront(g, y0 + 20, 3, 3, 1);
     else if (p.walking) legsFront(g, y0 + 20, f === 0 ? 2 : 0, f === 2 ? 2 : 0, 0);
     else legsFront(g, y0 + 20, 0, 0, 0);
 
@@ -130,7 +160,7 @@
       g.rect(x + out * 2 + wob, y0 - 1, 3, 3, C.darkLo);
       g.px(x + out * 2 + wob + 1, y0 - 1, C.outline);
     };
-    if (p.jumping) { armUp(5, -1, 0); armUp(24, 1, 0); }
+    if (p.jumping || p.held) { armUp(5, -1, 0); armUp(24, 1, 0); }
     else {
       arm(5, swing);
       if (p.waving) armUp(24, 1, f % 2);
@@ -163,31 +193,36 @@
       g.px(13, y0 + 11, C.silver); g.px(18, y0 + 11, C.silver);
     }
 
-    // neck and head: one big camera lens, with a small red scope on the side
+    // neck and head: one big camera lens, with a small red scope on the side.
+    // Curious cocks the head a pixel toward the scope.
     g.rect(14, y0 + 7, 4, 1, C.darkLo);
-    g.rect(12, y0, 8, 7, C.dark);
-    g.rect(12, y0, 8, 1, C.darkHi);
-    g.rect(19, y0 + 1, 1, 6, C.darkLo);
-    const scopeX = back ? 9 : 20;
+    const hx = p.mood === 'curious' ? (back ? -1 : 1) : 0;
+    g.rect(12 + hx, y0, 8, 7, C.dark);
+    g.rect(12 + hx, y0, 8, 1, C.darkHi);
+    g.rect(19 + hx, y0 + 1, 1, 6, C.darkLo);
+    const scopeX = (back ? 9 : 20) + hx;
     g.rect(scopeX, y0 + 1, 3, 3, C.darkHi);
     g.rect(scopeX, y0 + 3, 3, 1, C.darkLo);
     const sc = scope(p.status, back);
     if (!back) {
-      drawScope(g, sc, 21, y0 + 2, 22);
-      g.rect(13, y0 + 1, 6, 5, C.darkLo);
-      lens(g, p, 14, y0 + 2, 4, 3);
+      drawScope(g, sc, 21 + hx, y0 + 2, 22 + hx);
+      const housing = { x: 13 + hx, y: y0 + 1, w: 6, h: 5 };
+      g.rect(housing.x, housing.y, housing.w, housing.h, C.darkLo);
+      const b = lensBox(p.mood, { x: 14 + hx, y: y0 + 2, w: 4, h: 3 }, housing);
+      if (b.w < housing.w) b.x += clampLook(p.look); // glance: the lens slides in its housing
+      lens(g, p, b.x, b.y, b.w, b.h);
     } else {
-      drawScope(g, sc, 10, y0 + 2, 9); // only the sensing light shows from behind
-      g.rect(14, y0 + 2, 4, 1, C.darkLo);
-      g.rect(14, y0 + 4, 4, 1, C.darkLo);
+      drawScope(g, sc, 10 + hx, y0 + 2, 9 + hx); // only the sensing light shows from behind
+      g.rect(14 + hx, y0 + 2, 4, 1, C.darkLo);
+      g.rect(14 + hx, y0 + 4, 4, 1, C.darkLo);
     }
   }
 
   // ---- side (drawn facing right, mirrored for left) ----
   function drawSide(g, p) {
     const f = p.frame;
-    const bob = p.jumping ? 0 : p.walking ? (f % 2 ? -1 : 0) : p.breathe ? -1 : 0;
-    const y0 = 7 + bob;
+    const bob = p.jumping || p.held ? 0 : p.walking ? (f % 2 ? -1 : 0) : p.breathe ? -1 : 0;
+    const y0 = 7 + bob + (p.seated ? SEAT : 0) - (p.jolt ? 2 : 0);
     const top = y0 + 20;
 
     const leg = (x, lift, far) => {
@@ -201,7 +236,20 @@
       g.rect(x + 5, bottom - 3, 3, 1, C.silverHi);
       g.rect(x - 1, bottom - 1, 9, 1, C.silverLo);
     };
-    if (p.jumping) { leg(9, 4, true); leg(15, 2, false); }
+    // seated: thigh forward from the hip, shin down to the foot
+    const sitLeg = (x, far) => {
+      const body = far ? C.darkLo : C.dark;
+      g.rect(x, top - 1, 8, 3, body);
+      g.rect(x + 5, top + 2, 4, FOOT_Y - 3 - top - 2, body);
+      g.rect(x + 4, FOOT_Y - 3, 9, 3, body);
+      g.rect(x + 10, FOOT_Y - 3, 3, 2, far ? C.silverLo : C.silver);
+      if (far) return;
+      g.rect(x + 6, top + 2, 2, 1, C.silver); // knee plate
+      g.rect(x + 4, FOOT_Y - 1, 9, 1, C.silverLo);
+    };
+    if (p.seated) { sitLeg(11, true); sitLeg(12, false); }
+    else if (p.held) { const d = p.sway || 0; leg(12 + d, 0, true); leg(13 + d, 0, false); }
+    else if (p.jumping) { leg(9, 4, true); leg(15, 2, false); }
     else if (p.walking) {
       if (f === 0) { leg(9, 0, true); leg(16, 0, false); }
       else if (f === 1) { leg(13, 2, true); leg(13, 0, false); }
@@ -227,14 +275,17 @@
     g.rect(12, y0 + 1, 1, 6, C.darkLo);
     g.rect(13, y0 + 3, 4, 2, C.darkHi); // scope
     drawScope(g, scope(p.status, false), 17, y0 + 3, 16);
-    g.rect(19, y0 + 1, 3, 5, C.darkLo); // lens housing
-    lens(g, p, 20, y0 + 2, 2, 3);
+    const housing = { x: 19, y: y0 + 1, w: 3, h: 5 };
+    g.rect(housing.x, housing.y, housing.w, housing.h, C.darkLo); // lens housing
+    const b = lensBox(p.mood, { x: 20, y: y0 + 2, w: 2, h: 3 }, housing);
+    // glance: from the side the highlight moves to the front edge when looking ahead
+    lens(g, p, b.x, b.y, b.w, b.h, clampLook(p.look) > 0 ? b.x + b.w - 1 : b.x);
 
     // near arm, edged in dark so it reads against the plate
     const s = p.walking ? (f === 0 ? -2 : f === 2 ? 2 : 0) : 0;
     g.rect(13, y0 + 8, 5, 4, C.darkLo);
     g.rect(14, y0 + 9, 3, 2, C.darkHi);
-    if (p.waving || p.jumping) {
+    if (p.waving || p.jumping || p.held) {
       g.rect(17, y0 + 9, 6, 3, C.darkLo); // upper arm reaching forward
       g.rect(23, y0 + 5, 3, 6, C.darkLo);
       g.rect(23, y0 + 6, 3, 4, C.silver);
@@ -278,10 +329,18 @@
 
   // pose: { dir: 'front'|'back'|'left'|'right', frame: 0..3, walking, jumping,
   //         waving, blink, mouth, breathe, lensGlow (0..1, optional: overrides mouth on the lens),
-  //         status: { sensing, health: 'ok'|'limited'|'offline', thinking, t: 0..7 } }
-  //         status is optional; without it Ai-01 looks as it always did.
+  //         status: { sensing, health: 'ok'|'limited'|'offline', thinking, t: 0..7 },
+  //         mood: one of MOODS (shapes the lens), look: -1|0|1 (where the lens glances, in
+  //         screen terms), jolt (a brief 2 px start), dim (lens dimmed),
+  //         held: dangling from the cursor, sway: -1|0|1 (feet swing, screen terms),
+  //         seated: sitting down, SEAT px lower }
+  //         Everything is optional; without it Ai-01 looks as it always did.
+  //         Body parts are drawn in a fixed order (legs, arms, torso, head, lens): S18's
+  //         props draw after the arms, at the claw positions of the chosen pose.
   function draw(pose) {
     const p = Object.assign({ dir: 'front', frame: 0 }, pose);
+    // side views are drawn facing right, then mirrored: flip screen-space directions first
+    if (p.dir === 'left') { p.look = -(p.look || 0); p.sway = -(p.sway || 0); }
     const g = makeCanvas();
     if (p.dir === 'front') drawFront(g, p, false);
     else if (p.dir === 'back') drawFront(g, p, true);
@@ -291,5 +350,5 @@
     return g.buf;
   }
 
-  return { W, H, FOOT_Y, CHAR_H, STEPS, draw };
+  return { W, H, FOOT_Y, CHAR_H, STEPS, SEAT, MOODS, draw };
 });

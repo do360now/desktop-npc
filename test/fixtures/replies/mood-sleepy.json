@@ -1,0 +1,12 @@
+{
+  "name": "mood-sleepy",
+  "kind": "typed",
+  "raw": "{\"say\":\"Oh!\",\"actions\":[],\"next_check_seconds\":30,\"mood\":\"sleepy\"}",
+  "expect": {
+    "say": "Oh!",
+    "actions": [],
+    "next": 30,
+    "mood": "sleepy",
+    "fixes": []
+  }
+}

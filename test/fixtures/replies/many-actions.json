@@ -47,6 +47,7 @@
       }
     ],
     "next": 30,
+    "mood": "neutral",
     "fixes": [
       "dropped invalid action",
       "limited actions"

@@ -6,6 +6,7 @@
     "say": "",
     "actions": [],
     "next": 45,
+    "mood": "neutral",
     "fixes": [
       "defaulted next"
     ]

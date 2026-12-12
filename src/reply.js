@@ -10,6 +10,8 @@
 })(typeof self !== 'undefined' ? self : this, function () {
   const LIMITS = Object.freeze({ maxActions: 8, maxSayChars: 600, minNext: 15, maxNext: 180, defaultNext: 45 });
   const ACTION_TYPES = Object.freeze(['move', 'jump', 'wave', 'spin', 'leave']);
+  // How Ai-01 feels, shown in its lens (S16). Most replies are neutral.
+  const MOODS = Object.freeze(['neutral', 'happy', 'curious', 'sleepy', 'surprised', 'concerned']);
   const USER_TURNS = ['typed', 'heard'];
 
   const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
@@ -45,7 +47,7 @@
   }
 
   // obj: what extractJson() returned. kind: the event being answered
-  // ('typed' | 'heard' | 'tick'). Returns { ok: true, say, actions, next, fixes }
+  // ('typed' | 'heard' | 'tick'). Returns { ok: true, say, actions, next, mood, fixes }
   // or { ok: false, reason }. fixes lists what had to be repaired.
   function validateReply(obj, { kind } = {}) {
     if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return { ok: false, reason: 'the reply is not an object' };
@@ -94,17 +96,22 @@
       fixes.add('defaulted next');
     }
 
-    return { ok: true, say, actions, next, fixes: [...fixes] };
+    // A missing mood is just neutral (older replies have none); an unknown one is repaired.
+    let mood = 'neutral';
+    if (MOODS.includes(obj.mood)) mood = obj.mood;
+    else if (obj.mood !== undefined) fixes.add('defaulted mood');
+
+    return { ok: true, say, actions, next, mood, fixes: [...fixes] };
   }
 
-  // Raw model text to a validated reply ({ say, actions, next, fixes }), or null
+  // Raw model text to a validated reply ({ say, actions, next, mood, fixes }), or null
   // when there is nothing usable in it.
   function parseReply(raw, opts) {
     const result = validateReply(extractJson(raw), opts);
     if (!result.ok) return null;
-    const { say, actions, next, fixes } = result;
-    return { say, actions, next, fixes };
+    const { say, actions, next, mood, fixes } = result;
+    return { say, actions, next, mood, fixes };
   }
 
-  return { LIMITS, ACTION_TYPES, extractJson, validateReply, parseReply };
+  return { LIMITS, ACTION_TYPES, MOODS, extractJson, validateReply, parseReply };
 });

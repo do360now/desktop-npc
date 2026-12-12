@@ -1,0 +1,12 @@
+{
+  "name": "mood-missing",
+  "kind": "tick",
+  "raw": "{\"say\":\"\",\"actions\":[],\"next_check_seconds\":60}",
+  "expect": {
+    "say": "",
+    "actions": [],
+    "next": 60,
+    "mood": "neutral",
+    "fixes": []
+  }
+}

@@ -32,21 +32,21 @@ test.afterEach(() => {
 });
 
 test('returns the validated reply', async () => {
-  stubFetch(reply({ say: '  Hello!  ', actions: [{ type: 'move', x: 2, depth: 0 }, { type: 'dance' }], next_check_seconds: 5 }));
+  stubFetch(reply({ say: '  Hello!  ', actions: [{ type: 'move', x: 2, depth: 0 }, { type: 'dance' }], next_check_seconds: 5, mood: 'happy' }));
   const got = await brain.think(typed('hi'), body, rt);
-  assert.deepEqual(got, { ok: true, say: 'Hello!', actions: [{ type: 'move', x: 1, depth: 0 }], next: 15, usage: NO_USAGE, image: false });
+  assert.deepEqual(got, { ok: true, say: 'Hello!', actions: [{ type: 'move', x: 1, depth: 0 }], next: 15, mood: 'happy', usage: NO_USAGE, image: false });
 });
 
 test('a tick cannot dismiss the robot, and fixes are logged', async () => {
   stubFetch(reply({ say: '', actions: [{ type: 'leave' }], next_check_seconds: 60 }));
   const got = await brain.think({ kind: 'tick', text: '60' }, body, rt);
-  assert.deepEqual(got, { ok: true, say: '', actions: [], next: 60, usage: NO_USAGE, image: false });
+  assert.deepEqual(got, { ok: true, say: '', actions: [], next: 60, mood: 'neutral', usage: NO_USAGE, image: false });
   assert.deepEqual(console.warn.mock.calls[0].arguments, ['[reply]', 'dropped unsolicited leave']);
 });
 
 test('history gets exactly one exchange, holding the validated reply', async () => {
   const requests = stubFetch(
-    reply({ say: 'Hello!', actions: [{ type: 'move', x: -1, depth: 0 }], next_check_seconds: 999 }),
+    reply({ say: 'Hello!', actions: [{ type: 'move', x: -1, depth: 0 }], next_check_seconds: 999, mood: 'curious' }),
     reply({ say: 'Again!', actions: [], next_check_seconds: 30 }),
   );
   await brain.think(typed('hi'), body, rt);
@@ -58,8 +58,16 @@ test('history gets exactly one exchange, holding the validated reply', async () 
   assert.match(messages[1].content, /hi/);
   assert.equal(messages[2].role, 'assistant');
   assert.deepEqual(JSON.parse(messages[2].content),
-    { say: 'Hello!', actions: [{ type: 'move', x: 0, depth: 0 }], next_check_seconds: 180 });
+    { say: 'Hello!', actions: [{ type: 'move', x: 0, depth: 0 }], next_check_seconds: 180, mood: 'curious' });
   assert.equal(messages[3].role, 'user');
+});
+
+test('the strict reply schema offers every mood and requires every property', async () => {
+  const requests = stubFetch(reply({ say: 'Hi', actions: [], next_check_seconds: 30, mood: 'neutral' }));
+  await brain.think(typed('hi'), body, rt);
+  const { schema } = requests[0].body.response_format.json_schema;
+  assert.deepEqual(schema.properties.mood.enum, ['neutral', 'happy', 'curious', 'sleepy', 'surprised', 'concerned']);
+  assert.deepEqual([...schema.required].sort(), Object.keys(schema.properties).sort());
 });
 
 test('remember: false neither reads nor changes existing history', async () => {

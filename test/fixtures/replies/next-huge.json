@@ -12,6 +12,7 @@
       }
     ],
     "next": 180,
+    "mood": "neutral",
     "fixes": [
       "clamped next"
     ]

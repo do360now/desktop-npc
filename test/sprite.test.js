@@ -50,3 +50,62 @@ test('thinking sweeps a scan line across the lens', () => {
 test('without a status Ai-01 looks as before (plain red scope)', () => {
   assert.equal(at(S.draw({}), ...SCOPE), '226,58,64,255');
 });
+
+// ---- S16: moods and postures ----
+const LENS_BOX = { x: 13, y: 8, w: 6, h: 5 }; // the front lens housing, standing still
+const lensPixels = (buf) => {
+  const out = [];
+  for (let y = LENS_BOX.y; y < LENS_BOX.y + LENS_BOX.h; y++) for (let x = LENS_BOX.x; x < LENS_BOX.x + LENS_BOX.w; x++) out.push(at(buf, x, y));
+  return out.join('|');
+};
+
+test('every mood renders in every facing, and every mood changes the front lens', () => {
+  for (const mood of S.MOODS) {
+    for (const dir of ['front', 'back', 'left', 'right']) assert.equal(S.draw({ dir, mood, status: {} }).length, S.W * S.H * 4);
+  }
+  const neutral = lensPixels(S.draw({ status: {} }));
+  const seen = new Set([neutral]);
+  for (const mood of S.MOODS.filter((m) => m !== 'neutral')) {
+    const lens = lensPixels(S.draw({ mood, status: {} }));
+    assert.notEqual(lens, neutral, mood);
+    seen.add(lens);
+  }
+  assert.equal(seen.size, S.MOODS.length, 'each mood looks different');
+  for (const dir of ['left', 'right']) {
+    for (const mood of ['happy', 'sleepy', 'surprised', 'concerned']) assert.ok(differs(S.draw({ dir }), S.draw({ dir, mood })), `${dir} ${mood}`);
+  }
+});
+
+test('mood shapes the lens, health still colours it', () => {
+  assert.ok(differs(S.draw({ mood: 'happy', status: { health: 'ok' } }), S.draw({ mood: 'happy', status: { health: 'offline' } })));
+  assert.ok(differs(S.draw({ mood: 'happy' }), S.draw({ mood: 'happy', lensGlow: 1 })));
+});
+
+test('neutral, no look, no pose flags: Ai-01 looks as before', () => {
+  assert.ok(!differs(S.draw({}), S.draw({ mood: 'neutral', look: 0, held: false, seated: false, dim: false })));
+});
+
+test('the lens glances left and right, mirrored correctly in the side views', () => {
+  const front = [-1, 0, 1].map((look) => lensPixels(S.draw({ look, status: {} })));
+  assert.equal(new Set(front).size, 3);
+  // from the side, looking where it faces moves the highlight; left and right agree
+  assert.ok(differs(S.draw({ dir: 'right', look: 0 }), S.draw({ dir: 'right', look: 1 })));
+  assert.ok(differs(S.draw({ dir: 'left', look: 0 }), S.draw({ dir: 'left', look: -1 })));
+});
+
+test('held and seated poses render and differ from standing', () => {
+  for (const dir of ['front', 'back', 'left', 'right']) {
+    const stand = S.draw({ dir });
+    for (const pose of [{ held: true }, { held: true, sway: 1 }, { seated: true }, { seated: true, dim: true }]) {
+      const buf = S.draw({ dir, ...pose });
+      assert.equal(buf.length, S.W * S.H * 4);
+      assert.ok(differs(stand, buf), `${dir} ${JSON.stringify(pose)}`);
+    }
+  }
+  // dangling swings its feet; sitting lowers the head by SEAT pixels
+  assert.ok(differs(S.draw({ held: true, sway: -1 }), S.draw({ held: true, sway: 1 })));
+  const headTop = (buf) => { for (let y = 0; y < S.H; y++) if (at(buf, 16, y).endsWith(',255')) return y; return -1; };
+  assert.equal(headTop(S.draw({ seated: true })) - headTop(S.draw({})), S.SEAT);
+  // dimmed lens while resting
+  assert.notEqual(at(S.draw({ seated: true, status: {} }), 15, 9 + S.SEAT), at(S.draw({ seated: true, dim: true, status: {} }), 15, 9 + S.SEAT));
+});

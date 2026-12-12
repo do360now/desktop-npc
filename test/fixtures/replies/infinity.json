@@ -12,6 +12,7 @@
       }
     ],
     "next": 45,
+    "mood": "neutral",
     "fixes": [
       "dropped invalid move",
       "defaulted next"

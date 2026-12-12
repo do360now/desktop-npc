@@ -47,9 +47,14 @@ const st = {
   plan: 0, // bumped to cancel whatever sequence of actions is running
   greeted: false, mac: false,
   presence: 'here', // here | slow | away (from main; see src/core/presence.js)
-  resting: false, // standing still while nobody's there; S16 makes this a sitting pose
+  resting: false, // sitting down while nobody's there (S16)
+  mood: 'neutral', moodUntil: 0, joltUntil: 0, // the brain's mood, kept MOOD_HOLD seconds (S16)
+  look: 0, lookAt: 0, pointer: null, // cursor glance: -1 | 0 | 1, last change, { x, y, at }
+  sway: 0, dragVx: 0, dropBounce: false, // dangling from the cursor, and the bounce on landing
   spokeAt: -Infinity, // last moment its voice or an effect was playing (S14)
 };
+const MOOD_HOLD = 20; // seconds a mood shows before easing back to neutral
+const GLANCE_EVERY = 0.3; // seconds between glance changes
 const SELF_TAIL = 0.8; // seconds after it stops talking that the microphone still ignores
 const keys = new Set();
 let now = 0;
@@ -122,7 +127,10 @@ function update(dt) {
   if (!st.held && (st.air > 0 || st.vy !== 0)) {
     st.vy -= GRAVITY * dt;
     st.air += st.vy * dt;
-    if (st.air <= 0) { st.air = 0; st.vy = 0; }
+    if (st.air <= 0) {
+      st.air = 0; st.vy = 0;
+      if (st.dropBounce) { st.dropBounce = false; st.vy = 0.3 * JUMP_V; st.air = 0.01; } // a little bounce after a drop
+    }
   }
 
   if (st.mode === 'entering' && !st.target) {
@@ -185,6 +193,31 @@ function bodyStatus() {
   };
 }
 
+// The brain's mood (S16): shown for MOOD_HOLD seconds or until the next reply.
+function setMood(mood) {
+  const m = NpcSprite.MOODS.includes(mood) ? mood : 'neutral';
+  if (m === 'surprised' && st.mood !== 'surprised') st.joltUntil = now + 0.25;
+  st.mood = m;
+  st.moodUntil = m === 'neutral' ? 0 : now + MOOD_HOLD;
+}
+
+// Cursor glance (S16): no model call. The overlay gets mouse moves even while it
+// lets clicks through, so when the pointer is near and Ai-01 is idle, the lens looks at it.
+function glance() {
+  if (now - st.lookAt < GLANCE_EVERY) return;
+  let look = 0;
+  const p = st.pointer;
+  const idle = st.mode === 'active' && !st.walking && !st.held && !st.resting && st.air === 0 && now >= st.spinUntil;
+  if (idle && p && now - p.at < 6) {
+    const scale = scaleAt(st.z);
+    const dx = p.x - st.x;
+    const dy = p.y - (groundAt(st.z) - CHAR * scale * 0.85); // from the head
+    const reach = 2 * CHAR * 0.62 * scale + CHAR * 0.3 * scale; // about two body-widths
+    if (Math.hypot(dx, dy) < reach && Math.abs(dx) > CHAR * 0.12 * scale) look = dx > 0 ? 1 : -1;
+  }
+  if (look !== st.look) { st.look = look; st.lookAt = now; }
+}
+
 let lastPose = '';
 function render() {
   const visible = st.mode !== 'hidden';
@@ -197,17 +230,28 @@ function render() {
   if (now < st.spinUntil) dir = ['front', 'right', 'back', 'left'][Math.floor(now * 10) % 4];
   const waving = now < st.waveUntil;
   const voiced = audioMouth(); // a neural or API voice: mouth and lens follow its loudness
+  if (st.mood !== 'neutral' && now >= st.moodUntil) { st.mood = 'neutral'; st.blinkAt = now; } // ease back with a blink
+  if (st.held && st.pointer && now - st.pointer.at > 0.15) { st.sway = 0; st.dragVx = 0; } // held still: hang straight
+  const seated = st.resting && !st.held && !st.walking && st.air === 0;
+  glance();
   const pose = {
     dir,
     walking: st.walking && st.air === 0,
-    jumping: st.air > 0,
+    jumping: st.air > 0 && !st.held,
     waving,
     frame: st.walking ? Math.floor(st.walkPhase * 4) : waving ? Math.floor(now * 6) % 2 : 0,
     blink: now >= st.blinkAt,
     mouth: voiced ? voiced.mouth : now < st.mouthUntil && Math.floor(now * 9) % 2 === 0,
     ...(voiced ? { lensGlow: voiced.lensGlow } : {}),
-    breathe: !st.walking && Math.floor(now / 0.7) % 2 === 1,
+    breathe: !st.walking && Math.floor(now / (seated || st.mood === 'sleepy' ? 1.6 : 0.7)) % 2 === 1,
     status: bodyStatus(),
+    mood: st.held ? 'surprised' : seated ? 'neutral' : st.mood,
+    look: st.look,
+    jolt: now < st.joltUntil,
+    dim: seated,
+    held: st.held,
+    sway: st.held ? st.sway : 0,
+    seated,
   };
   const key = JSON.stringify(pose);
   if (key !== lastPose) {
@@ -596,6 +640,7 @@ function present(tick, result) {
   st.nextTick = result.ok ? clamp(result.next, 15, 180) : health.wait ?? rand(15, 60);
   if (st.mode !== 'active') return;
   if (tick && (!result.ok || st.controlled)) return; // stay quiet about failed ticks; never fight the user for the controls
+  if (result.ok) setMood(result.mood);
   if (!tick && result.ok) sfx('blip');
   if (result.say) say(result.say);
   else if (!tick) hideBubble();
@@ -712,8 +757,8 @@ async function lookOnce() {
 }
 
 // ---------- presence: is anybody there? ----------
-// S16 hook: Ai-01 rests while the user is away. For now it stands still facing front;
-// S16 fills this in with the sitting pose (and getting up again).
+// Ai-01 sits down while the user is away (render() draws the seated pose, lens dimmed,
+// slow breathing) and stands up when they're back, before any [back] greeting is asked for.
 function setResting(on) {
   st.resting = on;
   if (on) {
@@ -752,6 +797,8 @@ function arrive() {
   // start from a clean slate: nothing held, nothing pressed, not in anyone's hands
   drag = null;
   st.held = false;
+  st.dropBounce = false;
+  st.mood = 'neutral'; st.moodUntil = 0;
   st.controlled = false;
   st.typing = false;
   keys.clear();
@@ -918,6 +965,7 @@ canvas.addEventListener('mousedown', (e) => {
 });
 
 window.addEventListener('mousemove', (e) => {
+  st.pointer = { x: e.clientX, y: e.clientY, at: now };
   if (!drag) return;
   if (!drag.moved && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 5) {
     drag.moved = true;
@@ -927,6 +975,12 @@ window.addEventListener('mousemove', (e) => {
   }
   if (drag.moved) {
     const scale = scaleAt(st.z);
+    // sway: the feet trail behind the drag (smoothed speed, px per second)
+    const dt = Math.max(1 / 240, now - (drag.at || now - 1 / 60));
+    st.dragVx = 0.7 * st.dragVx + 0.3 * ((e.clientX - st.x) / dt);
+    drag.at = now;
+    const fast = CHAR * 1.5;
+    st.sway = st.dragVx > fast ? -1 : st.dragVx < -fast ? 1 : 0;
     st.x = e.clientX;
     st.air = Math.max(0, (groundAt(st.z) - e.clientY) / scale - CHAR * 0.5);
     st.vy = 0;
@@ -938,6 +992,9 @@ window.addEventListener('mouseup', (e) => {
   const { moved } = drag;
   drag = null;
   st.held = false;
+  st.sway = 0; st.dragVx = 0;
+  if (moved && st.air > 0) st.dropBounce = true; // bounce when it lands
+  else if (moved) st.vy = 0.3 * JUMP_V; // dropped at ground level: bounce now
   if (!moved) {
     if (st.controlled) release();
     else if (NpcStatus.health(breaker.state()) !== 'ok') retryBrain();

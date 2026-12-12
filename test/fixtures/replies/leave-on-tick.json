@@ -12,6 +12,7 @@
       }
     ],
     "next": 60,
+    "mood": "neutral",
     "fixes": [
       "dropped unsolicited leave"
     ]

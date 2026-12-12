@@ -11,12 +11,12 @@
 //            Google Gemini, xAI Grok, OpenRouter)
 //   claude - Anthropic's API, through its own SDK
 const Anthropic = require('@anthropic-ai/sdk');
-const { ACTION_TYPES, parseReply } = require('./reply.js');
+const { ACTION_TYPES, MOODS, parseReply } = require('./reply.js');
 const { REASON_TEXT } = require('./core/presence.js');
 const { usageFrom } = require('./core/activity.js');
 
 // Review the reply fixtures when changing SYSTEM, JSON_HINT, REPLY_SCHEMA or describe().
-const PROMPT_VERSION = 5; // 5: S12 language line after the note
+const PROMPT_VERSION = 6; // 6: S16 mood
 
 const CLAUDE_MODEL = 'claude-opus-5-5';
 // What the model is shown of the past: at most MAX_EXCHANGES exchanges, of which at
@@ -48,7 +48,9 @@ The user may also show you one picture (/look) or share text from their clipboar
 
 How you speak: your words show in a speech bubble above your head and are spoken aloud, so keep them short and speakable. One or two sentences is typical; up to about sixty words when a question needs it. Plain text only: no markdown, no emoji, no asterisk stage directions. Movement goes in actions, not in words.
 
-next_check_seconds: how long until your next tick if nobody talks to you first, between 15 and 180. Shorter when you feel lively or something is going on, longer when things are calm.`;
+next_check_seconds: how long until your next tick if nobody talks to you first, between 15 and 180. Shorter when you feel lively or something is going on, longer when things are calm.
+
+mood: how you feel right now, shown only as a subtle change in your lens: neutral, happy, curious, sleepy, surprised or concerned. neutral is the usual answer; pick another only when something really calls for it. A mood never replaces words: when the user asked something, still answer it.`;
 
 const REPLY_SCHEMA = {
   type: 'object',
@@ -68,8 +70,10 @@ const REPLY_SCHEMA = {
       },
     },
     next_check_seconds: { type: 'number' },
+    mood: { type: 'string', enum: MOODS },
   },
-  required: ['say', 'actions', 'next_check_seconds'],
+  // OpenAI's strict json_schema mode needs every property listed here.
+  required: ['say', 'actions', 'next_check_seconds', 'mood'],
   additionalProperties: false,
 };
 
@@ -181,7 +185,7 @@ async function askOllama(rt, text, image, past, signal) {
 const JSON_HINT = `
 
 Reply with a single JSON object and nothing else, in exactly this shape:
-{"say": "<what you say, or an empty string>", "actions": [{"type": "move" | "jump" | "wave" | "spin" | "leave", "x": <number>, "depth": <number>}], "next_check_seconds": <number>}`;
+{"say": "<what you say, or an empty string>", "actions": [{"type": "move" | "jump" | "wave" | "spin" | "leave", "x": <number>, "depth": <number>}], "next_check_seconds": <number>, "mood": "neutral" | "happy" | "curious" | "sleepy" | "surprised" | "concerned"}`;
 
 async function askCompat(rt, text, image, past, signal) {
   if (!rt.model) throw new BrainError('No model is chosen for this brain yet. Open Brain settings from my tray icon.', 'model');
@@ -402,16 +406,16 @@ async function think(event, body, rt, remember = true, signal = undefined) {
   const reply = parseReply(raw, { kind: event.kind });
   if (!reply) return failWith(new BrainError('My thoughts came out scrambled. Ask me again?', 'scrambled'));
 
-  const { say, actions, next, fixes } = reply;
+  const { say, actions, next, mood, fixes } = reply;
   if (fixes.length) console.warn('[reply]', ...fixes);
 
   if (remember) {
     // Our own plain-text record of the conversation (camera frames are not kept).
     if (event.kind !== 'tick') hidden = { count: 0, first: 0, last: 0 };
-    history.push({ kind: event.kind, user: base + shared.kept, assistant: JSON.stringify({ say, actions, next_check_seconds: next }), at: Date.now() });
+    history.push({ kind: event.kind, user: base + shared.kept, assistant: JSON.stringify({ say, actions, next_check_seconds: next, mood }), at: Date.now() });
     trimHistory();
   }
-  return { ok: true, say, actions, next, usage, image: sentImage };
+  return { ok: true, say, actions, next, mood, usage, image: sentImage };
 }
 
 // Can this brain look at pictures? Claude can; an OpenAI-style server when its settings

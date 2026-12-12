@@ -6,6 +6,7 @@
     "say": "Robot says hello now hello now hello now hello now hello now hello now hello now hello now hello now hello now hello now hello now hello now hello now hello now hello now hello now hello now hello now hello now hello now hello now hello now hello now hello now hello now hello now hello now hello now hello now hello now hello now hello now hello now hello now hello now hello now hello now hello now hello now hello now hello now hello now hello now hello now hello now hello now hello now hello now hello now hello now hello now hello now hello now hello now hello now hello now hello now hello now",
     "actions": [],
     "next": 30,
+    "mood": "neutral",
     "fixes": [
       "shortened speech"
     ]
