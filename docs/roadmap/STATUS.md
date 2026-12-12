@@ -44,7 +44,8 @@ own row and the "Next up" line when it stops.
 
 ## Waiting on cmc
 
-- M5: merge `roadmap` into `main` and tag `v0.7.0` if you want.
+- M5: tag `v0.7.0` if you want (merged into `main` and pushed 2026-12-12; the `roadmap`
+  branch was deleted, local and remote: the next session creates it again from `main`).
 - S19: on two monitors, click into a window on the other screen (Ai-01 walks over); a
   full-screen video and a slideshow (it steps out and back); tray > Tell Ai-01 which app
   I'm using, then "what am I working on?"; a private window shows `app: (private)` in
