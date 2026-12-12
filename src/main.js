@@ -241,6 +241,7 @@ function noLanguageNote(lang) {
 // A recognised phrase, through the listen mode's filter (S15).
 function onPhrase(text) {
   const verdict = Wake.filter(text, { mode: listenMode, now: Date.now(), followUntil });
+  if (DEBUG_SPEECH) console.log('[heard]', JSON.stringify(text), JSON.stringify(verdict)); // to add mishearings to wake.js
   if (listenMode === 'ptt') stopListening(); // one phrase per press
   if (verdict.send) send('heard', verdict.send);
   else if (verdict.wake) { followUntil = Wake.followUp(Date.now()); send('note', 'Yes?'); }
