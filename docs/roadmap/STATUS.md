@@ -47,7 +47,9 @@ own row and the "Next up" line when it stops.
 - S16: ask things that should make it happy/curious/concerned; drag and swing it; hover
   near it; lock past the away threshold (it should sit). Alive, or fidgety?
 
-- M4: merge `roadmap` into `main` and, if you want, tag `v0.6.0`.
+- Tag `v0.5.0` / `v0.6.0` if you want, and push `main` when you want (merged locally
+  2026-12-12, fast-forward; old S01-S04 branches and worktrees removed, saved in
+  `../desktop-npc-old-branches.bundle`).
 - S15: Listen > Push to talk, Ctrl+Alt+L, one question (chirp with Sound effects on?);
   Wake word with a podcast nearby, then "Ai-01, what time is it?" and a follow-up; a
   second language if you have one. Misses: run with `AI01_DEBUG_SPEECH=1`, send `[heard]` lines.
@@ -57,8 +59,7 @@ own row and the "Next up" line when it stops.
 
 - S13: Voice settings > Kokoro > Download, then talk to it, interrupt it, dismiss it. Sounds good?
 
-- M3: merge `roadmap` into `main` and, if you want, tag `v0.5.0`. Before that, the full
-  check on your machine: Listen on/off, See on/off, Win+L 6+ min then unlock; tray shows
+- M3: the full check on your machine: Listen on/off, See on/off, Win+L 6+ min then unlock; tray shows
   "Brain: ... · Idle: same" and Activity...; set an idle model and watch Activity.
 
 - S10: Listen and See on/off (light on head and tray), stop Ollama (amber, point at
@@ -74,16 +75,8 @@ own row and the "Next up" line when it stops.
   the Release run for tag `v0.4.0-rc.1`; `roadmap` and the tag are pushed.
 - One implementer from now on (README rule 6): only claude-opus-5.5 writes to the repo.
 - S05: click tray > Check my setup... once, and try `npm run doctor`.
-- S04 follow-up branches not integrated: `roadmap-04-codex4`, `roadmap-s04-neon4`.
-  Review them in a session of their own, or drop them.
 
-- Review the roadmap branch and merge M1 into main.
 
-- Superseded S01 branches, kept until you say: `roadmap-s01-fable` (worktree
-  `../desktop-npc-fable`) and `s01-owner`. `roadmap` already holds S01; delete them or
-  ask the owner to.
 - S01 is verified with a live tick on the local model; a typed turn by eye is still yours
   to try.
-- Other S02 branches, not integrated (`roadmap` holds S02): `roadmap-s02-codex`,
-  `roadmap-s02-fable2`, `roadmap-s02-mistral`, each with a `../desktop-npc-<name>` worktree.
 - S02 by ear: type twice quickly while Ai-01 thinks; speak while it ticks (mic).
