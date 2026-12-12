@@ -11,12 +11,13 @@
 //            Google Gemini, xAI Grok, OpenRouter)
 //   claude - Anthropic's API, through its own SDK
 const Anthropic = require('@anthropic-ai/sdk');
-const { ACTION_TYPES, MOODS, parseReply } = require('./reply.js');
+const { ACTION_TYPES, MOODS, LIMITS, parseReply } = require('./reply.js');
+const When = require('./core/when.js');
 const { REASON_TEXT } = require('./core/presence.js');
 const { usageFrom } = require('./core/activity.js');
 
 // Review the reply fixtures when changing SYSTEM, JSON_HINT, REPLY_SCHEMA or describe().
-const PROMPT_VERSION = 7; // 7: S17 remember and the memory block
+const PROMPT_VERSION = 8; // 8: S18 remind action (seconds, text on every action)
 
 const CLAUDE_MODEL = 'claude-opus-5-5';
 // What the model is shown of the past: at most MAX_EXCHANGES exchanges, of which at
@@ -34,7 +35,8 @@ Your body: every event starts with a bracketed note giving your position. x runs
 - wave: raise a claw and wave.
 - spin: turn around on the spot.
 - leave: walk away into the monitor and disappear until the user calls you back. Only when the user asks you to go away or says goodbye.
-x and depth are only used by move; set both to 0 for the other actions.
+- remind: set a reminder, only when the user asks you to remind them of something. seconds: how long from now until it is due, at least 30, at most 7 days ("in 20 minutes" is 1200). For a clock time, count from the time in the note: at 5:00 PM when the note says 04:54 PM is 6 minutes, 360. text: what to remind them of, short and in their words, for example "call Sam". At most one per reply, and confirm in say what you will remind them of and when. When it is due, you deliver it yourself.
+x and depth are only used by move; set both to 0 for the other actions. seconds and text are only used by remind; set them to 0 and "" for the other actions.
 
 Events you receive:
 - [typed]: the user typed to you. say is your reply to them, in your own words; never copy their message into it.
@@ -76,8 +78,10 @@ const REPLY_SCHEMA = {
           type: { type: 'string', enum: ACTION_TYPES },
           x: { type: 'number' },
           depth: { type: 'number' },
+          seconds: { type: 'number' },
+          text: { type: 'string' },
         },
-        required: ['type', 'x', 'depth'],
+        required: ['type', 'x', 'depth', 'seconds', 'text'],
         additionalProperties: false,
       },
     },
@@ -202,7 +206,7 @@ async function askOllama(rt, text, image, past, signal) {
 const JSON_HINT = `
 
 Reply with a single JSON object and nothing else, in exactly this shape:
-{"say": "<what you say, or an empty string>", "actions": [{"type": "move" | "jump" | "wave" | "spin" | "leave", "x": <number>, "depth": <number>}], "next_check_seconds": <number>, "mood": "neutral" | "happy" | "curious" | "sleepy" | "surprised" | "concerned", "remember": "<a short note about the user to keep, or an empty string>"}`;
+{"say": "<what you say, or an empty string>", "actions": [{"type": "move" | "jump" | "wave" | "spin" | "leave" | "remind", "x": <number>, "depth": <number>, "seconds": <number>, "text": "<what to remind them of, or an empty string>"}], "next_check_seconds": <number>, "mood": "neutral" | "happy" | "curious" | "sleepy" | "surprised" | "concerned", "remember": "<a short note about the user to keep, or an empty string>"}`;
 
 async function askCompat(rt, text, image, past, signal) {
   if (!rt.model) throw new BrainError('No model is chosen for this brain yet. Open Brain settings from my tray icon.', 'model');
@@ -425,6 +429,11 @@ async function think(event, body, rt, remember = true, signal = undefined) {
 
   const { say, actions, next, mood, remember: keep, fixes } = reply;
   if (fixes.length) console.warn('[reply]', ...fixes);
+  // When it's due: from the user's own words if they name a time we understand, since
+  // small models get the arithmetic wrong; otherwise the model's seconds (S18).
+  let { reminder } = reply;
+  const named = reminder ? When.parse(event.text) : null;
+  if (named) reminder = { ...reminder, seconds: Math.min(LIMITS.maxRemindSeconds, Math.max(LIMITS.minRemindSeconds, named)) };
 
   if (remember) {
     // Our own plain-text record of the conversation (camera frames are not kept).
@@ -433,14 +442,18 @@ async function think(event, body, rt, remember = true, signal = undefined) {
     // Past replies show remember as "": seeing its own notes there, a small model copies
     // the last one on every turn instead of noticing new facts. The notes it kept reach
     // it through the memory block instead.
-    history.push({ kind: event.kind, user: base + shared.kept, assistant: JSON.stringify({ say, actions, next_check_seconds: next, mood, remember: '' }), at });
+    // A reminder it set stays in its past reply: with actions: [] there, a small model
+    // learns to promise reminders without setting them (S18).
+    const shown = reminder ? [...actions, { type: 'remind', x: 0, depth: 0, ...reminder }] : actions;
+    history.push({ kind: event.kind, user: base + shared.kept, assistant: JSON.stringify({ say, actions: shown, next_check_seconds: next, mood, remember: '' }), at });
     trimHistory();
     const said = event.kind === 'typed' || event.kind === 'heard' ? String(event.text ?? '') : '';
     transcript.push({ at, kind: event.kind, said, shared: event.shared || '', reply: { say, actions, mood } });
     if (transcript.length > MAX_TRANSCRIPT) transcript.splice(0, transcript.length - MAX_TRANSCRIPT);
   }
   // remember: a note the model asked to keep about the user ('' almost always); main decides.
-  return { ok: true, say, actions, next, mood, remember: keep, usage, image: sentImage };
+  // reminder: null, or { seconds, text } for main to schedule (S18).
+  return { ok: true, say, actions, next, mood, remember: keep, reminder, usage, image: sentImage };
 }
 
 // Can this brain look at pictures? Claude can; an OpenAI-style server when its settings

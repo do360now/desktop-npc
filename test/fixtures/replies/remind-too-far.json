@@ -1,0 +1,19 @@
+{
+  "name": "remind-too-far",
+  "kind": "typed",
+  "raw": "{\"say\":\"Okay, I'll remind you in 20 minutes to call Sam.\",\"actions\":[{\"type\":\"remind\",\"x\":0,\"depth\":0,\"seconds\":2592000,\"text\":\"renew the domain\"}],\"next_check_seconds\":30,\"mood\":\"neutral\",\"remember\":\"\"}",
+  "expect": {
+    "say": "Okay, I'll remind you in 20 minutes to call Sam.",
+    "actions": [],
+    "next": 30,
+    "mood": "neutral",
+    "remember": "",
+    "reminder": {
+      "seconds": 604800,
+      "text": "renew the domain"
+    },
+    "fixes": [
+      "clamped remind"
+    ]
+  }
+}

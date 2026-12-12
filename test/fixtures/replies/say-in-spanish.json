@@ -14,6 +14,7 @@
     "next": 90,
     "mood": "neutral",
     "remember": "",
+    "reminder": null,
     "fixes": []
   }
 }

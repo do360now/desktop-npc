@@ -1,4 +1,4 @@
-/* global NpcSprite, NpcPixels, NpcTurns, NpcSpeech, NpcBreaker, NpcFrames, NpcCommands, NpcStatus, NpcAudioFx */
+/* global NpcSprite, NpcPixels, NpcTurns, NpcSpeech, NpcBreaker, NpcFrames, NpcCommands, NpcStatus, NpcAudioFx, NpcChips */
 // Ai-01's body: movement, depth, jumping, animation, speech, senses and controls.
 // What it does with the body is decided by the model (see brain.js); this file only
 // carries those decisions out. Depth z runs 0 (front, full size) to 1 (far
@@ -12,7 +12,7 @@ const frames = NpcFrames.create(); // does a camera picture go with this event?
 const $ = (id) => document.getElementById(id);
 const npcEl = $('npc'), canvas = $('sprite'), shadowEl = $('shadow'), talkEl = $('talk');
 const bubbleEl = $('bubble'), askEl = $('ask'), inputEl = $('ask-input'), hintEl = $('hint');
-const askNoteEl = $('ask-note'), statusEl = $('status');
+const askNoteEl = $('ask-note'), statusEl = $('status'), chipsEl = $('chips'), noteEl = $('note');
 const ctx = canvas.getContext('2d');
 
 // Full size: about 1/8 of the monitor height. Sizes are worked out in device pixels
@@ -49,7 +49,7 @@ const st = {
   nextTick: 5, lastThought: 0, // seconds until the next tick; Infinity while the breaker suspends ticks
   nextWander: 0, // while the brain is failing: seconds until the next stroll of its own
   waveUntil: 0, spinUntil: 0, blinkAt: 2, mouthUntil: 0,
-  hintUntil: 0, askNoteUntil: 0,
+  hintUntil: 0, askNoteUntil: 0, noteUntil: 0, // noteUntil: a harness line under the bubble (S18)
   listen: false, looking: false, // the microphone is running; /look has the camera open
   statusUntil: 0, retryUntil: 0, // the hover status line; "trying again" after a click
   plan: 0, // bumped to cancel whatever sequence of actions is running
@@ -60,6 +60,8 @@ const st = {
   look: 0, lookAt: 0, pointer: null, // cursor glance: -1 | 0 | 1, last change, { x, y, at }
   sway: 0, dragVx: 0, dropBounce: false, // dangling from the cursor, and the bounce on landing
   spokeAt: -Infinity, // last moment its voice or an effect was playing (S14)
+  prop: null, // what it holds in its claw: null | 'clock' | 'envelope' (S18)
+  reminder: null, // the reminder on show: { id, satDown }, while its chips are up (S18)
 };
 const MOOD_HOLD = 20; // seconds a mood shows before easing back to neutral
 const GLANCE_EVERY = 0.3; // seconds between glance changes
@@ -261,6 +263,7 @@ function render() {
     held: st.held,
     sway: st.held ? st.sway : 0,
     seated,
+    prop: st.prop,
   };
   const key = JSON.stringify(pose);
   if (key !== lastPose) {
@@ -293,8 +296,10 @@ function render() {
   const w = talkEl.offsetWidth, h = talkEl.offsetHeight;
   const talkLeft = clamp(st.x - w / 2, 8, Math.max(8, window.innerWidth - w - 8));
   talkEl.style.transform = `translate(${talkLeft}px, ${Math.max(8, top - h)}px)`;
+  syncChips();
   hintEl.hidden = now > st.hintUntil;
   askNoteEl.hidden = now > st.askNoteUntil;
+  noteEl.hidden = now > st.noteUntil;
   statusEl.hidden = now > st.statusUntil;
   if (!statusEl.hidden) {
     const line = NpcStatus.describe({ listen: st.listen, camera: cameraLive(), thinking: thinking(),
@@ -532,7 +537,8 @@ function hideBubble() {
   speaker.stop();
 }
 
-function say(text) {
+// hold: how long the finished bubble stays up (ms); by default long enough to read it.
+function say(text, { hold } = {}) {
   const id = ++speech;
   bubbleEl.hidden = false;
   bubbleEl.textContent = '';
@@ -549,7 +555,7 @@ function say(text) {
       return id;
     })();
     speechDone.then(async () => {
-      await sleep(Math.max(3500, text.length * 70));
+      await sleep(hold ?? Math.max(3500, text.length * 70));
       if (id === speech) bubbleEl.hidden = true;
     });
   };
@@ -659,10 +665,15 @@ function present(tick, result) {
   st.nextTick = result.ok ? clamp(result.next, 15, 180) : health.wait ?? rand(15, 60);
   if (st.mode !== 'active') return;
   if (tick && (!result.ok || st.controlled)) return; // stay quiet about failed ticks; never fight the user for the controls
+  if (tick && st.reminder) return; // a reminder is on show: don't talk or wander over it
   if (result.ok) setMood(result.mood);
   if (!tick && result.ok) sfx('blip');
   if (result.say) say(result.say);
   else if (!tick) hideBubble();
+  if (!tick && result.ok && result.say) setChips(NpcChips.forReply(result.say)); // a long answer: Copy
+  // the time the harness set, whatever the reply says, so a wrong one shows (S18)
+  if (result.reminderAt) showNote(`Reminder set for ${dueLabel(result.reminderAt)}`);
+  else if (result.reminderAt === 0) showNote("I couldn't set that reminder (too many waiting)");
   if (!tick) quiet().then(() => api.replied()); // wake mode listens without the wake word a while (S15)
   play(result.actions || []);
 }
@@ -681,6 +692,122 @@ function clearTurns() {
   generation++;
   if (cancel) api.cancel(cancel);
   return Boolean(cancel);
+}
+
+// ---------- chips (S18) ----------
+// The row under the bubble belongs to one speech: it shows while that bubble does and
+// goes with it. Chips come only from NpcChips (fixed kinds), never from a reply.
+let chips = [], chipSpeech = -1, overChips = false;
+
+function setChips(list) {
+  chips = list || [];
+  chipSpeech = speech;
+  chipsEl.replaceChildren(...chips.map((chip) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = chip.label;
+    b.addEventListener('click', () => useChip(chip, b));
+    return b;
+  }));
+}
+
+function chipsShowing() {
+  return chips.length > 0 && chipSpeech === speech && !bubbleEl.hidden && st.mode !== 'hidden';
+}
+
+// Every frame: show or hide the row with its bubble; when a reminder's row goes, so does the clock.
+function syncChips() {
+  const show = chipsShowing();
+  if (!show && st.reminder?.shown) endReminder();
+  if (chipsEl.hidden === !show) return;
+  chipsEl.hidden = !show;
+  if (show) return;
+  chips = [];
+  chipsEl.replaceChildren();
+  if (overChips) { // it vanished under the pointer: mouseleave won't come
+    overChips = false;
+    if (!drag) api.setClickThrough(true);
+  }
+}
+
+async function useChip(chip, button) {
+  if (chip.kind === 'copy') {
+    api.copy(chip.arg);
+    button.textContent = 'Copied';
+    button.disabled = true;
+    return;
+  }
+  const id = chip.arg;
+  chips = []; // the reminder's row is used up
+  const ok = await api.reminderAct(id, chip.kind);
+  if (chip.kind === 'snooze') say(ok ? "Okay, I'll remind you again in 10 minutes." : "Sorry, I couldn't snooze that one.");
+  else { hideBubble(); setMood('happy'); }
+}
+
+// ---------- reminders (S18) ----------
+function showNote(text, seconds = 8) {
+  noteEl.textContent = text;
+  st.noteUntil = now + seconds;
+}
+
+function dueLabel(ms) {
+  const d = new Date(ms);
+  const time = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  if (d.toDateString() === new Date().toDateString()) return time;
+  const tomorrow = new Date();
+  tomorrow.setDate(tomorrow.getDate() + 1);
+  if (d.toDateString() === tomorrow.toDateString()) return `tomorrow, ${time}`;
+  return `${d.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' })}, ${time}`;
+}
+// Main summons Ai-01 when one is due (even with Alive off) and sends it here. It walks to
+// the front holding a clock and says the text itself, exactly, not through the model.
+const reminderQueue = [];
+let delivering = false;
+
+function queueReminder(r) {
+  if (!r || typeof r.id !== 'string' || typeof r.text !== 'string') return;
+  reminderQueue.push(r);
+  deliverReminders();
+}
+
+async function deliverReminders() {
+  if (delivering) return;
+  delivering = true;
+  try {
+    while (reminderQueue.length) {
+      while (st.mode !== 'active') await sleep(250); // walking in (or sent away again: waits for the next visit)
+      await deliver(reminderQueue.shift());
+      while (st.reminder) await sleep(250); // one at a time
+    }
+  } finally {
+    delivering = false;
+  }
+}
+
+async function deliver(r) {
+  const satDown = st.resting; // nobody there: stand up for it, sit again after
+  if (satDown) setResting(false);
+  const plan = ++st.plan;
+  st.prop = 'clock';
+  st.reminder = { id: r.id, satDown, shown: false };
+  if (!st.controlled && !st.held) {
+    await moveTo(clamp(st.x, 0.08 * window.innerWidth, 0.92 * window.innerWidth), 0);
+    // sent away on the way: deliver it next time it's here (a reply's actions only cut the walk short)
+    if (st.mode !== 'active') { reminderQueue.unshift(r); endReminder(); return; }
+  }
+  if (plan === st.plan) st.dir = 'front';
+  sfx('blip');
+  say(r.missed ? `Reminder: ${r.text} (while I was switched off)` : `Reminder: ${r.text}`, { hold: 60000 });
+  setChips(NpcChips.forReminder(r.id));
+  st.reminder.shown = true;
+}
+
+function endReminder() {
+  if (!st.reminder) return;
+  const { satDown } = st.reminder;
+  st.reminder = null;
+  st.prop = null;
+  if (satDown && st.presence === 'away') setResting(true);
 }
 
 // ---------- senses ----------
@@ -965,9 +1092,9 @@ window.addEventListener('keyup', (e) => { if (KEYMAP[e.code]) keys.delete(KEYMAP
 
 // The window ignores the mouse except while the pointer is over Ai-01 or the text box.
 let drag = null;
-for (const el of [canvas, askEl]) {
-  el.addEventListener('mouseenter', () => api.setClickThrough(false));
-  el.addEventListener('mouseleave', () => { if (!drag) api.setClickThrough(true); });
+for (const el of [canvas, askEl, chipsEl]) {
+  el.addEventListener('mouseenter', () => { if (el === chipsEl) overChips = true; api.setClickThrough(false); });
+  el.addEventListener('mouseleave', () => { if (el === chipsEl) overChips = false; if (!drag) api.setClickThrough(true); });
 }
 canvas.addEventListener('mouseenter', () => { if (st.mode === 'active') st.statusUntil = now + 4; });
 
@@ -1064,6 +1191,7 @@ api.on('reset', () => {
   hideBubble();
 });
 api.on('presence', onPresence);
+api.on('reminder', queueReminder);
 api.on('look', () => { // tray "Look now": the text box, with /look typed
   const open = () => {
     if (st.mode === 'entering') return setTimeout(open, 100);

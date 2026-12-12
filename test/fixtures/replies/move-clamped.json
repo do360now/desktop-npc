@@ -19,6 +19,7 @@
     "next": 30,
     "mood": "neutral",
     "remember": "",
+    "reminder": null,
     "fixes": [
       "clamped move"
     ]

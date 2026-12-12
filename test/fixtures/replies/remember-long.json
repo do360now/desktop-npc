@@ -8,6 +8,7 @@
     "next": 30,
     "mood": "neutral",
     "remember": "The user is working on a desktop robot called Ai-01 that lives on their taskbar.",
+    "reminder": null,
     "fixes": [
       "shortened remember"
     ]

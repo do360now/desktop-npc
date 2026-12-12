@@ -12,9 +12,10 @@ contextBridge.exposeInMainWorld('npc', {
   lookOnce: () => ipcRenderer.invoke('npc:look-once'),
   readClipboard: () => ipcRenderer.invoke('npc:clipboard'),
   replied: () => ipcRenderer.send('npc:replied'), // S15: a reply finished: wake mode's follow-up window
+  reminderAct: (id, what) => ipcRenderer.invoke('reminder:act', id, what), // S18 chips: 'snooze' | 'done'
   // main -> overlay
   on: (channel, handler) => {
-    if (!['summon', 'dismiss', 'talk', 'prefs', 'heard', 'note', 'controls', 'blur', 'reset', 'retry', 'presence', 'look', 'voice-progress', 'voice-status', 'cue', 'stop-talking'].includes(channel)) return;
+    if (!['summon', 'dismiss', 'talk', 'prefs', 'heard', 'note', 'controls', 'blur', 'reset', 'retry', 'presence', 'look', 'voice-progress', 'voice-status', 'cue', 'stop-talking', 'reminder'].includes(channel)) return;
     ipcRenderer.on(`npc:${channel}`, (_e, arg) => handler(arg));
   },
   // Brain settings window
@@ -41,6 +42,10 @@ contextBridge.exposeInMainWorld('npc', {
   memoryClear: () => ipcRenderer.invoke('memory:clear'),
   memoryEnable: (on) => ipcRenderer.invoke('memory:enable', on),
   onMemoryChanged: (handler) => ipcRenderer.on('memory:changed', () => handler()),
+  // Reminders window (S18)
+  remindersGet: () => ipcRenderer.invoke('reminders:get'),
+  remindersCancel: (id) => ipcRenderer.invoke('reminders:cancel', id),
+  onRemindersChanged: (handler) => ipcRenderer.on('reminders:changed', () => handler()),
   // Activity window
   activityGet: () => ipcRenderer.invoke('activity:get'),
   // Setup check window

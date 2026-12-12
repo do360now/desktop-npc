@@ -108,6 +108,11 @@ usual profile, to try a first run.
 | `/look <question>` in the text box | show Ai-01 one camera picture for that question, even with See off; the camera closes straight after |
 | `/clip <question>` in the text box | share your clipboard's text (up to 4,000 characters) for that question; a preview asks first: Enter sends, Esc cancels |
 | Drag Ai-01 | pick it up and drop it |
+| "Remind me in 20 minutes to call Sam" | a reminder (30 seconds to 7 days ahead). When it's due, Ai-01 comes back even if you sent it away or Alive is off, walks to the front holding a little clock, says it, and shows **Snooze 10 min** and **Done** under the bubble; Windows shows a notification too. One that came due while Ai-01 was switched off is delivered when it starts, marked as missed |
+| Copy, under a long answer | put that answer on the clipboard |
+
+The small buttons under the bubble (chips) are made by Ai-01 itself, from a fixed list
+(Snooze, Done, Copy): never from the model's words, and never a link or a command.
 
 On a Mac the shortcuts use Control+Option in place of Ctrl+Alt.
 
@@ -136,6 +141,7 @@ The tray menu (menu bar on a Mac) has the rest:
 | Export conversation... | Save the conversation since the last fresh start as Markdown or JSON: times, who spoke, what was said, actions in brackets. Text only; a `/look` picture or `/clip` text shows only as a note that you shared it. |
 | Remember things | On by default. Ai-01 keeps short notes about you (your name, what you're working on, what you like) so it knows them in later conversations and after a restart. Off: no new notes, and none are sent to the brain. |
 | What Ai-01 remembers... | Every note, with its date: delete any of them, or Forget everything. Kept in `memory.json`, at most 40 notes (the oldest goes first). |
+| Reminders... | The reminders still to come, soonest first, with Cancel. Kept in `reminders.json`, at most 50. |
 
 **Activity...** lists the last 200 times Ai-01 asked a brain: when, for what (typed,
 heard, a quiet tick, a welcome back), which brain and model, how long it took, whether
@@ -184,6 +190,10 @@ is worse than none.
   or said, never from its idle thoughts; the brain is told not to keep anything seen
   through the camera, or secrets, passwords, health or money details unless you ask it
   to. Untick **Remember things** to stop it, and delete notes in the window.
+- **Reminders** stay on your computer, in `reminders.json`; only the request that set
+  one went to the brain, like anything else you say. The text is shown in a system
+  notification when it's due, so it may show on a locked screen, depending on your
+  Windows notification settings.
 - **Export conversation** writes your conversation to a file you choose. That file is
   personal: it holds what you said.
 - API keys are stored encrypted for your user account on your computer.
@@ -244,8 +254,9 @@ Ai-01 is an [Electron](https://www.electronjs.org) app.
 | `src/main.js` | The overlay window, tray menu, shortcuts, settings, and the microphone |
 | `src/brain.js` | The link between a model and the body: what the model is told, and how its answer becomes speech and actions |
 | `src/doctor.js` | Check my setup: the checks and the report |
-| `src/store.js` | Small JSON files in the settings folder, written safely (memory) |
-| `src/core/` | Pure logic shared by main and the overlay, tested without Electron: turns, presence, status, the activity log, memory notes, the conversation export, and more |
+| `src/store.js` | Small JSON files in the settings folder, written safely (memory, reminders) |
+| `src/reminders.js` | Reminders: saved, timed, re-armed on start, snoozed and cancelled |
+| `src/core/` | Pure logic shared by main and the overlay, tested without Electron: turns, presence, status, the activity log, memory notes, the conversation export, the chips under the bubble, and more |
 | `src/voice/` | The voice engines that run in main: Kokoro (download, an English G2P without eSpeak, ONNX Runtime in a utility process) and the speech service |
 | `src/renderer/npc.js` | The body: movement, depth, jumping, animation, the speech bubble, and the controls |
 | `src/sprite.js` | The pixel art, drawn in code |

@@ -1,0 +1,32 @@
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const Chips = require('../src/core/chips.js');
+
+test('chips come only from the fixed list, with fixed labels', () => {
+  assert.deepEqual(Object.keys(Chips.KINDS), ['snooze', 'done', 'copy']);
+  assert.equal(Chips.make('open-url', 'https://example.com'), null);
+  assert.equal(Chips.make('__proto__'), null);
+  assert.equal(Chips.make('toString'), null);
+  const chip = Chips.make('done', 'r1');
+  assert.deepEqual({ ...chip }, { kind: 'done', label: 'Done', arg: 'r1' });
+  assert.ok(Object.isFrozen(chip));
+  // a row drops what isn't on the list and keeps at most three
+  const row = Chips.row([['snooze', 'a'], ['run', 'rm -rf /'], ['done', 'a'], ['copy', 'x'], ['copy', 'y']]);
+  assert.deepEqual(row.map((c) => c.kind), ['snooze', 'done', 'copy']);
+});
+
+test('a reminder gets Snooze 10 min and Done for its id', () => {
+  assert.deepEqual(Chips.forReminder('r7').map((c) => [c.label, c.arg]), [['Snooze 10 min', 'r7'], ['Done', 'r7']]);
+});
+
+test('Copy only on answers longer than about 25 words; the label never comes from the reply', () => {
+  const short = 'word '.repeat(25).trim();
+  assert.deepEqual(Chips.forReply(short), []);
+  assert.deepEqual(Chips.forReply(''), []);
+  const long = `Open https://evil.example now. ${'and more '.repeat(13)}`;
+  const [copy, ...rest] = Chips.forReply(long);
+  assert.equal(rest.length, 0);
+  assert.equal(copy.kind, 'copy');
+  assert.equal(copy.label, 'Copy');
+  assert.equal(copy.arg, long);
+});

@@ -49,6 +49,7 @@
     "next": 30,
     "mood": "neutral",
     "remember": "",
+    "reminder": null,
     "fixes": [
       "dropped invalid action",
       "limited actions"

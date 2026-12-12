@@ -8,6 +8,7 @@
     "next": 30,
     "mood": "concerned",
     "remember": "",
+    "reminder": null,
     "fixes": []
   }
 }

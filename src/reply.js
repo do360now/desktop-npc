@@ -8,8 +8,11 @@
   if (typeof module === 'object' && module.exports) module.exports = factory();
   else root.Reply = factory();
 })(typeof self !== 'undefined' ? self : this, function () {
-  const LIMITS = Object.freeze({ maxActions: 8, maxSayChars: 600, minNext: 15, maxNext: 180, defaultNext: 45, maxRememberChars: 140 });
-  const ACTION_TYPES = Object.freeze(['move', 'jump', 'wave', 'spin', 'leave']);
+  const LIMITS = Object.freeze({ maxActions: 8, maxSayChars: 600, minNext: 15, maxNext: 180, defaultNext: 45, maxRememberChars: 140,
+    minRemindSeconds: 30, maxRemindSeconds: 7 * 24 * 3600, maxRemindChars: 120 });
+  // remind (S18) is not a body action: validateReply() takes it out of actions and returns it
+  // as reminder, for main to schedule.
+  const ACTION_TYPES = Object.freeze(['move', 'jump', 'wave', 'spin', 'leave', 'remind']);
   // How Ai-01 feels, shown in its lens (S16). Most replies are neutral.
   const MOODS = Object.freeze(['neutral', 'happy', 'curious', 'sleepy', 'surprised', 'concerned']);
   const USER_TURNS = ['typed', 'heard'];
@@ -48,7 +51,7 @@
 
   // obj: what extractJson() returned. kind: the event being answered
   // ('typed' | 'heard' | 'tick' | 'back'). Returns { ok: true, say, actions, next, mood,
-  // remember, fixes }
+  // remember, reminder, fixes }; reminder is null or { seconds, text }
   // or { ok: false, reason }. fixes lists what had to be repaired.
   function validateReply(obj, { kind } = {}) {
     if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return { ok: false, reason: 'the reply is not an object' };
@@ -63,6 +66,7 @@
     }
 
     const actions = [];
+    let reminder = null;
     const given = Array.isArray(obj.actions) ? obj.actions : [];
     if (given !== obj.actions) fixes.add('defaulted actions');
     for (const a of given) {
@@ -84,6 +88,17 @@
         if (action.x !== a.x || action.depth !== a.depth) fixes.add('clamped move');
       } else if (a.type === 'leave' && !USER_TURNS.includes(kind)) {
         fixes.add('dropped unsolicited leave');
+        continue;
+      } else if (a.type === 'remind') {
+        // Only when the user asked: never from a tick, a welcome back or a hub message.
+        if (!USER_TURNS.includes(kind)) { fixes.add('dropped unsolicited remind'); continue; }
+        if (reminder) { fixes.add('dropped extra remind'); continue; }
+        const text = typeof a.text === 'string' ? a.text.replace(/\s+/g, ' ').trim() : '';
+        if (!Number.isFinite(a.seconds) || !text) { fixes.add('dropped invalid remind'); continue; }
+        const seconds = Math.round(clamp(a.seconds, LIMITS.minRemindSeconds, LIMITS.maxRemindSeconds));
+        if (seconds !== a.seconds) fixes.add('clamped remind');
+        reminder = { seconds, text: shorten(text, LIMITS.maxRemindChars) };
+        if (reminder.text !== text) fixes.add('shortened remind');
         continue;
       }
       actions.push(action);
@@ -117,16 +132,16 @@
       remember = shorten(remember, LIMITS.maxRememberChars);
     }
 
-    return { ok: true, say, actions, next, mood, remember, fixes: [...fixes] };
+    return { ok: true, say, actions, next, mood, remember, reminder, fixes: [...fixes] };
   }
 
-  // Raw model text to a validated reply ({ say, actions, next, mood, remember, fixes }),
+  // Raw model text to a validated reply ({ say, actions, next, mood, remember, reminder, fixes }),
   // or null when there is nothing usable in it.
   function parseReply(raw, opts) {
     const result = validateReply(extractJson(raw), opts);
     if (!result.ok) return null;
-    const { say, actions, next, mood, remember, fixes } = result;
-    return { say, actions, next, mood, remember, fixes };
+    const { say, actions, next, mood, remember, reminder, fixes } = result;
+    return { say, actions, next, mood, remember, reminder, fixes };
   }
 
   return { LIMITS, ACTION_TYPES, MOODS, extractJson, validateReply, parseReply };

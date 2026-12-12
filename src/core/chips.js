@@ -1,0 +1,35 @@
+// The small buttons under the speech bubble (S18). Chips are made only here, by harness
+// code, from a fixed list: a label and an action the app already knows. Never from model
+// text: a reply can't add a chip, name one, or put a URL or a command behind one. The
+// only model text a chip carries is the answer that Copy puts on the clipboard.
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory();
+  else root.NpcChips = factory();
+})(typeof self !== 'undefined' ? self : this, function () {
+  const KINDS = Object.freeze({
+    snooze: 'Snooze 10 min', // a delivered reminder, again in 10 minutes
+    done: 'Done', // a delivered reminder, finished
+    copy: 'Copy', // Ai-01's last answer, to the clipboard
+  });
+  const MAX = 3;
+  const COPY_WORDS = 25; // answers longer than this offer Copy
+
+  // One chip, or null for a kind that isn't on the list. arg: the reminder id, or the text to copy.
+  function make(kind, arg) {
+    if (!Object.prototype.hasOwnProperty.call(KINDS, kind)) return null;
+    return Object.freeze({ kind, label: KINDS[kind], arg: arg == null ? '' : String(arg) });
+  }
+
+  // A row from [kind, arg] pairs: unknown kinds dropped, at most MAX.
+  function row(pairs) {
+    return (pairs || []).map(([kind, arg]) => make(kind, arg)).filter(Boolean).slice(0, MAX);
+  }
+
+  const forReminder = (id) => row([['snooze', id], ['done', id]]);
+
+  const words = (text) => String(text || '').trim().split(/\s+/).filter(Boolean).length;
+  // A user's answer worth copying: longer than about COPY_WORDS words.
+  const forReply = (say) => (words(say) > COPY_WORDS ? row([['copy', say]]) : []);
+
+  return { KINDS, MAX, COPY_WORDS, make, row, forReminder, forReply, words };
+});

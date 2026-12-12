@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Tray, Menu, clipboard, dialog, globalShortcut, ipcMain, nativeImage, powerMonitor, screen, safeStorage, session, shell, systemPreferences, utilityProcess } = require('electron');
+const { app, BrowserWindow, Tray, Menu, Notification, clipboard, dialog, globalShortcut, ipcMain, nativeImage, powerMonitor, screen, safeStorage, session, shell, systemPreferences, utilityProcess } = require('electron');
 const { spawn } = require('child_process');
 const fs = require('fs');
 const os = require('os');
@@ -12,6 +12,7 @@ const Activity = require('./core/activity.js');
 const Memory = require('./core/memory.js');
 const Transcript = require('./core/transcript.js');
 const { jsonStore } = require('./store.js');
+const { createReminders } = require('./reminders.js');
 const Voices = require('./core/voices.js');
 const Wake = require('./core/wake.js');
 const Kokoro = require('./voice/kokoro.js');
@@ -39,6 +40,7 @@ let setupWin = null;
 let activityWin = null;
 let voiceWin = null;
 let memoryWin = null;
+let remindersWin = null;
 let tray = null;
 let listener = null; // speech-recognition child process while the microphone is on
 let present = false; // is Ai-01 on screen (or on the way in)?
@@ -464,6 +466,52 @@ function openMemory() {
   memoryWin.on('closed', () => { memoryWin = null; });
 }
 
+// ---- reminders (S18) ----
+// reminders.json keeps the pending ones; one that fires leaves it and waits in delivered
+// (memory only) until its Snooze or Done chip is used.
+let reminders = null;
+const delivered = new Map(); // id -> reminder, fired and shown, for Snooze
+
+function loadReminders() {
+  reminders = createReminders({
+    store: jsonStore(path.join(app.getPath('userData'), 'reminders.json'), { reminders: [] }),
+    onFire: deliverReminder,
+    onChange: () => remindersWin?.webContents.send('reminders:changed'),
+  });
+  reminders.load();
+}
+
+// The one time Ai-01 comes back uninvited, even with Alive off.
+function deliverReminder(r) {
+  delivered.set(r.id, r);
+  if (delivered.size > 20) delivered.delete(delivered.keys().next().value);
+  console.log(`[reminders] due${r.missed ? ' (missed while off)' : ''}`); // never the text: the terminal may be shared
+  if (!present) summon();
+  send('reminder', { id: r.id, text: r.text, missed: r.missed });
+  if (Notification.isSupported()) {
+    new Notification({ title: r.missed ? 'Ai-01 reminder (while it was switched off)' : 'Ai-01 reminder', body: r.text, silent: false }).show();
+  }
+}
+
+// Returns when it's due (ms), or 0 when it couldn't be set.
+function setReminder({ seconds, text }) {
+  const r = reminders?.add(seconds, text);
+  if (r) console.log(`[reminders] set for ${new Date(r.at).toISOString().slice(0, 16)}Z`);
+  else console.warn('[reminders] not set (list full)');
+  return r ? r.at : 0;
+}
+
+function openReminders() {
+  if (remindersWin) return remindersWin.focus();
+  remindersWin = new BrowserWindow({
+    width: 520, height: 480, minimizable: false, maximizable: false,
+    title: 'Ai-01 - Reminders', autoHideMenuBar: true,
+    webPreferences: { preload: path.join(__dirname, 'preload.js') },
+  });
+  remindersWin.loadFile(path.join(__dirname, 'renderer', 'reminders.html'));
+  remindersWin.on('closed', () => { remindersWin = null; });
+}
+
 // Export conversation: the conversation since the last fresh start, as Markdown or JSON.
 async function exportConversation() {
   const entries = brain.conversation();
@@ -798,6 +846,7 @@ function refreshTray() {
     { label: 'Export conversation...', click: exportConversation },
     { label: 'Remember things', type: 'checkbox', checked: memory.enabled, click: (item) => setMemoryEnabled(item.checked) },
     { label: 'What Ai-01 remembers...', click: openMemory },
+    { label: 'Reminders...', click: openReminders },
     { label: MAC ? 'Start at login' : 'Start with Windows', type: 'checkbox', checked: app.getLoginItemSettings().openAtLogin, enabled: app.isPackaged, click: (item) => app.setLoginItemSettings({ openAtLogin: item.checked }) },
     { type: 'separator' },
     { label: 'Quit', click: () => app.quit() },
@@ -871,9 +920,12 @@ ipcMain.handle('npc:chat', async (_e, event, body, requestId) => {
     if (result.error) console.warn(`[brain] ${new Date().toISOString().slice(11, 19)} ${event.kind} (${role}) failed: ${result.error.code}`);
     logTurn(event, role, rt, started, result);
     if (result.ok) rememberNote(result.remember); // reply.js already dropped it on non-user turns
+    // likewise only from the user; the overlay shows the real due time under the bubble
+    if (result.ok && result.reminder) result.reminderAt = setReminder(result.reminder);
     delete result.usage; // the overlay doesn't need these
     delete result.image;
     delete result.remember;
+    delete result.reminder;
     return result;
   } catch (error) {
     logTurn(event, role, rt, started, { ok: false, error: { code: 'error' } });
@@ -908,6 +960,17 @@ function resetConversation() {
   brain.forget();
   send('reset');
 }
+
+// ---- Reminders: the overlay's chips and the Reminders window (S18) ----
+ipcMain.handle('reminder:act', (_e, id, what) => {
+  const r = delivered.get(String(id));
+  if (!r) return false;
+  delivered.delete(r.id);
+  if (what === 'snooze') return Boolean(reminders.snooze(r));
+  return true; // done
+});
+ipcMain.handle('reminders:get', () => reminders?.list() || []);
+ipcMain.handle('reminders:cancel', (_e, id) => reminders?.cancel(String(id)));
 
 // ---- Memory window (S17) ----
 ipcMain.handle('memory:get', () => ({
@@ -1151,6 +1214,7 @@ if (DOCTOR_CLI) {
     session.defaultSession.setPermissionCheckHandler((_wc, permission) => permission === 'media' && mediaAllowed(false));
 
     if (MAC) app.dock.hide(); // a menu-bar app: no Dock icon
+    if (process.platform === 'win32') app.setAppUserModelId('com.helloai.desktopnpc'); // reminder notifications need it (the build's appId)
     const firstRun = !fs.existsSync(brainFile());
     loadBrainCfg();
     brain.setLocale(app.getSystemLocale()); // the clock in each event's note
@@ -1173,6 +1237,7 @@ if (DOCTOR_CLI) {
     overlay.webContents.once('did-finish-load', () => {
       pushPrefs();
       summon();
+      loadReminders(); // after the overlay is up: overdue ones are delivered now
       if (firstRun && !process.env.AI01_SELFTEST) firstRunCheck();
     });
     if (DEBUG_SPEECH) overlay.webContents.on('console-message', (e) => { if (String(e.message).startsWith('[speech]')) console.log(e.message); });
@@ -1188,6 +1253,6 @@ if (DOCTOR_CLI) {
     }
   });
 
-  app.on('will-quit', () => { globalShortcut.unregisterAll(); stopListening(); if (kokoro) kokoro.stop(); });
+  app.on('will-quit', () => { globalShortcut.unregisterAll(); stopListening(); reminders?.stop(); if (kokoro) kokoro.stop(); });
   app.on('window-all-closed', () => { /* keep running in the tray */ });
 }

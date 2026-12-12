@@ -109,3 +109,27 @@ test('held and seated poses render and differ from standing', () => {
   // dimmed lens while resting
   assert.notEqual(at(S.draw({ seated: true, status: {} }), 15, 9 + S.SEAT), at(S.draw({ seated: true, dim: true, status: {} }), 15, 9 + S.SEAT));
 });
+
+test('props (S18): the clock and the envelope show in the claw from the front and sides', () => {
+  assert.deepEqual(S.PROPS, ['clock', 'envelope']);
+  const RED = '226,58,64,255';
+  const count = (buf, rgba) => { let n = 0; for (let i = 0; i < buf.length; i += 4) if (`${buf[i]},${buf[i + 1]},${buf[i + 2]},${buf[i + 3]}` === rgba) n++; return n; };
+  for (const prop of S.PROPS) {
+    for (const dir of ['front', 'left', 'right']) {
+      for (const pose of [{}, { walking: true, frame: 1 }, { jumping: true }, { held: true }, { seated: true }]) {
+        const plain = S.draw({ dir, ...pose });
+        const holding = S.draw({ dir, ...pose, prop });
+        assert.equal(holding.length, S.W * S.H * 4);
+        assert.ok(differs(plain, holding), `${prop} ${dir} ${JSON.stringify(pose)}`);
+        assert.ok(count(holding, RED) > count(plain, RED), `${prop} ${dir}: its red bells or seal show`);
+      }
+    }
+    // from behind the body hides it; the arm still bends forward to hold it
+    S.draw({ dir: 'back', prop });
+  }
+  // the side views mirror each other
+  const right = S.draw({ dir: 'right', prop: 'clock' }), left = S.draw({ dir: 'left', prop: 'clock' });
+  for (let y = 0; y < S.H; y++) for (let x = 0; x < S.W; x++) assert.equal(at(left, x, y), at(right, S.W - 1 - x, y));
+  // an unknown prop draws nothing extra
+  assert.ok(!differs(S.draw({ prop: 'sword' }), S.draw({})));
+});

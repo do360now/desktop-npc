@@ -8,6 +8,7 @@
     "next": 45,
     "mood": "neutral",
     "remember": "",
+    "reminder": null,
     "fixes": [
       "defaulted next"
     ]

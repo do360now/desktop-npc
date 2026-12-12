@@ -34,13 +34,13 @@ test.afterEach(() => {
 test('returns the validated reply', async () => {
   stubFetch(reply({ say: '  Hello!  ', actions: [{ type: 'move', x: 2, depth: 0 }, { type: 'dance' }], next_check_seconds: 5, mood: 'happy' }));
   const got = await brain.think(typed('hi'), body, rt);
-  assert.deepEqual(got, { ok: true, say: 'Hello!', actions: [{ type: 'move', x: 1, depth: 0 }], next: 15, mood: 'happy', remember: '', usage: NO_USAGE, image: false });
+  assert.deepEqual(got, { ok: true, say: 'Hello!', actions: [{ type: 'move', x: 1, depth: 0 }], next: 15, mood: 'happy', remember: '', reminder: null, usage: NO_USAGE, image: false });
 });
 
 test('a tick cannot dismiss the robot, and fixes are logged', async () => {
   stubFetch(reply({ say: '', actions: [{ type: 'leave' }], next_check_seconds: 60 }));
   const got = await brain.think({ kind: 'tick', text: '60' }, body, rt);
-  assert.deepEqual(got, { ok: true, say: '', actions: [], next: 60, mood: 'neutral', remember: '', usage: NO_USAGE, image: false });
+  assert.deepEqual(got, { ok: true, say: '', actions: [], next: 60, mood: 'neutral', remember: '', reminder: null, usage: NO_USAGE, image: false });
   assert.deepEqual(console.warn.mock.calls[0].arguments, ['[reply]', 'dropped unsolicited leave']);
 });
 
@@ -447,4 +447,24 @@ test('back to English after another language: told plainly until that history is
   brain.forget();
   await brain.think(typed('fresh start'), body, rt);
   assert.doesNotMatch(lastUser(requests[3]), /\[language:/);
+});
+
+test('a reminder (S18): the time comes from the user\'s words when they name one, and stays in history', async () => {
+  const remind = (seconds, text) => ({ type: 'remind', x: 0, depth: 0, seconds, text });
+  const requests = stubFetch(
+    reply({ say: 'Sure, in an hour and a half.', actions: [remind(3600, 'eat')], next_check_seconds: 30 }), // wrong sum
+    reply({ say: 'Okay.', actions: [remind(300, 'stretch')], next_check_seconds: 30 }), // no time we can read
+    reply({ say: 'Hi', actions: [], next_check_seconds: 30 }),
+  );
+  const first = await brain.think(typed('remind me in an hour and a half to eat'), body, rt);
+  assert.deepEqual(first.reminder, { seconds: 5400, text: 'eat' });
+  assert.deepEqual(first.actions, []);
+  const second = await brain.think(typed('remind me to stretch soon'), body, rt);
+  assert.deepEqual(second.reminder, { seconds: 300, text: 'stretch' });
+  await brain.think(typed('hi'), body, rt);
+  const past = JSON.parse(requests[2].body.messages[2].content);
+  assert.deepEqual(past.actions, [remind(5400, 'eat')]);
+  // every action in the strict schema carries seconds and text
+  const { items } = requests[0].body.response_format.json_schema.schema.properties.actions;
+  assert.deepEqual(items.required, ['type', 'x', 'depth', 'seconds', 'text']);
 });

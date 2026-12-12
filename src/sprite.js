@@ -92,6 +92,26 @@
     }
   }
 
+  // Props (S18): small things held in the claw, in front of the body. Each has its own
+  // outline ring so it reads against the torso. f face, e edge, l shade, k ink, r red.
+  const PROPS = {
+    clock: ['r...r', '.eee.', 'efkfe', 'efkke', 'efffe', '.eee.'], // a little alarm clock (reminders)
+    envelope: ['lffffl', 'flfflf', 'ffrrff', 'ffffff'], // a sealed letter (S22: messages from agents)
+  };
+  const PROP_INK = { f: C.silverHi, e: C.silver, l: C.silverLo, k: C.outline, r: C.red };
+  function drawProp(g, kind, x, y) {
+    const rows = PROPS[kind];
+    if (!rows) return;
+    const at = (i, j) => j >= 0 && j < rows.length && i >= 0 && i < rows[j].length && rows[j][i] !== '.';
+    for (let j = -1; j <= rows.length; j++) {
+      for (let i = -1; i <= rows[0].length; i++) {
+        if (!at(i, j) && (at(i - 1, j) || at(i + 1, j) || at(i, j - 1) || at(i, j + 1))) g.px(x + i, y + j, C.outline);
+      }
+    }
+    rows.forEach((row, j) => [...row].forEach((ch, i) => { if (ch !== '.') g.px(x + i, y + j, PROP_INK[ch]); }));
+  }
+  const propSize = (kind) => ({ w: PROPS[kind][0].length, h: PROPS[kind].length });
+
   function makeCanvas() {
     const buf = new Uint8ClampedArray(W * H * 4);
     const px = (x, y, c) => {
@@ -160,10 +180,17 @@
       g.rect(x + out * 2 + wob, y0 - 1, 3, 3, C.darkLo);
       g.px(x + out * 2 + wob + 1, y0 - 1, C.outline);
     };
-    if (p.jumping || p.held) { armUp(5, -1, 0); armUp(24, 1, 0); }
+    // holding a prop: the left arm (screen right) bends forward; claw and prop come after the torso
+    const holdArm = (x) => {
+      g.rect(x, y0 + 8, 3, 3, C.darkHi);
+      g.rect(x, y0 + 11, 3, 2, C.dark);
+    };
+    const prop = PROPS[p.prop] ? p.prop : null;
+    if (p.jumping || p.held) { armUp(5, -1, 0); if (prop) holdArm(24); else armUp(24, 1, 0); }
     else {
       arm(5, swing);
-      if (p.waving) armUp(24, 1, f % 2);
+      if (prop) holdArm(24);
+      else if (p.waving) armUp(24, 1, f % 2);
       else arm(24, -swing);
     }
 
@@ -215,6 +242,13 @@
       drawScope(g, sc, 10 + hx, y0 + 2, 9 + hx); // only the sensing light shows from behind
       g.rect(14 + hx, y0 + 2, 4, 1, C.darkLo);
       g.rect(14 + hx, y0 + 4, 4, 1, C.darkLo);
+    }
+
+    // the prop, held up in front of the body (hidden by it from behind)
+    if (prop && !back) {
+      const { w, h } = propSize(prop);
+      drawProp(g, prop, 24 - w, y0 + 15 - h);
+      g.rect(24, y0 + 12, 2, 3, C.darkLo); // the claw gripping its side
     }
   }
 
@@ -285,7 +319,13 @@
     const s = p.walking ? (f === 0 ? -2 : f === 2 ? 2 : 0) : 0;
     g.rect(13, y0 + 8, 5, 4, C.darkLo);
     g.rect(14, y0 + 9, 3, 2, C.darkHi);
-    if (p.waving || p.jumping || p.held) {
+    const prop = PROPS[p.prop] ? p.prop : null;
+    if (prop) { // holding it out in front, at chest height
+      g.rect(17, y0 + 10, 5, 3, C.darkLo); // upper arm forward
+      g.rect(18, y0 + 11, 3, 1, C.darkHi);
+      drawProp(g, prop, 23, y0 + 13 - propSize(prop).h); // bottom edge level with the arm
+      g.rect(21, y0 + 9, 2, 4, C.darkLo); // claw
+    } else if (p.waving || p.jumping || p.held) {
       g.rect(17, y0 + 9, 6, 3, C.darkLo); // upper arm reaching forward
       g.rect(23, y0 + 5, 3, 6, C.darkLo);
       g.rect(23, y0 + 6, 3, 4, C.silver);
@@ -333,10 +373,11 @@
   //         mood: one of MOODS (shapes the lens), look: -1|0|1 (where the lens glances, in
   //         screen terms), jolt (a brief 2 px start), dim (lens dimmed),
   //         held: dangling from the cursor, sway: -1|0|1 (feet swing, screen terms),
-  //         seated: sitting down, SEAT px lower }
+  //         seated: sitting down, SEAT px lower,
+  //         prop: null | 'clock' | 'envelope' (S18: held in the claw, front and side views) }
   //         Everything is optional; without it Ai-01 looks as it always did.
-  //         Body parts are drawn in a fixed order (legs, arms, torso, head, lens): S18's
-  //         props draw after the arms, at the claw positions of the chosen pose.
+  //         Body parts are drawn in a fixed order (legs, arms, torso, head, lens); a prop
+  //         comes last, over the body, with its own outline ring.
   function draw(pose) {
     const p = Object.assign({ dir: 'front', frame: 0 }, pose);
     // side views are drawn facing right, then mirrored: flip screen-space directions first
@@ -350,5 +391,5 @@
     return g.buf;
   }
 
-  return { W, H, FOOT_Y, CHAR_H, STEPS, SEAT, MOODS, draw };
+  return { W, H, FOOT_Y, CHAR_H, STEPS, SEAT, MOODS, PROPS: Object.keys(PROPS), draw };
 });

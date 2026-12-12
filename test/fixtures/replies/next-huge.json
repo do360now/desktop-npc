@@ -14,6 +14,7 @@
     "next": 180,
     "mood": "neutral",
     "remember": "",
+    "reminder": null,
     "fixes": [
       "clamped next"
     ]
