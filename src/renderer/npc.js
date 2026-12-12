@@ -1,4 +1,4 @@
-/* global NpcSprite, NpcTurns, NpcSpeech, NpcBreaker, NpcFrames, NpcCommands, NpcStatus */
+/* global NpcSprite, NpcTurns, NpcSpeech, NpcBreaker, NpcFrames, NpcCommands, NpcStatus, NpcAudioFx */
 // Ai-01's body: movement, depth, jumping, animation, speech, senses and controls.
 // What it does with the body is decided by the model (see brain.js); this file only
 // carries those decisions out. Depth z runs 0 (front, full size) to 1 (far
@@ -48,7 +48,9 @@ const st = {
   greeted: false, mac: false,
   presence: 'here', // here | slow | away (from main; see src/core/presence.js)
   resting: false, // standing still while nobody's there; S16 makes this a sitting pose
+  spokeAt: -Infinity, // last moment its voice or an effect was playing (S14)
 };
+const SELF_TAIL = 0.8; // seconds after it stops talking that the microphone still ignores
 const keys = new Set();
 let now = 0;
 
@@ -66,7 +68,7 @@ function stopMoving() {
 }
 
 function jump() {
-  if (st.air === 0 && !st.held) st.vy = JUMP_V;
+  if (st.air === 0 && !st.held) { st.vy = JUMP_V; sfx('jump'); }
 }
 
 function landed() {
@@ -151,7 +153,7 @@ function update(dt) {
         st.nextWander = rand(5, 12);
         const roll = Math.random();
         if (roll < 0.15) jump();
-        else if (roll < 0.25) st.waveUntil = now + 1.4;
+        else if (roll < 0.25) { st.waveUntil = now + 1.4; sfx('wave'); }
         else moveTo(rand(0.08, 0.92) * window.innerWidth, Math.random() < 0.6 ? rand(0, 0.25) : rand(0.25, 0.9));
       }
     }
@@ -194,6 +196,7 @@ function render() {
   let dir = st.dir;
   if (now < st.spinUntil) dir = ['front', 'right', 'back', 'left'][Math.floor(now * 10) % 4];
   const waving = now < st.waveUntil;
+  const voiced = audioMouth(); // a neural or API voice: mouth and lens follow its loudness
   const pose = {
     dir,
     walking: st.walking && st.air === 0,
@@ -201,7 +204,8 @@ function render() {
     waving,
     frame: st.walking ? Math.floor(st.walkPhase * 4) : waving ? Math.floor(now * 6) % 2 : 0,
     blink: now >= st.blinkAt,
-    mouth: now < st.mouthUntil && Math.floor(now * 9) % 2 === 0,
+    mouth: voiced ? voiced.mouth : now < st.mouthUntil && Math.floor(now * 9) % 2 === 0,
+    ...(voiced ? { lensGlow: voiced.lensGlow } : {}),
     breathe: !st.walking && Math.floor(now / 0.7) % 2 === 1,
     status: bodyStatus(),
   };
@@ -242,6 +246,7 @@ function tick(t) {
   const dt = Math.min(0.05, (t - last) / 1000);
   last = t;
   now = t / 1000;
+  if (isSpeaking() || now < sfxUntil) st.spokeAt = now; // for the microphone's tail (heard)
   update(dt);
   render();
   requestAnimationFrame(tick);
@@ -270,12 +275,19 @@ const isSpeaking = () => window.speechSynthesis.speaking || window.speechSynthes
 // (the wake itself eats the buffer), so instead a zero-gain loop keeps the device
 // awake while Ai-01 is on screen; the device may sleep again once it is hidden.
 // Power cost: the output device stays on while Ai-01 is visible.
+// S14: the same context carries the voice chain (robot character, loudness for the
+// mouth, volume) that Kokoro and speech-API sentences play through, and the effects.
 let audioCtx = null;
 let keepAwake = null; // { source, gain } once the loop runs
+let voiceChain = null; // NpcAudioFx.createVoiceChain
+let sfxOut = null; // effects bypass the chain: no robot, no mouth
 async function wakeAudio() {
   if (!audioCtx) {
     audioCtx = new (window.AudioContext || window.webkitAudioContext)();
     audioCtx.onstatechange = () => slog('ctxstate', { state: audioCtx.state, t2: Math.round(audioCtx.currentTime * 1000) });
+    voiceChain = NpcAudioFx.createVoiceChain(audioCtx, audioCtx.destination);
+    sfxOut = audioCtx.createGain();
+    sfxOut.connect(audioCtx.destination);
   }
   if (audioCtx.state === 'suspended') await audioCtx.resume();
   if (!keepAwake) {
@@ -367,10 +379,10 @@ async function playAudio(audio, signal, hooks = {}) {
   await new Promise((resolve) => {
     const source = audioCtx.createBufferSource();
     source.buffer = buffer;
-    const gain = audioCtx.createGain();
-    gain.gain.value = NpcVoices.normalize(st.voiceCfg).volume;
-    source.connect(gain);
-    gain.connect(audioCtx.destination);
+    const cfg = NpcVoices.normalize(st.voiceCfg);
+    voiceChain.setRobot(cfg.robot);
+    voiceChain.setVolume(cfg.volume);
+    source.connect(voiceChain.input);
     const stop = () => { try { source.stop(); } catch { /* not started */ } };
     source.onended = () => {
       signal.removeEventListener('abort', stop);
@@ -399,6 +411,33 @@ function stopVoice() {
   window.speechSynthesis.cancel();
   if (speakCtl) { speakCtl.abort(); speakCtl = null; }
   if (playing) { try { playing.stop(); } catch { /* ended */ } playing = null; }
+}
+
+// The mouth and lens with a neural or API voice (S14): open with hysteresis on the real
+// loudness, the lens glowing in a few steps. null while the system voice speaks (it can't
+// be measured) or nothing does: the bubble's typing drives the mouth then.
+const mouth = NpcAudioFx.createMouth();
+let voiceLevel = 0, levelAt = 0;
+function audioMouth() {
+  const viaGraph = voiceChain && speakCtl && !window.speechSynthesis.speaking && NpcVoices.normalize(st.voiceCfg).engine !== 'system';
+  if (!viaGraph) { mouth.reset(); voiceLevel = 0; return null; }
+  const raw = playing ? voiceChain.level() : 0;
+  voiceLevel = NpcAudioFx.follow(voiceLevel, raw, now - levelAt);
+  levelAt = now;
+  const open = mouth.update(raw, now);
+  return { mouth: open, lensGlow: open ? Math.max(1 / 3, NpcAudioFx.glowFor(voiceLevel)) : 0 };
+}
+
+// Sound effects (S14): tray > Sound effects, off by default, at their own low volume.
+// Never while the microphone is listening, so they can't be mistaken for the user.
+let lastSfxAt = -Infinity, sfxUntil = 0;
+function sfx(name) {
+  const cfg = NpcVoices.normalize(st.voiceCfg);
+  if (st.mode === 'hidden') return;
+  if (!NpcAudioFx.effectAllowed({ enabled: cfg.sfx, listening: st.listen, userSpeaking: false, now, lastAt: lastSfxAt })) return;
+  lastSfxAt = now;
+  sfxUntil = now + 0.5;
+  wakeAudio().then(() => { sfxUntil = now + NpcAudioFx.playEffect(audioCtx, sfxOut, name, cfg.sfxVolume) + 0.2; });
 }
 
 // Decides when a sentence may actually be spoken (cancel only when needed, a beat
@@ -480,6 +519,7 @@ async function play(actions) {
       await landed();
     } else if (a.type === 'wave') {
       st.waveUntil = now + 1.6;
+      sfx('wave');
       await sleep(1600);
     } else if (a.type === 'spin') {
       st.spinUntil = now + 0.8;
@@ -527,9 +567,13 @@ async function ask({ id, event, after }) {
 
 // Tell main (and so the tray) when the brain starts or stops failing.
 let sentBrainState = 'ok';
+let lastHealth = 'ok';
 function syncBrainState() {
   const { ok, code } = breaker.state();
   const key = ok ? 'ok' : code;
+  const health = NpcStatus.health(breaker.state());
+  if (health === 'offline' && lastHealth !== 'offline') sfx('offline');
+  lastHealth = health;
   if (key === sentBrainState) return;
   sentBrainState = key;
   api.brainState({ ok, code });
@@ -551,6 +595,7 @@ function present(tick, result) {
   st.nextTick = result.ok ? clamp(result.next, 15, 180) : health.wait ?? rand(15, 60);
   if (st.mode !== 'active') return;
   if (tick && (!result.ok || st.controlled)) return; // stay quiet about failed ticks; never fight the user for the controls
+  if (!tick && result.ok) sfx('blip');
   if (result.say) say(result.say);
   else if (!tick) hideBubble();
   play(result.actions || []);
@@ -710,6 +755,7 @@ function arrive() {
   keys.clear();
   refreshPanel();
   st.mode = 'entering';
+  sfx('arrive');
   moveTo(st.x, 0.05);
 }
 
@@ -922,8 +968,10 @@ api.on('prefs', (prefs) => {
   }
 });
 api.on('heard', (text) => {
-  // ignore the microphone while it is talking: it would hear its own voice
-  if (st.mode !== 'active' || isSpeaking()) return;
+  // ignore the microphone while it is talking (any engine, or an effect) and for a moment
+  // after: the recognizer hands over a phrase only once it has ended, so its own last
+  // words can arrive just after it stopped
+  if (st.mode !== 'active' || isSpeaking() || now - st.spokeAt < SELF_TAIL) return;
   userTurn({ kind: 'heard', text });
 });
 api.on('reset', () => {

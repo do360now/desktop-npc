@@ -92,6 +92,13 @@
   <label for="volume">Volume</label>
   <div class="slider"><input id="volume" type="range" min="0" max="100" step="5"><output id="volumeOut"></output></div>
 
+  <label for="robot">Robot character <small id="robotHint"></small></label>
+  <div class="slider"><input id="robot" type="range" min="0" max="100" step="5"><output id="robotOut"></output></div>
+  <p class="line" id="robotLine"></p>
+
+  <label for="sfxVolume">Sound effects volume <small>(turn effects on in the tray menu)</small></label>
+  <div class="slider"><input id="sfxVolume" type="range" min="0" max="100" step="5"><output id="sfxVolumeOut"></output><button id="sfxTry" class="plain">Play</button></div>
+
   <div class="row">
     <button id="preview" class="plain">Preview</button>
     <button id="save">Save</button>
@@ -103,6 +110,7 @@
 
   <script src="../core/voices.js"></script>
   <script src="../core/engines.js"></script>
+  <script src="../core/audiofx.js"></script>
   <script src="voice.js"></script>
 </body>
 </html>

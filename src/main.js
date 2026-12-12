@@ -584,6 +584,7 @@ function refreshTray() {
     { type: 'separator' },
     { label: 'Alive (the model decides what it does)', type: 'checkbox', checked: prefs.alive, click: flag('alive') },
     { label: 'Speak aloud', type: 'checkbox', checked: prefs.voice, click: flag('voice') },
+    { label: 'Sound effects', type: 'checkbox', checked: voiceCfg.sfx, click: (item) => saveVoiceCfg({ ...voiceCfg, sfx: item.checked }) },
     { label: 'Voice settings...', click: openVoice },
     { label: canListen() ? 'Listen (microphone)' : 'Listen (not available in this build)', type: 'checkbox', checked: prefs.listen, enabled: canListen(), accelerator: HOTKEY_LISTEN, click: (item) => setListening(item.checked) },
     { label: 'See (camera)', type: 'checkbox', checked: prefs.camera, click: (item) => setCamera(item.checked) },
@@ -708,7 +709,8 @@ ipcMain.handle('voice:get', () => ({ cfg: voiceCfg, defaults: Voices.DEFAULTS, s
 ipcMain.handle('voice:save', (_e, form) => {
   // The speech-service key goes to safeStorage, never into voice.json.
   if (form && form.apiKey !== undefined) saveKey('speech-api', String(form.apiKey).trim());
-  return saveVoiceCfg(form);
+  // Sound effects on/off belongs to the tray; the window never changes it.
+  return saveVoiceCfg({ ...form, sfx: voiceCfg.sfx });
 });
 
 // ---- Voice engines (S13): Kokoro on this computer, or a speech API ----

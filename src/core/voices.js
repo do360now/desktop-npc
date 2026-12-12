@@ -9,8 +9,10 @@
   // voiceURI '' = pick automatically; lang '' = the system language.
   // engine (S13): 'system' (installed voices), 'kokoro' (local neural voice, downloaded on
   // first use) or 'speech-api' (an OpenAI-compatible /v1/audio/speech endpoint).
+  // robot (S14): the robot character 0..1 on Kokoro and speech-API voices (Web Audio);
+  // sfx: sound effects on (tray, off by default); sfxVolume: their own volume 0..1.
   const DEFAULTS = Object.freeze({
-    voiceURI: '', lang: '', rate: 1.0, pitch: 1.0, volume: 1.0,
+    voiceURI: '', lang: '', rate: 1.0, pitch: 1.0, volume: 1.0, robot: 0.3, sfx: false, sfxVolume: 0.5,
     engine: 'system', kokoroVoice: 'am_michael', api: Object.freeze({ baseUrl: '', model: '', voice: '' }),
   });
   const ENGINES = Object.freeze(['system', 'kokoro', 'speech-api']);
@@ -20,7 +22,7 @@
     ['am_fenrir', 'Fenrir'], ['am_liam', 'Liam'], ['am_onyx', 'Onyx'], ['am_puck', 'Puck'],
     ['af_heart', 'Heart'], ['af_bella', 'Bella'], ['af_nicole', 'Nicole'], ['af_sarah', 'Sarah'], ['af_sky', 'Sky'],
   ]);
-  const RANGES = Object.freeze({ rate: [0.7, 1.4], pitch: [0.6, 1.4], volume: [0, 1] });
+  const RANGES = Object.freeze({ rate: [0.7, 1.4], pitch: [0.6, 1.4], volume: [0, 1], robot: [0, 1], sfxVolume: [0, 1] });
 
   // The voice Ai-01 prefers among English ones when nothing is saved: cmc chose Microsoft
   // Mark at pitch 1.0 and speed 1.0 after hearing David, Mark and Zira (S12, 2026-12-12).
@@ -43,6 +45,9 @@
       rate: clamp(c.rate, RANGES.rate, DEFAULTS.rate),
       pitch: clamp(c.pitch, RANGES.pitch, DEFAULTS.pitch),
       volume: clamp(c.volume, RANGES.volume, DEFAULTS.volume),
+      robot: clamp(c.robot, RANGES.robot, DEFAULTS.robot),
+      sfx: c.sfx === true,
+      sfxVolume: clamp(c.sfxVolume, RANGES.sfxVolume, DEFAULTS.sfxVolume),
       engine: ENGINES.includes(c.engine) ? c.engine : DEFAULTS.engine,
       kokoroVoice: KOKORO_VOICES.some(([id]) => id === c.kokoroVoice) ? c.kokoroVoice : DEFAULTS.kokoroVoice,
       api: {

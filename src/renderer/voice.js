@@ -30,6 +30,8 @@ function form() {
     rate: Number($('rate').value),
     pitch: Number($('pitch').value),
     volume: Number($('volume').value) / 100,
+    robot: Number($('robot').value) / 100,
+    sfxVolume: Number($('sfxVolume').value) / 100,
   });
 }
 
@@ -70,6 +72,8 @@ function showNumbers() {
   $('rateOut').textContent = `${Number($('rate').value).toFixed(2)}x`;
   $('pitchOut').textContent = Number($('pitch').value).toFixed(2);
   $('volumeOut').textContent = `${$('volume').value}%`;
+  $('robotOut').textContent = `${$('robot').value}%`;
+  $('sfxVolumeOut').textContent = `${$('sfxVolume').value}%`;
 }
 
 function show(cfg) {
@@ -79,6 +83,8 @@ function show(cfg) {
   $('rate').value = c.rate;
   $('pitch').value = c.pitch;
   $('volume').value = Math.round(c.volume * 100);
+  $('robot').value = Math.round(c.robot * 100);
+  $('sfxVolume').value = Math.round(c.sfxVolume * 100);
   $('engine').value = c.engine;
   $('kvoice').value = c.kokoroVoice;
   $('apiUrl').value = c.api.baseUrl;
@@ -103,6 +109,12 @@ function showEngine() {
   $('apiBox').hidden = e !== 'speech-api';
   $('pitchHint').textContent = e === 'system' ? '' : '(system voices only, for now)';
   $('pitch').disabled = e !== 'system';
+  // S14: the robot effect is Web Audio; browser speech never passes through it
+  $('robot').disabled = e === 'system';
+  $('robotHint').textContent = e === 'system' ? '(Kokoro and speech-service voices only)' : '';
+  $('robotLine').textContent = e === 'system'
+    ? "System voices play straight to the speakers, so Ai-01 can't add its robot sound to them. Choose Kokoro or a speech service to use it."
+    : '0% is the plain voice. A little gives a warm robot; a lot sounds like an old radio.';
   $('voiceHint').textContent = e === 'system' ? '' : '(system voice: used if the engine above fails)';
   const k = engineStatus.kokoro;
   $('kStatus').textContent = k.downloading ? `Downloading... ${Math.round(k.done / 1e6)} of ${k.totalMB} MB`
@@ -140,6 +152,7 @@ async function install() {
 // Kokoro / speech-service preview: synthesize with the unsaved form, play it here.
 let previewCtx = null;
 let previewSource = null;
+let previewChain = null; // the same robot chain the overlay uses (src/core/audiofx.js)
 async function previewRemote(c, isTest) {
   if (c.engine === 'kokoro' && !engineStatus.kokoro.installed) { askDownload(); return status('Download the voice first.', true); }
   status(isTest ? 'Testing...' : 'Making the preview...');
@@ -165,10 +178,10 @@ async function previewRemote(c, isTest) {
   if (previewSource) try { previewSource.stop(); } catch { /* ended */ }
   previewSource = previewCtx.createBufferSource();
   previewSource.buffer = buffer;
-  const gain = previewCtx.createGain();
-  gain.gain.value = c.volume;
-  previewSource.connect(gain);
-  gain.connect(previewCtx.destination);
+  previewChain = previewChain || NpcAudioFx.createVoiceChain(previewCtx, previewCtx.destination);
+  previewChain.setRobot(c.robot);
+  previewChain.setVolume(c.volume);
+  previewSource.connect(previewChain.input);
   previewSource.start();
   status(`${isTest ? 'It works. ' : ''}Made in ${Math.round(performance.now() - t)} ms, ${buffer.duration.toFixed(1)} s of speech.`);
 }
@@ -210,7 +223,19 @@ $('kRemove').addEventListener('click', async () => { engineStatus = await api.vo
 $('apiTest').addEventListener('click', () => previewRemote({ ...form(), engine: 'speech-api' }, true));
 api.on('voice-progress', (k) => { engineStatus.kokoro = k; showEngine(); });
 api.on('voice-status', (st) => { engineStatus = st; showEngine(); });
-for (const id of ['rate', 'pitch', 'volume']) $(id).addEventListener('input', showNumbers);
+for (const id of ['rate', 'pitch', 'volume', 'robot', 'sfxVolume']) $(id).addEventListener('input', showNumbers);
+$('robot').addEventListener('input', () => { if (previewChain) previewChain.setRobot(Number($('robot').value) / 100); });
+$('sfxTry').addEventListener('click', async () => {
+  previewCtx = previewCtx || new AudioContext();
+  if (previewCtx.state === 'suspended') await previewCtx.resume();
+  const vol = Number($('sfxVolume').value) / 100;
+  let t = 0;
+  for (const name of ['arrive', 'wave', 'jump', 'blip', 'offline']) {
+    setTimeout(() => NpcAudioFx.playEffect(previewCtx, previewCtx.destination, name, vol), t * 1000);
+    t += NpcAudioFx.effectLength(name) + 0.35;
+  }
+  status('Arriving, waving, jumping, a reply, the brain going offline.');
+});
 $('preview').addEventListener('click', preview);
 $('save').addEventListener('click', () => save(form(), 'Saved. Ai-01 speaks this way from its next sentence.'));
 $('reset').addEventListener('click', () => save(defaults, 'Back to the defaults, and saved.'));

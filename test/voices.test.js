@@ -14,7 +14,7 @@ const HEDDA = voice('Microsoft Hedda - German (Germany)', 'de-DE', true);
 test('normalize() keeps known fields and clamps numbers', () => {
   assert.deepEqual(V.normalize(undefined), { ...V.DEFAULTS, api: { ...V.DEFAULTS.api } });
   assert.deepEqual(V.normalize({ voiceURI: 'x', lang: 'es-ES', rate: 9, pitch: 0.1, volume: -1, evil: 1 }),
-    { voiceURI: 'x', lang: 'es-ES', rate: 1.4, pitch: 0.6, volume: 0, engine: 'system', kokoroVoice: 'am_michael', api: { baseUrl: '', model: '', voice: '' } });
+    { voiceURI: 'x', lang: 'es-ES', rate: 1.4, pitch: 0.6, volume: 0, robot: 0.3, sfx: false, sfxVolume: 0.5, engine: 'system', kokoroVoice: 'am_michael', api: { baseUrl: '', model: '', voice: '' } });
   assert.equal(V.normalize({ rate: 'fast' }).rate, 1.0);
   assert.equal(V.normalize({ lang: 'not a tag!' }).lang, '');
 });

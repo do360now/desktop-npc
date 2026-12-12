@@ -57,7 +57,9 @@
     const status = p.status || {};
     const L = LENS[status.health] || LENS.ok;
     if (p.blink) { g.rect(x + (w > 2 ? 0 : 1), y + 1, w > 2 ? w : 1, 1, L.lo); return; }
-    g.rect(x, y, w, h, p.mouth ? L.hi : L.lens);
+    // talking: a flash per syllable; with a real voice (S14) lensGlow 0..1 follows its loudness
+    const lit = typeof p.lensGlow === 'number' ? mix(L.lens, L.hi, Math.min(1, Math.max(0, p.lensGlow))) : p.mouth ? L.hi : L.lens;
+    g.rect(x, y, w, h, lit);
     if (w > 2) g.rect(x + 1, y + 1, w - 2, 1, L.lo); else g.px(x + 1, y + h - 1, L.lo);
     g.px(x, y, L.hi);
     if (status.thinking) {
@@ -275,7 +277,7 @@
   }
 
   // pose: { dir: 'front'|'back'|'left'|'right', frame: 0..3, walking, jumping,
-  //         waving, blink, mouth, breathe,
+  //         waving, blink, mouth, breathe, lensGlow (0..1, optional: overrides mouth on the lens),
   //         status: { sensing, health: 'ok'|'limited'|'offline', thinking, t: 0..7 } }
   //         status is optional; without it Ai-01 looks as it always did.
   function draw(pose) {
