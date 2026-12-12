@@ -14,7 +14,7 @@ own row and the "Next up" line when it stops.
 | [S03](sessions/S03-first-word.md) | M1 | Clipped first word | done | 2026-12-12 | mistral-vibe | [S03](handoffs/S03-first-word.md) |
 | [S04](sessions/S04-memory-and-backoff.md) | M1 | Tick memory hygiene and error circuit breaker (closes M1) | done | 2026-12-12 | claude-opus-5.5 | [S04](handoffs/S04-memory-and-backoff.md) |
 | [S05](sessions/S05-doctor-first-run.md) | M2 | Setup check and first-run brain setup | done | 2026-12-12 | mistral-vibe | [S05-2](handoffs/S05-doctor-first-run-2.md) |
-| [S06](sessions/S06-release-pipeline.md) | M2 | Release pipeline | blocked on cmc: GitHub billing lock, then re-run release | 2026-12-12 | claude-opus-5.5 | [S06](handoffs/S06-release-pipeline.md) |
+| [S06](sessions/S06-release-pipeline.md) | M2 | Release pipeline | blocked on cmc: GitHub billing lock, then re-run release | 2026-12-12 | claude-opus-5.5 | [S06-2](handoffs/S06-release-pipeline-2.md) |
 | [S07](sessions/S07-helloai-page.md) | M2 | helloai.com page (closes M2) | todo | | | |
 | [S08](sessions/S08-idle-pause-clock.md) | M3 | Idle and lock pause, welcome back, clock | todo | | | |
 | [S09](sessions/S09-camera-honesty.md) | M3 | Camera only on change, honest labels, /look and /clip | todo | | | |
