@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<!-- S20b preview: the old 32x40 Ai-01 beside the new 64x80 one, at the same size on screen.
+     Not packaged. Open in a browser (file://) or with an offscreen Electron screenshot. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Ai-01 sprite preview (S20b)</title>
+<style>
+  body { margin: 0; padding: 16px 20px 40px; background: #2b3a4a; color: #e8eef4; font: 14px/1.4 system-ui, sans-serif; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  h2 { font-size: 15px; margin: 22px 0 6px; color: #9fd8ff; }
+  p { margin: 0 0 8px; color: #b8c6d4; max-width: 980px; }
+  .row { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: flex-end; }
+  .cell { display: flex; flex-direction: column; align-items: center; gap: 3px; }
+  .pair { display: flex; gap: 4px; padding: 6px; border-radius: 6px; background: #4d6b5c; }
+  .pair.light { background: #d9dee3; }
+  .cell span { font-size: 11px; color: #9fb0c0; }
+  canvas { image-rendering: pixelated; display: block; }
+  .demo { position: relative; height: 400px; background: linear-gradient(#5d7c9a, #8aa2b5 48%, #6f7d63 48%, #6f7d63 50%, #8aa2b5 50%, #8aa2b5 97%, #6f7d63 97%); border-radius: 6px; overflow: hidden; }
+  .demo canvas { position: absolute; }
+  .demo .lbl { position: absolute; top: 6px; font-size: 12px; color: #0d1620; background: #ffffffb0; padding: 1px 6px; border-radius: 4px; }
+</style>
+</head>
+<body>
+<h1>Ai-01 at 64×80 (S20b)</h1>
+<p>Each pair: <b>old</b> 32×40 on the left, <b>new</b> 64×80 on the right, both 160 px tall
+(4 and 2 screen pixels per art pixel). Same silhouette, colours, parts and poses; new:
+bevels, chamfered corners, a 1-px outline, lens glass with an iris ring and a glint, a crisper
+chevron, rivets and vents, two-finger claws, redrawn props.</p>
+<div id="sections"></div>
+
+<h2>Walk-in from far away</h2>
+<p>Top: today (sizes snap to whole pixels, so it grows in steps). Bottom: new (drawn at
+whole pixels, then shown at the exact size, so it grows smoothly and is sharp at full size).</p>
+<div class="demo" id="demo"></div>
+<div class="row" id="steps" style="margin-top:10px"></div>
+
+<script src="../../src/sprite.js"></script>
+<script src="../../src/core/pixels.js"></script>
+<script>
+  const S = NpcSprite;
+  const OLD = { W: S.W / S.RES, H: S.H / S.RES };
+  function sprite(pose, res, k) {
+    const w = res === 1 ? OLD.W : S.W, h = res === 1 ? OLD.H : S.H;
+    const src = document.createElement('canvas'); src.width = w; src.height = h;
+    src.getContext('2d').putImageData(new ImageData(S.draw(pose, res), w, h), 0, 0);
+    const c = document.createElement('canvas'); c.width = w * k; c.height = h * k;
+    const x = c.getContext('2d'); x.imageSmoothingEnabled = false; x.drawImage(src, 0, 0, w * k, h * k);
+    return c;
+  }
+  function pair(label, pose, light) {
+    const cell = document.createElement('div'); cell.className = 'cell';
+    const p = document.createElement('div'); p.className = 'pair' + (light ? ' light' : '');
+    p.append(sprite(pose, 1, 4), sprite(pose, 2, 2));
+    const s = document.createElement('span'); s.textContent = label;
+    cell.append(p, s); return cell;
+  }
+  const sections = [
+    ['Four directions', [['front', {}], ['right', { dir: 'right' }], ['back', { dir: 'back' }], ['left', { dir: 'left' }], ['front, light desk', {}, true], ['right, light desk', { dir: 'right' }, true]]],
+    ['Moods (front)', S.MOODS.map((m) => [m, { mood: m, status: {} }])],
+    ['Moods (side)', S.MOODS.map((m) => [m, { dir: 'right', mood: m, status: {} }])],
+    ['Walking (right)', [0, 1, 2, 3].map((f) => [`frame ${f}`, { dir: 'right', walking: true, frame: f }])],
+    ['Walking (front)', [0, 1, 2, 3].map((f) => [`frame ${f}`, { walking: true, frame: f }])],
+    ['Poses', [['wave', { waving: true, frame: 1 }], ['jump', { jumping: true }], ['held', { held: true, sway: 1 }], ['seated', { seated: true, dim: true, status: {} }],
+      ['blink', { blink: true }], ['talking', { mouth: true }], ['look left', { look: -1 }], ['look right', { look: 1 }], ['side wave', { dir: 'right', waving: true }], ['side seated', { dir: 'right', seated: true }], ['back walk', { dir: 'back', walking: true, frame: 0 }]]],
+    ['Status lights', [['mic/camera off', { status: {} }], ['sensing', { status: { sensing: true, t: 4 } }], ['backing off', { status: { health: 'limited' } }], ['offline', { status: { health: 'offline' } }],
+      ['thinking', { status: { thinking: true, t: 2 } }], ['side sensing', { dir: 'right', status: { sensing: true, t: 4 } }], ['back sensing', { dir: 'back', status: { sensing: true, t: 4 } }]]],
+    ['Props', [['clock', { prop: 'clock' }], ['clock, side', { dir: 'right', prop: 'clock' }], ['clock, left', { dir: 'left', prop: 'clock' }], ['envelope', { prop: 'envelope' }], ['envelope, side', { dir: 'right', prop: 'envelope' }], ['clock, held', { held: true, prop: 'clock' }]]],
+  ];
+  const root = document.getElementById('sections');
+  for (const [title, items] of sections) {
+    const h = document.createElement('h2'); h.textContent = title;
+    const row = document.createElement('div'); row.className = 'row';
+    for (const [label, pose, light] of items) row.append(pair(label, pose, light));
+    root.append(h, row);
+  }
+
+  // Sizes as the walk-in passes through them: snapped (today) vs smooth (new), at 1080p (2 device px per hi-res px).
+  const BASE = 2, steps = document.getElementById('steps');
+  for (const scale of [0.25, 0.33, 0.42, 0.5, 0.58, 0.67, 0.75, 0.83, 0.92, 1]) {
+    const cell = document.createElement('div'); cell.className = 'cell';
+    const p = document.createElement('div'); p.className = 'pair'; p.style.alignItems = 'flex-end';
+    const oldPx = Math.max(1, Math.round(scale * BASE * 2)); // old: whole device px per old art px
+    const o = sprite({}, 1, oldPx);
+    const k = Math.ceil(scale * BASE);
+    const n = sprite({}, 2, k);
+    n.style.width = `${S.W * scale * BASE}px`; n.style.height = `${S.H * scale * BASE}px`; n.style.imageRendering = 'auto';
+    p.append(o, n);
+    const s = document.createElement('span'); s.textContent = `scale ${scale}`;
+    cell.append(p, s); steps.append(cell);
+  }
+
+  // The live walk-in: both robots walk from the horizon to the front and back.
+  const demo = document.getElementById('demo');
+  const lbl = (t, top) => { const d = document.createElement('div'); d.className = 'lbl'; d.textContent = t; d.style.left = '8px'; d.style.top = top + 'px'; demo.append(d); };
+  lbl('today: snapped', 6); lbl("new: smooth", 206);
+  const mk = () => { const c = document.createElement('canvas'); demo.append(c); return c; };
+  const oldC = mk(), newC = mk();
+  let lastKey = '';
+  function frame(t) {
+    const u = (Math.sin(t / 1600) + 1) / 2; // 0 far .. 1 near
+    const scale = 0.2 + 0.8 * u, frameNo = Math.floor(t / 150) % 4;
+    const pose = { dir: 'front', walking: true, frame: frameNo };
+    const dpr = window.devicePixelRatio || 1;
+    // today: whole device pixels per old art pixel
+    const oPx = Math.max(1, Math.round(scale * BASE * 2));
+    const o = sprite(pose, 1, 1); oldC.width = OLD.W; oldC.height = OLD.H; oldC.getContext('2d').drawImage(o, 0, 0);
+    oldC.style.width = `${(OLD.W * oPx) / dpr}px`; oldC.style.height = `${(OLD.H * oPx) / dpr}px`;
+    oldC.style.left = `${160 + u * 500}px`; oldC.style.top = `${192 - (OLD.H * oPx) / dpr}px`;
+    // new: drawn at k whole device px, shown at the exact size
+    const k = Math.ceil(scale * BASE);
+    const key = `${k}|${frameNo}`;
+    if (key !== lastKey) {
+      lastKey = key;
+      const n = sprite(pose, 2, k); newC.width = n.width; newC.height = n.height; newC.getContext('2d').drawImage(n, 0, 0);
+      newC.style.imageRendering = 'auto';
+    }
+    newC.style.width = `${(S.W * scale * BASE) / dpr}px`; newC.style.height = `${(S.H * scale * BASE) / dpr}px`;
+    newC.style.left = `${160 + u * 500}px`; newC.style.top = `${392 - (S.H * scale * BASE) / dpr}px`;
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+</script>
+</body>
+</html>

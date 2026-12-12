@@ -746,16 +746,18 @@ function lookNow() {
 // ---- tray ----
 // sensing: the microphone or camera is on, shown by the scope light (S10).
 function trayIcon(sensing = false) {
-  const rgba = Sprite.draw({ dir: 'front', status: { sensing, t: Sprite.STEPS / 2 } });
-  // crop to the head and convert RGBA -> BGRA for createFromBitmap; the Mac
-  // menu bar wants a double-density image, so each pixel is doubled there
-  const size = 20, ox = 6, oy = 5, k = MAC ? 2 : 1;
-  const out = Buffer.alloc(size * k * size * k * 4);
-  for (let y = 0; y < size * k; y++) for (let x = 0; x < size * k; x++) {
-    const s = ((Math.floor(y / k) + oy) * Sprite.W + Math.floor(x / k) + ox) * 4, d = (y * size * k + x) * 4;
+  // crop to the head and convert RGBA -> BGRA for createFromBitmap. A 20-px tray icon
+  // uses the old 32x40 art (the 64x80 detail is too busy that small); the Mac menu bar
+  // wants a double-density image, so it gets the 64x80 art (S20b).
+  const k = MAC ? 2 : 1;
+  const rgba = Sprite.draw({ dir: 'front', status: { sensing, t: Sprite.STEPS / 2 } }, k);
+  const size = 20 * k, ox = 6 * k, oy = 5 * k + (k - 1), artW = (Sprite.W / Sprite.RES) * k; // 64x80 stands one row lower
+  const out = Buffer.alloc(size * size * 4);
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    const s = ((y + oy) * artW + x + ox) * 4, d = (y * size + x) * 4;
     out[d] = rgba[s + 2]; out[d + 1] = rgba[s + 1]; out[d + 2] = rgba[s]; out[d + 3] = rgba[s + 3];
   }
-  return nativeImage.createFromBitmap(out, { width: size * k, height: size * k, scaleFactor: k });
+  return nativeImage.createFromBitmap(out, { width: size, height: size, scaleFactor: k });
 }
 
 // The camera needs the operating system's blessing on macOS before the page may open it.

@@ -1,5 +1,5 @@
-// Crisp pixel art (S16b): every art pixel is a whole number of device pixels, at every
-// depth and every Windows scale, and the sprite sits on the device-pixel grid.
+// Crisp pixel art (S16b): at full size every art pixel is a whole number of device pixels, at every
+// Windows scale, and the sprite sits on the device-pixel grid (S20b: smooth between depths).
 // Loads with a <script> tag and with require().
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();
@@ -17,10 +17,17 @@
     return Math.max(1, Math.round(scale * base)) / base;
   }
 
+  // S20b: whole device pixels per art pixel to blow the art up by before the browser
+  // shows it at `scale` (never smaller than shown, so it is only ever shrunk a little).
+  // Exactly `base` at full size.
+  function drawPx(scale, base) {
+    return Math.max(1, Math.ceil(scale * base - 1e-6));
+  }
+
   // v (CSS pixels) rounded to the device-pixel grid.
   function snap(v, dpr) {
     return Math.round(v * dpr) / dpr;
   }
 
-  return { basePx, snapScale, snap };
+  return { basePx, snapScale, drawPx, snap };
 });

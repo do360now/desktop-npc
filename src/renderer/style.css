@@ -22,7 +22,7 @@ html, body {
 
 #sprite {
   display: block;
-  image-rendering: pixelated;
+  image-rendering: auto; /* blown up in whole pixels already (S20b); smooth only between depths */
   cursor: grab;
 }
 

@@ -16,12 +16,17 @@ const askNoteEl = $('ask-note'), statusEl = $('status'), chipsEl = $('chips'), n
 const ctx = canvas.getContext('2d');
 
 // Full size: about 1/8 of the monitor height. Sizes are worked out in device pixels
-// (S16b), so each art pixel is a whole number of them at every Windows scale.
+// (S16b), so at full size each art pixel is a whole number of them at every Windows scale.
 // CHAR (CSS px) is the full-size height used for movement and physics.
+// S20b: the pose is drawn into `art` (one pixel per art pixel), blown up onto the visible
+// canvas by a whole number of device pixels per art pixel without smoothing, then shown at
+// the exact size for its depth: crisp at full size, and no size jumps on the way in or out.
 const P = NpcPixels;
 let dpr = 1, PX_DEV = 2, CHAR = 0, GRAVITY = 0, JUMP_V = 0;
-canvas.width = S.W;
-canvas.height = S.H;
+const art = document.createElement('canvas');
+art.width = S.W;
+art.height = S.H;
+const artCtx = art.getContext('2d');
 function measure() {
   dpr = window.devicePixelRatio || 1;
   PX_DEV = P.basePx(window.screen.height * dpr, S.CHAR_H);
@@ -30,7 +35,7 @@ function measure() {
   JUMP_V = 3.55 * CHAR;
   drawnPx = 0; // resize the canvas on the next render
 }
-let drawnPx = 0; // device pixels per art pixel the canvas is sized for now
+let drawnPx = 0; // device pixels per art pixel the visible canvas is drawn at now
 measure(); // again from render() when devicePixelRatio changes (Windows scale, another monitor)
 window.addEventListener('resize', measure); // the overlay moved to another screen (S19)
 
@@ -267,21 +272,25 @@ function render() {
     prop: st.prop,
   };
   const key = JSON.stringify(pose);
-  if (key !== lastPose) {
+  const k = P.drawPx(scale, PX_DEV); // whole device pixels per art pixel on the visible canvas
+  if (key !== lastPose || k !== drawnPx) {
+    if (key !== lastPose) artCtx.putImageData(new ImageData(S.draw(pose), S.W, S.H), 0, 0);
     lastPose = key;
-    ctx.putImageData(new ImageData(S.draw(pose), S.W, S.H), 0, 0);
+    if (k !== drawnPx) { drawnPx = k; canvas.width = S.W * k; canvas.height = S.H * k; }
+    ctx.imageSmoothingEnabled = false; // resizing the canvas resets it
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(art, 0, 0, canvas.width, canvas.height);
   }
 
   npcEl.style.opacity = opacity;
-  // Drawn size: whole device pixels per art pixel; position on the device-pixel grid.
-  const px = Math.round(P.snapScale(scale, PX_DEV) * PX_DEV);
-  if (px !== drawnPx) {
-    drawnPx = px;
-    canvas.style.width = `${(S.W * px) / dpr}px`;
-    canvas.style.height = `${(S.H * px) / dpr}px`;
-  }
-  const drawnH = (S.H * px) / dpr;
-  const left = P.snap(st.x - (S.W * px) / dpr / 2, dpr);
+  // Shown size: exact for the depth. While it walks in or out the browser shrinks the
+  // canvas a little (smoothly); at full size k = PX_DEV and nothing is resampled.
+  // Position on the device-pixel grid.
+  const px = scale * PX_DEV;
+  const drawnW = (S.W * px) / dpr, drawnH = (S.H * px) / dpr;
+  canvas.style.width = `${drawnW}px`;
+  canvas.style.height = `${drawnH}px`;
+  const left = P.snap(st.x - drawnW / 2, dpr);
   const topY = P.snap(ground - st.air * scale, dpr) - drawnH;
   npcEl.style.transform = `translate(${left}px, ${topY}px)`;
   npcEl.style.filter = `brightness(${1 - 0.28 * Math.min(st.z, 1)}) saturate(${1 - 0.3 * Math.min(st.z, 1)})`;

@@ -50,7 +50,7 @@ function blit(dst, dstW, sprite, ox, oy, scale) {
 const outDir = path.join(__dirname, '..', 'build');
 fs.mkdirSync(outDir, { recursive: true });
 
-const size = 512, scale = 12; // macOS wants at least 512 px
+const size = 512, scale = 6; // macOS wants at least 512 px; 64x80 art (S20b)
 const icon = new Uint8ClampedArray(size * size * 4);
 blit(icon, size, Sprite.draw({ dir: 'front' }), (size - Sprite.W * scale) / 2, (size - Sprite.H * scale) / 2 - 12, scale);
 fs.writeFileSync(path.join(outDir, 'icon.png'), png(size, size, icon));
@@ -62,7 +62,7 @@ if (process.argv.includes('--strip')) {
     { dir: 'right', walking: true, frame: 2 }, { dir: 'back', walking: true, frame: 0 }, { dir: 'left', walking: true, frame: 0 },
     { dir: 'front', jumping: true },
   ];
-  const s = 5, cw = Sprite.W * s + 10, w = poses.length * cw, h = Sprite.H * s;
+  const s = 3, cw = Sprite.W * s + 10, w = poses.length * cw, h = Sprite.H * s;
   const strip = new Uint8ClampedArray(w * h * 4);
   poses.forEach((p, i) => blit(strip, w, Sprite.draw(p), i * cw + 5, 0, s));
   const out = process.argv[process.argv.indexOf('--strip') + 1];
@@ -77,7 +77,7 @@ if (process.argv.includes('--sheet')) {
     for (let frame = 0; frame < 4; frame++) poses.push({ dir, frame, walking: true });
     poses.push({ dir, jumping: true }, { dir, waving: true, frame: 1 });
   }
-  const cols = 8, s = 5, cw = Sprite.W * s + 8, ch = Sprite.H * s + 8;
+  const cols = 8, s = 3, cw = Sprite.W * s + 8, ch = Sprite.H * s + 8;
   const w = cols * cw, h = Math.ceil(poses.length / cols) * ch;
   const sheet = new Uint8ClampedArray(w * h * 4);
   for (let i = 0; i < w * h; i++) { sheet[i * 4] = 70; sheet[i * 4 + 1] = 110; sheet[i * 4 + 2] = 90; sheet[i * 4 + 3] = 255; }
