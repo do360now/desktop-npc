@@ -291,3 +291,51 @@ test('parseRetryAfter reads seconds and HTTP dates', () => {
   const now = Date.parse('2026-12-12T10:00:00Z');
   assert.equal(brain.parseRetryAfter('Sat, 12 Dec 2026 10:01:00 GMT', now), 60);
 });
+
+// ---- presence and the clock (S08) ----
+test('describe() words a [back] event for each reason', () => {
+  assert.equal(brain.describe({ kind: 'back', text: '12', reason: 'locked' }),
+    "[back] The user was away for 12 minutes (they locked the screen). They're back now.");
+  assert.equal(brain.describe({ kind: 'back', text: '1', reason: 'asleep' }),
+    "[back] The user was away for 1 minute (the computer slept). They're back now.");
+  assert.equal(brain.describe({ kind: 'back', text: '45.4', reason: 'idle' }),
+    "[back] The user was away for 45 minutes (they stepped away). They're back now.");
+});
+
+test('the note gives position, day, date and local time', () => {
+  const date = new Date(2026, 11, 12, 9, 41);
+  assert.equal(brain.localTime(date, 'en-GB'), 'Saturday, 12 December 2026, 09:41');
+  assert.match(brain.localTime(date, 'en-US'), /^Saturday, December 12, 2026, 09:41\sAM$/);
+  assert.equal(brain.localTime(date, 'not a locale!'), 'Saturday, 12 December 2026, 09:41');
+  brain.setLocale('en-GB');
+  try {
+    assert.equal(brain.note({ x: 0.42, depth: 0.1 }, date), '[position: x=0.42, depth=0.10 | Saturday, 12 December 2026, 09:41]');
+  } finally {
+    brain.setLocale(undefined);
+  }
+});
+
+test('every event sent starts with the note', async () => {
+  const requests = stubFetch(ok());
+  await brain.think(typed('what time is it?'), body, rt);
+  assert.match(requests[0].body.messages.at(-1).content, /^\[position: x=0\.50, depth=0\.00 \| .*\d{4}.*\]\n\[typed\]/);
+});
+
+test('the system prompt lists [back] and mentions the local time', async () => {
+  const requests = stubFetch(ok());
+  await brain.think(typed('hi'), body, rt);
+  const system = requests[0].body.messages[0].content;
+  assert.match(system, /\[back\]/);
+  assert.match(system, /local day, date and time/);
+  assert.match(system, /guilty/);
+});
+
+test('history trimming keeps a [back] like a user turn, and it clears the trimmed-ticks note', async () => {
+  const back = { kind: 'back', text: '30', reason: 'locked' };
+  const messages = await run([back, tick(), tick(), tick(), tick(), tick(), typed('now')]);
+  const users = pastUsers(messages);
+  assert.ok(users.some((u) => u.includes('[back]')), 'the back event survives the ticks');
+  assert.equal(users.filter((u) => u.includes('[tick]')).length, brain.MAX_TICKS);
+  const after = await run([tick(), tick(), tick(), tick(), back, tick()]);
+  assert.doesNotMatch(after.at(-1).content, /not shown/);
+});

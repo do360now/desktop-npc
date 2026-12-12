@@ -121,3 +121,15 @@ test('abort racing completion: whichever lands first, it plays at most once', ()
   t.clear();
   assert.equal(t.settle(req.id, answer('hi')).play, false);
 });
+
+test('cancelTick (S08, user went away) drops a tick but never a user turn', () => {
+  const t = create();
+  assert.deepEqual(t.cancelTick(), { cancel: null });
+  const slowTick = t.tick(tick);
+  assert.deepEqual(t.cancelTick(), { cancel: slowTick.id });
+  assert.equal(t.busy(), false);
+  assert.equal(t.settle(slowTick.id, answer('late')).play, false);
+  const d = t.user(typed('hi'));
+  assert.deepEqual(t.cancelTick(), { cancel: null });
+  assert.equal(t.settle(d.start.id, answer('Hello')).play, true);
+});

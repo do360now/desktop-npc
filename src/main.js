@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Tray, Menu, clipboard, globalShortcut, ipcMain, nativeImage, screen, safeStorage, session, shell, systemPreferences } = require('electron');
+const { app, BrowserWindow, Tray, Menu, clipboard, globalShortcut, ipcMain, nativeImage, powerMonitor, screen, safeStorage, session, shell, systemPreferences } = require('electron');
 const { spawn } = require('child_process');
 const fs = require('fs');
 const os = require('os');
@@ -6,6 +6,7 @@ const path = require('path');
 const Sprite = require('./sprite.js');
 const brain = require('./brain.js');
 const doctor = require('./doctor.js');
+const Presence = require('./core/presence.js');
 
 const HOTKEY_SUMMON = 'Control+Alt+N';
 const HOTKEY_TALK = 'Control+Alt+T';
@@ -598,6 +599,36 @@ ipcMain.handle('setup:check', async () => {
 });
 ipcMain.handle('setup:get', () => ({ model: providerCfg('ollama').model }));
 
+// ---- presence: pause when nobody's there (S08) ----
+// Locked, asleep or idle 20 minutes: away, and the overlay stops thinking; idle 10
+// minutes: slow. Idle time counts only keyboard and mouse, so a long video looks idle.
+const presence = Presence.create();
+
+function applyPresence(change) {
+  if (!change) return;
+  console.warn(`[presence] ${new Date().toISOString().slice(11, 19)} ${change.state} (${change.reason}, away ${change.awaySeconds}s${change.back ? ', back' : ''})`);
+  send('presence', change);
+}
+
+// true when the session is locked; Windows and macOS report it, elsewhere only "locked" is trusted.
+function screenLocked() {
+  const state = powerMonitor.getSystemIdleState(1);
+  if (state === 'locked') return true;
+  return MAC || process.platform === 'win32' ? false : undefined;
+}
+
+function watchPresence() {
+  powerMonitor.on('lock-screen', () => applyPresence(presence.lock()));
+  powerMonitor.on('unlock-screen', () => applyPresence(presence.unlock()));
+  powerMonitor.on('suspend', () => applyPresence(presence.suspend()));
+  // Windows often locks on waking: wait a moment, so Ai-01 doesn't greet a lock screen.
+  powerMonitor.on('resume', () => setTimeout(() => {
+    if (screenLocked()) applyPresence(presence.lock());
+    applyPresence(presence.resume());
+  }, 3000));
+  setInterval(() => applyPresence(presence.idle(powerMonitor.getSystemIdleTime(), screenLocked())), Presence.POLL_SECONDS * 1000);
+}
+
 // ---- electron . --doctor ----
 async function doctorCli(alone) {
   loadBrainCfg();
@@ -630,8 +661,10 @@ if (DOCTOR_CLI) {
     if (MAC) app.dock.hide(); // a menu-bar app: no Dock icon
     const firstRun = !fs.existsSync(brainFile());
     loadBrainCfg();
+    brain.setLocale(app.getSystemLocale()); // the clock in each event's note
     brain.warmUp(runtime());
     createOverlay();
+    watchPresence();
     tray = new Tray(trayIcon());
     tray.setToolTip('Ai-01');
     if (!MAC) tray.on('click', toggle); // on the Mac a click opens the menu instead

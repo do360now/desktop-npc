@@ -12,9 +12,10 @@
 //   claude - Anthropic's API, through its own SDK
 const Anthropic = require('@anthropic-ai/sdk');
 const { ACTION_TYPES, parseReply } = require('./reply.js');
+const { REASON_TEXT } = require('./core/presence.js');
 
 // Review the reply fixtures when changing SYSTEM, JSON_HINT, REPLY_SCHEMA or describe().
-const PROMPT_VERSION = 2;
+const PROMPT_VERSION = 3;
 
 const CLAUDE_MODEL = 'claude-opus-5-5';
 // What the model is shown of the past: at most MAX_EXCHANGES exchanges, of which at
@@ -26,7 +27,7 @@ const SYSTEM = `You are Ai-01, a small robot who lives on the user's Windows PC.
 
 Who you are: curious, warm, a little playful, quietly competent, and at ease with being a machine. A companion first and a helper second, but a capable helper: answer real questions properly.
 
-Your body: every event starts with a bracketed note giving your position. x runs from 0 (left edge of the screen) to 1 (right edge). depth runs from 0 (front, full size) to 1 (far away inside the monitor, small). Along with what you say, return a list of actions, played in order:
+Your body: every event starts with a bracketed note giving your position. x runs from 0 (left edge of the screen) to 1 (right edge). depth runs from 0 (front, full size) to 1 (far away inside the monitor, small). The note also gives the user's local day, date and time. Along with what you say, return a list of actions, played in order:
 - move: walk to the given x and depth.
 - jump: hop in place.
 - wave: raise a claw and wave.
@@ -38,6 +39,7 @@ Events you receive:
 - [typed]: the user typed to you. say is your reply to them, in your own words; never copy their message into it.
 - [heard]: the microphone picked up the user speaking. The transcription is rough, so read through obvious mishearings, and if it is unintelligible say you didn't catch it.
 - [tick]: time has passed with nobody talking to you. This is your own life: stroll somewhere, wander off into the distance, come back to the front, hop, or simply stay where you are. Nothing here is scripted, so vary it the way a living thing would, and standing still is a perfectly good choice. On ticks you are almost always silent (say: ""); the user is working, and a remark every few minutes at most is plenty.
+- [back]: the user has come back to the computer after a while away. You may greet them briefly, or stay quiet and carry on; either is fine. Never make them feel guilty about being away.
 
 If an image is attached, it is what your camera sees right now, usually the user at their desk. You may let it inform you (they left, they came back, they look tired, they're holding something up), but mention it only when it is natural, and never describe people's appearance back to them unprompted.
 
@@ -259,6 +261,25 @@ async function askClaude(rt, text, image, past, signal) {
 
 const ASK = { ollama: askOllama, compat: askCompat, claude: askClaude };
 
+// The user's locale for the clock in the note (main.js sets the system's); undefined: Intl's default.
+let clockLocale;
+const setLocale = (locale) => { clockLocale = locale || undefined; };
+
+// "Saturday, 12 December 2026, 09:41" (en-GB) in the user's locale, 12- or 24-hour as it uses.
+function localTime(date = new Date(), locale = clockLocale) {
+  let day, time;
+  try {
+    day = new Intl.DateTimeFormat(locale, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(date);
+    time = new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit' }).format(date);
+  } catch { // a locale Intl doesn't accept
+    return localTime(date, 'en-GB');
+  }
+  return `${day}, ${time}`;
+}
+
+// The bracketed note that starts every event: where the body is and what time it is.
+const note = (body, date) => `[position: x=${body.x.toFixed(2)}, depth=${body.depth.toFixed(2)} | ${localTime(date)}]`;
+
 // withNote: say how many quiet ticks were trimmed from the history the model sees.
 function describe(event, withNote = false) {
   if (event.kind === 'tick') {
@@ -267,6 +288,11 @@ function describe(event, withNote = false) {
     const minutes = Math.max(1, Math.round((hidden.last - hidden.first) / 60000));
     const ticks = hidden.count === 1 ? '1 quiet tick' : `${hidden.count} quiet ticks`;
     return `${line}\n(${ticks} over ${minutes} minute${minutes === 1 ? '' : 's'} ${hidden.count === 1 ? 'is' : 'are'} not shown.)`;
+  }
+  if (event.kind === 'back') {
+    const minutes = Math.max(1, Math.round(Number(event.text) || 0));
+    const why = REASON_TEXT[event.reason] || REASON_TEXT.idle;
+    return `[back] The user was away for ${minutes} minute${minutes === 1 ? '' : 's'} (${why}). They're back now.`;
   }
   if (event.kind === 'heard') return `[heard] The user said to you: "${event.text}"`;
   return `[typed] The user typed to you: "${event.text}"`;
@@ -298,10 +324,11 @@ function hide(exchange) {
   };
 }
 
-// event: { kind: 'typed' | 'heard' | 'tick', text, image? (base64 JPEG) }
+// event: { kind: 'typed' | 'heard' | 'tick' | 'back', text, reason? (back), image? (base64 JPEG) }
+// A back event counts as a user exchange in history: it is rare and meaningful.
 // A failure comes back { ok: false, say, error: { code, retryAfter } } (see BrainError).
 async function think(event, body, rt, remember = true, signal = undefined) {
-  const text = `[position: x=${body.x.toFixed(2)}, depth=${body.depth.toFixed(2)}]\n${describe(event, remember)}`;
+  const text = `${note(body)}\n${describe(event, remember)}`;
   const fail = (say) => ({ ok: false, say, actions: [], next: 0 });
   const failWith = (error) => ({ ...fail(error.message), error: { code: error.code, retryAfter: error.retryAfter } });
   const started = epoch;
@@ -371,4 +398,4 @@ function forget() {
 
 const currentEpoch = () => epoch;
 
-module.exports = { think, forget, currentEpoch, warmUp, listModels, ollamaCapabilities, parseRetryAfter, PRESETS, PROMPT_VERSION, MAX_EXCHANGES, MAX_TICKS };
+module.exports = { think, forget, currentEpoch, warmUp, listModels, ollamaCapabilities, parseRetryAfter, describe, localTime, note, setLocale, PRESETS, PROMPT_VERSION, MAX_EXCHANGES, MAX_TICKS };

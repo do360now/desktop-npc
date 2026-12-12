@@ -11,7 +11,7 @@ contextBridge.exposeInMainWorld('npc', {
   brainState: (state) => ipcRenderer.send('npc:brain-state', state),
   // main -> overlay
   on: (channel, handler) => {
-    if (!['summon', 'dismiss', 'talk', 'prefs', 'heard', 'note', 'controls', 'blur', 'reset', 'retry'].includes(channel)) return;
+    if (!['summon', 'dismiss', 'talk', 'prefs', 'heard', 'note', 'controls', 'blur', 'reset', 'retry', 'presence'].includes(channel)) return;
     ipcRenderer.on(`npc:${channel}`, (_e, arg) => handler(arg));
   },
   // Brain settings window

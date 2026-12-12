@@ -122,6 +122,9 @@ The tray menu (menu bar on a Mac) has the rest:
   camera pictures if the camera is on.
 - With a cloud provider, every decision Ai-01 makes is a paid request, including the
   ones it makes on its own. Untick **Alive** to stop those.
+- Ai-01 pauses its own thinking while you're away: when the screen is locked, the
+  computer sleeps, or there's been no keyboard or mouse input for 20 minutes (after 10
+  minutes it thinks less often). Watching a long video counts as idle.
 - API keys are stored encrypted for your user account on your computer.
 
 ## Build from source

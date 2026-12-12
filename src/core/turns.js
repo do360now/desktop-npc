@@ -65,6 +65,15 @@
         return { play, start: next ? begin(next, true) : null };
       },
 
+      // The user went away: drop an in-flight tick (or [back]), never a user turn.
+      // Returns { cancel }: the id to abort, or null.
+      cancelTick() {
+        if (!inflight || inflight.kind === 'typed' || inflight.kind === 'heard') return { cancel: null };
+        const cancel = inflight.id;
+        inflight = null;
+        return { cancel };
+      },
+
       // Reset, brain change or leaving: forget both. Returns { cancel }: the id to abort.
       clear() {
         const cancel = inflight ? inflight.id : null;

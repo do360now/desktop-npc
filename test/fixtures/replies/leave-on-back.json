@@ -1,0 +1,19 @@
+{
+  "name": "leave-on-back",
+  "kind": "back",
+  "raw": "{\"say\":\"\",\"actions\":[{\"type\":\"wave\",\"x\":0,\"depth\":0},{\"type\":\"leave\",\"x\":0,\"depth\":0}],\"next_check_seconds\":60}",
+  "expect": {
+    "say": "",
+    "actions": [
+      {
+        "type": "wave",
+        "x": 0,
+        "depth": 0
+      }
+    ],
+    "next": 60,
+    "fixes": [
+      "dropped unsolicited leave"
+    ]
+  }
+}

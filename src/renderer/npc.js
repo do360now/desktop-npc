@@ -43,6 +43,8 @@ const st = {
   hintUntil: 0, askNoteUntil: 0,
   plan: 0, // bumped to cancel whatever sequence of actions is running
   greeted: false, mac: false,
+  presence: 'here', // here | slow | away (from main; see src/core/presence.js)
+  resting: false, // standing still while nobody's there; S16 makes this a sitting pose
 };
 const keys = new Set();
 let now = 0;
@@ -137,8 +139,9 @@ function update(dt) {
   // Its own life: when a tick comes due, ask the model what it does next. While
   // the brain is failing it ambles about on its own, and the breaker decides when
   // to ask the brain again (never, for a bad key or model, until Retry).
-  if (st.mode === 'active' && st.alive && !st.controlled && !st.typing && !turns.busy() && !st.target && !st.held) {
-    st.nextTick -= dt;
+  // Nobody there (away): no ticks and no strolls. Idle a while (slow): ticks 3x slower.
+  if (st.mode === 'active' && st.alive && st.presence !== 'away' && !st.controlled && !st.typing && !turns.busy() && !st.target && !st.held) {
+    st.nextTick -= st.presence === 'slow' ? dt / 3 : dt;
     if (!breaker.state().ok) {
       st.nextWander -= dt;
       if (st.nextWander <= 0) {
@@ -390,7 +393,7 @@ async function ask({ id, event, after }) {
     await quiet();
     if (gen !== generation) return;
   }
-  const tick = event.kind === 'tick';
+  const tick = event.kind === 'tick' || event.kind === 'back'; // Ai-01's own turns: no thinking dots, quiet failures
   if (!tick) {
     st.plan++;
     stopMoving();
@@ -487,6 +490,38 @@ function grabFrame() {
   frameCanvas.height = Math.round(480 * video.videoHeight / video.videoWidth);
   frameCanvas.getContext('2d').drawImage(video, 0, 0, frameCanvas.width, frameCanvas.height);
   return frameCanvas.toDataURL('image/jpeg', 0.7).split(',')[1];
+}
+
+// ---------- presence: is anybody there? ----------
+// S16 hook: Ai-01 rests while the user is away. For now it stands still facing front;
+// S16 fills this in with the sitting pose (and getting up again).
+function setResting(on) {
+  st.resting = on;
+  if (on) {
+    st.plan++; // drop whatever it was doing
+    stopMoving();
+    st.dir = 'front';
+  }
+}
+
+// change: { state: 'here' | 'slow' | 'away', reason, awaySeconds, back } from main.
+function onPresence(change) {
+  const was = st.presence;
+  st.presence = change.state;
+  console.log('[presence]', JSON.stringify(change));
+  if (change.state === 'away') {
+    const { cancel } = turns.cancelTick(); // a user turn keeps going; a tick has no one to talk to
+    if (cancel) api.cancel(cancel);
+    setResting(true);
+    return;
+  }
+  if (was !== 'away') return;
+  setResting(false);
+  // back after more than 5 minutes: tell the brain, so it may greet them
+  if (change.back && st.alive && st.mode === 'active') {
+    const start = turns.tick({ kind: 'back', text: String(Math.round(change.awaySeconds / 60)), reason: change.reason });
+    if (start) { console.log('[presence] sending [back]'); ask(start); }
+  }
 }
 
 // ---------- arriving and leaving ----------
@@ -657,6 +692,7 @@ api.on('reset', () => {
   stopMoving();
   hideBubble();
 });
+api.on('presence', onPresence);
 api.on('retry', () => resetBreaker(true)); // tray "Retry now", or a new API key saved
 api.on('note', (text) => { if (st.mode !== 'hidden') say(text); });
 api.on('controls', () => { st.hintUntil = now + 8; });
