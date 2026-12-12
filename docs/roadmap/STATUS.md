@@ -1,6 +1,6 @@
 # Status
 
-**Next up:** S18, reminders and chips (S06 still waits on cmc: GitHub billing, then re-run the rc.1 release)
+**Next up:** S19, monitors, full-screen ducking, window context (closes M5) (S06 still waits on cmc: GitHub billing, then re-run the rc.1 release)
 
 **M1 Reliable daily driver: done** (v0.4.0 on `roadmap`, 2026-12-12).
 
@@ -34,7 +34,7 @@ own row and the "Next up" line when it stops.
 | [S16](sessions/S16-moods-postures.md) | M5 | Moods and postures | done (cmc's look pending) | 2026-12-12 | claude-opus-5.5 | [S16](handoffs/S16-moods-postures.md) |
 | [S16b](sessions/S16b-crisp-pixels.md) | M5 | Crisp pixels (cmc's request) | done (cmc's look pending) | 2026-12-12 | claude-opus-5.5 | [S16b](handoffs/S16b-crisp-pixels.md) |
 | [S17](sessions/S17-long-term-memory.md) | M5 | Long-term memory and export | done (cmc's by-hand check pending) | 2026-12-12 | claude-opus-5.5 | [S17](handoffs/S17-long-term-memory.md) |
-| [S18](sessions/S18-reminders-chips.md) | M5 | Reminders and chips | todo | | | |
+| [S18](sessions/S18-reminders-chips.md) | M5 | Reminders and chips | done (cmc's by-hand check pending) | 2026-12-12 | claude-opus-5.5 | [S18](handoffs/S18-reminders-chips.md) |
 | [S19](sessions/S19-displays-context.md) | M5 | Monitors, full-screen ducking, window context (closes M5) | todo | | | |
 | [S20](sessions/S20-event-bus.md) | M6 | Event bus and mock brain | todo | | | |
 | [S21](sessions/S21-hub-connection.md) | M6 | Hub connection | todo | | | |
@@ -42,6 +42,9 @@ own row and the "Next up" line when it stops.
 
 ## Waiting on cmc
 
+- S18: "Remind me in 2 minutes to stretch", send Ai-01 away, wait: back with the clock,
+  a notification and chips; do the chip clicks land? Snooze, Done; one missed across a
+  restart; Tray > Reminders... Cancel; Copy under a long answer.
 - S17: tell Ai-01 your name and project, restart, ask what it remembers; delete a note in
   Tray > What Ai-01 remembers...; Export conversation... as .md and .json.
 - S16b: walk Ai-01 far and back, left and right (arrow keys after clicking it): steady,
