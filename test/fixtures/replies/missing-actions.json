@@ -1,0 +1,13 @@
+{
+  "name": "missing-actions",
+  "kind": "typed",
+  "raw": "{\"say\":\"Hi there!\",\"next_check_seconds\":30}",
+  "expect": {
+    "say": "Hi there!",
+    "actions": [],
+    "next": 30,
+    "fixes": [
+      "defaulted actions"
+    ]
+  }
+}

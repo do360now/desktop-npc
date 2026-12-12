@@ -1,0 +1,19 @@
+{
+  "name": "next-huge",
+  "kind": "tick",
+  "raw": "{\"say\":\"Hi there!\",\"actions\":[{\"type\":\"wave\",\"x\":0,\"depth\":0}],\"next_check_seconds\":99999}",
+  "expect": {
+    "say": "Hi there!",
+    "actions": [
+      {
+        "type": "wave",
+        "x": 0,
+        "depth": 0
+      }
+    ],
+    "next": 180,
+    "fixes": [
+      "clamped next"
+    ]
+  }
+}

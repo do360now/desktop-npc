@@ -1,0 +1,54 @@
+{
+  "name": "fifty-actions",
+  "kind": "typed",
+  "raw": "{\"say\":\"Hi there!\",\"actions\":[{\"type\":\"jump\",\"x\":0,\"depth\":0},{\"type\":\"jump\",\"x\":0,\"depth\":0},{\"type\":\"jump\",\"x\":0,\"depth\":0},{\"type\":\"jump\",\"x\":0,\"depth\":0},{\"type\":\"jump\",\"x\":0,\"depth\":0},{\"type\":\"jump\",\"x\":0,\"depth\":0},{\"type\":\"jump\",\"x\":0,\"depth\":0},{\"type\":\"jump\",\"x\":0,\"depth\":0},{\"type\":\"jump\",\"x\":0,\"depth\":0},{\"type\":\"jump\",\"x\":0,\"depth\":0},{\"type\":\"jump\",\"x\":0,\"depth\":0},{\"type\":\"jump\",\"x\":0,\"depth\":0},{\"type\":\"jump\",\"x\":0,\"depth\":0},{\"type\":\"jump\",\"x\":0,\"depth\":0},{\"type\":\"jump\",\"x\":0,\"depth\":0},{\"type\":\"jump\",\"x\":0,\"depth\":0},{\"type\":\"jump\",\"x\":0,\"depth\":0},{\"type\":\"jump\",\"x\":0,\"depth\":0},{\"type\":\"jump\",\"x\":0,\"depth\":0},{\"type\":\"jump\",\"x\":0,\"depth\":0},{\"type\":\"jump\",\"x\":0,\"depth\":0},{\"type\":\"jump\",\"x\":0,\"depth\":0},{\"type\":\"jump\",\"x\":0,\"depth\":0},{\"type\":\"jump\",\"x\":0,\"depth\":0},{\"type\":\"jump\",\"x\":0,\"depth\":0},{\"type\":\"jump\",\"x\":0,\"depth\":0},{\"type\":\"jump\",\"x\":0,\"depth\":0},{\"type\":\"jump\",\"x\":0,\"depth\":0},{\"type\":\"jump\",\"x\":0,\"depth\":0},{\"type\":\"jump\",\"x\":0,\"depth\":0},{\"type\":\"jump\",\"x\":0,\"depth\":0},{\"type\":\"jump\",\"x\":0,\"depth\":0},{\"type\":\"jump\",\"x\":0,\"depth\":0},{\"type\":\"jump\",\"x\":0,\"depth\":0},{\"type\":\"jump\",\"x\":0,\"depth\":0},{\"type\":\"jump\",\"x\":0,\"depth\":0},{\"type\":\"jump\",\"x\":0,\"depth\":0},{\"type\":\"jump\",\"x\":0,\"depth\":0},{\"type\":\"jump\",\"x\":0,\"depth\":0},{\"type\":\"jump\",\"x\":0,\"depth\":0},{\"type\":\"jump\",\"x\":0,\"depth\":0},{\"type\":\"jump\",\"x\":0,\"depth\":0},{\"type\":\"jump\",\"x\":0,\"depth\":0},{\"type\":\"jump\",\"x\":0,\"depth\":0},{\"type\":\"jump\",\"x\":0,\"depth\":0},{\"type\":\"jump\",\"x\":0,\"depth\":0},{\"type\":\"jump\",\"x\":0,\"depth\":0},{\"type\":\"jump\",\"x\":0,\"depth\":0},{\"type\":\"jump\",\"x\":0,\"depth\":0},{\"type\":\"jump\",\"x\":0,\"depth\":0}],\"next_check_seconds\":30}",
+  "expect": {
+    "say": "Hi there!",
+    "actions": [
+      {
+        "type": "jump",
+        "x": 0,
+        "depth": 0
+      },
+      {
+        "type": "jump",
+        "x": 0,
+        "depth": 0
+      },
+      {
+        "type": "jump",
+        "x": 0,
+        "depth": 0
+      },
+      {
+        "type": "jump",
+        "x": 0,
+        "depth": 0
+      },
+      {
+        "type": "jump",
+        "x": 0,
+        "depth": 0
+      },
+      {
+        "type": "jump",
+        "x": 0,
+        "depth": 0
+      },
+      {
+        "type": "jump",
+        "x": 0,
+        "depth": 0
+      },
+      {
+        "type": "jump",
+        "x": 0,
+        "depth": 0
+      }
+    ],
+    "next": 30,
+    "fixes": [
+      "limited actions"
+    ]
+  }
+}

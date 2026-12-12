@@ -1,0 +1,6 @@
+{
+  "name": "empty-object",
+  "kind": "typed",
+  "raw": "{}",
+  "expect": null
+}

@@ -1,0 +1,22 @@
+{
+  "name": "coords-zeroed-on-non-move",
+  "kind": "typed",
+  "raw": "{\"say\":\"Hi there!\",\"actions\":[{\"type\":\"wave\",\"x\":0.7,\"depth\":0.2},{\"type\":\"spin\"}],\"next_check_seconds\":30}",
+  "expect": {
+    "say": "Hi there!",
+    "actions": [
+      {
+        "type": "wave",
+        "x": 0,
+        "depth": 0
+      },
+      {
+        "type": "spin",
+        "x": 0,
+        "depth": 0
+      }
+    ],
+    "next": 30,
+    "fixes": []
+  }
+}

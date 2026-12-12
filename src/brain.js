@@ -11,6 +11,10 @@
 //            Google Gemini, xAI Grok, OpenRouter)
 //   claude - Anthropic's API, through its own SDK
 const Anthropic = require('@anthropic-ai/sdk');
+const { ACTION_TYPES, parseReply } = require('./reply.js');
+
+// Review the reply fixtures when changing SYSTEM, JSON_HINT, REPLY_SCHEMA or describe().
+const PROMPT_VERSION = 1;
 
 const CLAUDE_MODEL = 'claude-opus-5-5';
 const MAX_HISTORY = 30;
@@ -47,7 +51,7 @@ const REPLY_SCHEMA = {
       items: {
         type: 'object',
         properties: {
-          type: { type: 'string', enum: ['move', 'jump', 'wave', 'spin', 'leave'] },
+          type: { type: 'string', enum: ACTION_TYPES },
           x: { type: 'number' },
           depth: { type: 'number' },
         },
@@ -218,24 +222,6 @@ async function askClaude(rt, text, image, past) {
 
 const ASK = { ollama: askOllama, compat: askCompat, claude: askClaude };
 
-// Models wrap JSON in all sorts of things (reasoning tags, code fences, chatter).
-function parseReply(raw) {
-  const text = String(raw).replace(/<think>[\s\S]*?<\/think>/g, '');
-  const start = text.indexOf('{'), end = text.lastIndexOf('}');
-  if (start < 0 || end <= start) return null;
-  try {
-    const parsed = JSON.parse(text.slice(start, end + 1));
-    if (typeof parsed.say !== 'string') return null;
-    return {
-      say: parsed.say,
-      actions: Array.isArray(parsed.actions) ? parsed.actions.filter((a) => a && typeof a.type === 'string') : [],
-      next: Number(parsed.next_check_seconds) || 45,
-    };
-  } catch {
-    return null;
-  }
-}
-
 function describe(event) {
   if (event.kind === 'tick') return `[tick] ${event.text} seconds have passed quietly.`;
   if (event.kind === 'heard') return `[heard] The user said to you: "${event.text}"`;
@@ -256,16 +242,19 @@ async function think(event, body, rt, remember = true) {
     if (error instanceof BrainError) return fail(error.message);
     throw error;
   }
-  const reply = parseReply(raw);
+  const reply = parseReply(raw, { kind: event.kind });
   if (!reply) return fail('My thoughts came out scrambled. Ask me again?');
+
+  const { say, actions, next, fixes } = reply;
+  if (fixes.length) console.warn('[reply]', ...fixes);
 
   if (remember) {
     // Our own plain-text record of the conversation (camera frames are not kept);
     // the oldest exchanges fall off in pairs.
-    history.push({ role: 'user', content: text }, { role: 'assistant', content: JSON.stringify({ say: reply.say, actions: reply.actions, next_check_seconds: reply.next }) });
+    history.push({ role: 'user', content: text }, { role: 'assistant', content: JSON.stringify({ say, actions, next_check_seconds: next }) });
     while (history.length > MAX_HISTORY) history.splice(0, 2);
   }
-  return { ok: true, ...reply };
+  return { ok: true, say, actions, next };
 }
 
 // Names of the models this brain offers; [] when it can't be asked.
@@ -297,4 +286,4 @@ function forget() {
   history.length = 0;
 }
 
-module.exports = { think, forget, warmUp, listModels, PRESETS };
+module.exports = { think, forget, warmUp, listModels, PRESETS, PROMPT_VERSION };

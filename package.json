@@ -8,6 +8,7 @@
   "main": "src/main.js",
   "scripts": {
     "start": "electron .",
+    "test": "node --test",
     "icon": "node scripts/make-icon.js",
     "dist": "node scripts/make-icon.js && electron-builder --win nsis",
     "dist:mac": "node scripts/make-icon.js && node scripts/build-mac-helper.js && electron-builder --mac"

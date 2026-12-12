@@ -1,0 +1,6 @@
+{
+  "name": "say-not-string",
+  "kind": "typed",
+  "raw": "{\"say\":42,\"actions\":[{\"type\":\"wave\",\"x\":0,\"depth\":0}],\"next_check_seconds\":30}",
+  "expect": null
+}

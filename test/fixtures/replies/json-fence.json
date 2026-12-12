@@ -1,0 +1,17 @@
+{
+  "name": "json-fence",
+  "kind": "typed",
+  "raw": "```json\n{\n  \"say\": \"Hi there!\",\n  \"actions\": [\n    {\n      \"type\": \"wave\",\n      \"x\": 0,\n      \"depth\": 0\n    }\n  ],\n  \"next_check_seconds\": 30\n}\n```",
+  "expect": {
+    "say": "Hi there!",
+    "actions": [
+      {
+        "type": "wave",
+        "x": 0,
+        "depth": 0
+      }
+    ],
+    "next": 30,
+    "fixes": []
+  }
+}

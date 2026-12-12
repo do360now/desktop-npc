@@ -1,0 +1,6 @@
+{
+  "name": "refusal-plain-text",
+  "kind": "typed",
+  "raw": "I'm sorry, but I can't help with that.",
+  "expect": null
+}

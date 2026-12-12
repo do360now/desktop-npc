@@ -1,0 +1,19 @@
+{
+  "name": "next-negative",
+  "kind": "tick",
+  "raw": "{\"say\":\"Hi there!\",\"actions\":[{\"type\":\"wave\",\"x\":0,\"depth\":0}],\"next_check_seconds\":-5}",
+  "expect": {
+    "say": "Hi there!",
+    "actions": [
+      {
+        "type": "wave",
+        "x": 0,
+        "depth": 0
+      }
+    ],
+    "next": 15,
+    "fixes": [
+      "clamped next"
+    ]
+  }
+}

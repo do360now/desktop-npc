@@ -1,0 +1,13 @@
+{
+  "name": "non-array actions default to no movement",
+  "kind": "typed",
+  "raw": "{\"say\":\"Okay.\",\"actions\":\"spin\",\"next_check_seconds\":30}",
+  "expect": {
+    "say": "Okay.",
+    "actions": [],
+    "next": 30,
+    "fixes": [
+      "defaulted actions"
+    ]
+  }
+}

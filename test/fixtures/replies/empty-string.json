@@ -1,0 +1,6 @@
+{
+  "name": "empty-string",
+  "kind": "typed",
+  "raw": "",
+  "expect": null
+}

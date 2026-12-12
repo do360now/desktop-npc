@@ -1,0 +1,6 @@
+{
+  "name": "nan-literal",
+  "kind": "typed",
+  "raw": "{\"say\": \"Hi there!\", \"actions\": [{\"type\": \"move\", \"x\": NaN, \"depth\": 0}], \"next_check_seconds\": 30}",
+  "expect": null
+}
