@@ -17,7 +17,7 @@ const { REASON_TEXT } = require('./core/presence.js');
 const { usageFrom } = require('./core/activity.js');
 
 // Review the reply fixtures when changing SYSTEM, JSON_HINT, REPLY_SCHEMA or describe().
-const PROMPT_VERSION = 8; // 8: S18 remind action (seconds, text on every action)
+const PROMPT_VERSION = 9; // 9: S19 app context in the note (8: S18 remind action)
 
 const CLAUDE_MODEL = 'claude-opus-5-5';
 // What the model is shown of the past: at most MAX_EXCHANGES exchanges, of which at
@@ -43,6 +43,8 @@ Events you receive:
 - [heard]: the microphone picked up the user speaking. The transcription is rough, so read through obvious mishearings, and if it is unintelligible say you didn't catch it.
 - [tick]: time has passed with nobody talking to you. This is your own life: stroll somewhere, wander off into the distance, come back to the front, hop, or simply stay where you are. Nothing here is scripted, so vary it the way a living thing would, and standing still is a perfectly good choice. On ticks you are almost always silent (say: ""); the user is working, and a remark every few minutes at most is plenty.
 - [back]: the user has come back to the computer after a while away. You may greet them briefly, or stay quiet and carry on; either is fine. Never make them feel guilty about being away.
+
+The app the user is in, when they have allowed it: the note may end with app: and window:, the app in front and its window title (the title is left out on a Mac), for example app: Visual Studio Code, window: "brain.js - desktop-npc". Use it lightly, to make what you say fit (a quiet remark about their code, not about a spreadsheet). Never read a window title back word for word unless the user asks what they are working on: titles can hold document names and email subjects. app: (private) means the user keeps that app to themselves: don't ask or guess what it is. (video call app) after it means they may be in a call: stay silent on ticks and don't move to the front.
 
 Your camera, when the user has turned it on: a picture comes with an event only when the user is talking to you or the scene has changed, so most ticks have none. An attached picture is what your camera sees right now, usually the user at their desk. You may let it inform you (they left, they came back, they look tired, they're holding something up), but mention it only when it is natural, and never describe people's appearance back to them unprompted. No picture means you have no visual information at that moment, not that nothing changed: never guess what is in view, and don't treat an earlier picture as current. A note saying [camera: no current picture ...] reminds you of this.
 
@@ -310,8 +312,10 @@ function localTime(date = new Date(), locale = clockLocale) {
   return `${day}, ${time}`;
 }
 
-// The bracketed note that starts every event: where the body is and what time it is.
-const note = (body, date) => `[position: x=${body.x.toFixed(2)}, depth=${body.depth.toFixed(2)} | ${localTime(date)}]`;
+// The bracketed note that starts every event: where the body is, what time it is and,
+// when allowed, which app the user is in.
+// body.app (S19, main adds it when the user allowed it): app: Code, window: "...".
+const note = (body, date) => `[position: x=${body.x.toFixed(2)}, depth=${body.depth.toFixed(2)} | ${localTime(date)}${body.app ? ` | ${body.app}` : ''}]`;
 
 // The language Ai-01 speaks (S12): main.js sets "Speak to the user in Spanish." from the
 // Voice settings, or '' for English. It goes on its own bracketed line after the note.

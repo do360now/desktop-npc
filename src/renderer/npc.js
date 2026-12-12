@@ -32,6 +32,7 @@ function measure() {
 }
 let drawnPx = 0; // device pixels per art pixel the canvas is sized for now
 measure(); // again from render() when devicePixelRatio changes (Windows scale, another monitor)
+window.addEventListener('resize', measure); // the overlay moved to another screen (S19)
 
 const FAR = 1.3; // depth at which Ai-01 has fully vanished
 
@@ -156,7 +157,7 @@ function update(dt) {
     st.mode = 'hidden';
     hideBubble();
     if (audioCtx && audioCtx.state === 'running') audioCtx.suspend(); // let the output device sleep while Ai-01 is away
-    api.gone();
+    if (stepping) { stepping = false; api.steppedOut(); } else api.gone();
   }
 
   // Its own life: when a tick comes due, ask the model what it does next. While
@@ -937,6 +938,8 @@ function onPresence(change) {
 // ---------- arriving and leaving ----------
 function arrive() {
   if (st.mode === 'active' || st.mode === 'entering') return;
+  stepping = false;
+  measure(); // the overlay may have moved to another screen (S19)
   wakeAudio(); // start the keep-awake loop now, so the device is up before the greeting
   if (st.mode === 'hidden') { st.z = FAR; st.x = rand(0.3, 0.7) * window.innerWidth; }
   if (st.camera) startCamera();
@@ -963,6 +966,25 @@ function leave() {
   st.plan++;
   st.mode = 'leaving';
   moveTo(st.x, FAR);
+}
+
+// S19: main moves Ai-01 to another screen, or hides it for a full-screen app. It walks
+// off into the depth and tells main (steppedOut) instead of going away (gone): the
+// microphone stays as it was, and main brings it back. wait: first finish what it's
+// saying or doing (a screen move); otherwise go now (full screen). Main calls
+// summon again for the walk back in.
+let stepping = false, stepNow = false;
+async function stepOut(opts) {
+  if (!opts?.wait) stepNow = true;
+  if (st.mode === 'hidden') { stepNow = false; api.steppedOut(); return; }
+  if (stepping) return;
+  stepping = true;
+  while (!stepNow && st.mode === 'active' && (turns.busy() || isSpeaking() || st.reminder || st.typing || st.held || !bubbleEl.hidden)) await sleep(400);
+  stepNow = false;
+  if (!stepping) return; // it arrived again meanwhile
+  if (st.mode === 'hidden') { stepping = false; api.steppedOut(); return; }
+  if (st.mode === 'leaving') return; // sent away meanwhile: update() reports it
+  leave();
 }
 
 // ---------- controls ----------
@@ -1151,7 +1173,8 @@ window.addEventListener('mouseup', (e) => {
 
 // ---------- messages from the main process ----------
 api.on('summon', arrive);
-api.on('dismiss', leave);
+api.on('dismiss', () => { stepping = false; leave(); });
+api.on('step-out', stepOut);
 api.on('talk', () => {
   // wait for the walk-in to finish before opening the text box
   const open = () => (st.mode === 'active' ? openInput() : st.mode === 'entering' ? setTimeout(open, 100) : null);

@@ -17,6 +17,8 @@ const Voices = require('./core/voices.js');
 const Wake = require('./core/wake.js');
 const Kokoro = require('./voice/kokoro.js');
 const SpeechApi = require('./voice/speech-api.js');
+const WinCtx = require('./core/winctx.js');
+const { createWindowWatch, helperCommand } = require('./windows.js');
 
 const HOTKEY_SUMMON = 'Control+Alt+N';
 const HOTKEY_TALK = 'Control+Alt+T';
@@ -41,6 +43,7 @@ let activityWin = null;
 let voiceWin = null;
 let memoryWin = null;
 let remindersWin = null;
+let appsWin = null;
 let tray = null;
 let listener = null; // speech-recognition child process while the microphone is on
 let present = false; // is Ai-01 on screen (or on the way in)?
@@ -350,7 +353,9 @@ ipcMain.on('npc:replied', () => {
 
 // ---- windows ----
 function createOverlay() {
-  const { x, y, width, height } = screen.getPrimaryDisplay().workArea;
+  const display = startDisplay();
+  overlayDisplayId = display.id;
+  const { x, y, width, height } = display.workArea;
   overlay = new BrowserWindow({
     x, y, width, height,
     transparent: true,
@@ -373,8 +378,13 @@ function createOverlay() {
   overlay.on('closed', () => { overlay = null; });
 }
 
+// The display was rearranged or rescaled: fill its work area again (the overlay's own
+// display, or the primary one if that one was unplugged).
 function fitOverlayToDisplay() {
-  if (overlay) overlay.setBounds(screen.getPrimaryDisplay().workArea);
+  if (!overlay) return;
+  const display = displayById(overlayDisplayId) || screen.getPrimaryDisplay();
+  overlayDisplayId = display.id;
+  overlay.setBounds(display.workArea);
 }
 
 function openSettings() {
@@ -486,7 +496,7 @@ function deliverReminder(r) {
   delivered.set(r.id, r);
   if (delivered.size > 20) delivered.delete(delivered.keys().next().value);
   console.log(`[reminders] due${r.missed ? ' (missed while off)' : ''}`); // never the text: the terminal may be shared
-  if (!present) summon();
+  if (!present) summon({ auto: true });
   send('reminder', { id: r.id, text: r.text, missed: r.missed });
   if (Notification.isSupported()) {
     new Notification({ title: r.missed ? 'Ai-01 reminder (while it was switched off)' : 'Ai-01 reminder', body: r.text, silent: false }).show();
@@ -681,9 +691,15 @@ function armClickThrough() {
   overlay.setAlwaysOnTop(true, 'screen-saver');
 }
 
-function summon() {
+// auto: a reminder calling it; that waits until a full-screen app ends. The user calling
+// it shows it even over one (until full screen ends or starts again).
+function summon({ auto = false } = {}) {
   if (!overlay) return;
   present = true;
+  if (ducked && !duckOverride) {
+    if (auto) { refreshTray(); return; }
+    duckOverride = true;
+  }
   overlay.showInactive();
   armClickThrough();
   send('summon');
@@ -837,6 +853,13 @@ function refreshTray() {
       : { label: 'Listen (not available in this build)', enabled: false },
     { label: 'See (camera)', type: 'checkbox', checked: prefs.camera, click: (item) => setCamera(item.checked) },
     { type: 'separator' },
+    { label: 'Follow me across screens', type: 'checkbox', checked: screensCfg.follow, enabled: screen.getAllDisplays().length > 1, click: (item) => setScreens({ follow: item.checked }) },
+    { label: 'Hide during full-screen apps', type: 'checkbox', checked: screensCfg.duck, click: (item) => setScreens({ duck: item.checked }) },
+    ...(canWatchWindows() ? [
+      { label: "Tell Ai-01 which app I'm using", type: 'checkbox', checked: screensCfg.appContext, click: (item) => setScreens({ appContext: item.checked }) },
+      { label: 'App context and private apps...', click: openApps },
+    ] : []),
+    { type: 'separator' },
     brainMenu(),
     ...brainRetryItem(),
     { label: 'Activity...', click: openActivity },
@@ -877,6 +900,8 @@ ipcMain.on('npc:gone', () => {
   // The window stays up, empty and click-through: hiding it is what broke
   // clicking on Ai-01 after it came back.
   present = false;
+  stepping = false;
+  applyPendingDisplay();
   armClickThrough();
   wentAway();
 });
@@ -915,6 +940,8 @@ ipcMain.handle('npc:chat', async (_e, event, body, requestId) => {
   const role = Activity.roleFor(event.kind); // ticks and welcome-backs: the idle brain
   const rt = runtime(role);
   const started = Date.now();
+  // S19: which app the user is in, only when they allowed it (main decides, not the page)
+  body = { x: Number(body?.x) || 0, depth: Number(body?.depth) || 0, app: appContextLine() || undefined };
   try {
     const result = await brain.think(event, body, rt, true, controller.signal);
     if (result.error) console.warn(`[brain] ${new Date().toISOString().slice(11, 19)} ${event.kind} (${role}) failed: ${result.error.code}`);
@@ -1154,6 +1181,211 @@ ipcMain.handle('setup:check', async () => {
 });
 ipcMain.handle('setup:get', () => ({ model: providerCfg('ollama').model }));
 
+// ---- screens: follow, full-screen ducking, app context (S19) ----
+// One window helper (src/windows.js) reports the foreground window. It runs while
+// something needs it: following across screens (more than one display), hiding during
+// full-screen apps, or app context. Without it (no helper, or it stopped), following
+// falls back to the cursor staying on another display for 3 seconds.
+const screensFile = () => path.join(app.getPath('userData'), 'screens.json');
+const screensCfg = { follow: true, duck: true, appContext: false, exclusions: [...WinCtx.DEFAULT_EXCLUSIONS] };
+let overlayDisplayId = null;
+let pendingDisplay = null; // where Ai-01 goes once it has stepped out
+let stepping = false; // the overlay is walking Ai-01 off before a move or a duck
+let stepTimer = null;
+let ducked = false; // a full-screen app is in front, on Ai-01's display
+let duckOverride = false; // the user called it anyway
+const duckedAway = () => ducked && !duckOverride; // hidden for a full-screen app right now
+let lastWindow = null; // the last foreground window that wasn't one of ours
+let helperRestarts = 0;
+let cursorTimer = null;
+const dwell = WinCtx.createDwell();
+
+function loadScreensCfg() {
+  try {
+    const saved = JSON.parse(fs.readFileSync(screensFile(), 'utf8'));
+    for (const k of ['follow', 'duck', 'appContext']) if (typeof saved[k] === 'boolean') screensCfg[k] = saved[k];
+    if (Array.isArray(saved.exclusions)) screensCfg.exclusions = WinCtx.normalizeExclusions(saved.exclusions);
+  } catch { /* no screens.json yet: the defaults */ }
+}
+
+function setScreens(change) {
+  Object.assign(screensCfg, change);
+  screensCfg.exclusions = WinCtx.normalizeExclusions(screensCfg.exclusions);
+  try { fs.writeFileSync(screensFile(), JSON.stringify(screensCfg, null, 2)); } catch (e) { console.error('[screens]', e.message); }
+  if (!screensCfg.appContext) lastWindow = null;
+  if (!screensCfg.duck) setDucked(false);
+  updateWindowWatch();
+  refreshTray();
+  appsWin?.webContents.send('apps:changed');
+}
+
+const macWindowHelper = () => path.join(process.resourcesPath, 'ai01-window');
+const windowCommand = () => helperCommand(process.platform, MAC && app.isPackaged && fs.existsSync(macWindowHelper()) ? macWindowHelper() : null);
+const canWatchWindows = () => Boolean(windowCommand());
+const displayById = (id) => screen.getAllDisplays().find((d) => d.id === id) || null;
+const following = () => screensCfg.follow && screen.getAllDisplays().length > 1;
+
+// Where the overlay starts: the screen the cursor is on when following, else the primary one.
+function startDisplay() {
+  return following() ? screen.getDisplayNearestPoint(screen.getCursorScreenPoint()) : screen.getPrimaryDisplay();
+}
+
+const windowWatch = createWindowWatch({
+  spawn,
+  command: null, // set in updateWindowWatch
+  onWindow: (info) => onForeground(info),
+  onExit: (code) => {
+    console.warn(`[windows] helper stopped (${code})`);
+    lastWindow = null;
+    setDucked(false);
+    updateCursorWatch();
+    if (++helperRestarts <= 5) setTimeout(updateWindowWatch, 10000 * helperRestarts);
+  },
+});
+
+function updateWindowWatch() {
+  const need = following() || screensCfg.duck || screensCfg.appContext;
+  if (need && !windowWatch.running()) {
+    const command = windowCommand();
+    if (command) {
+      windowWatch.setCommand(command);
+      windowWatch.start();
+    }
+  } else if (!need && windowWatch.running()) {
+    windowWatch.stop();
+    lastWindow = null;
+    setDucked(false);
+  }
+  updateCursorWatch();
+}
+
+// The display a helper rectangle is on. Windows reports physical pixels; Electron's displays are in DIPs.
+function displayOfRect(r) {
+  const dip = process.platform === 'win32' ? screen.screenToDipRect(null, r) : r;
+  return WinCtx.displayFor(screen.getAllDisplays(), dip);
+}
+
+function onForeground(info) {
+  helperRestarts = 0;
+  if (info.none || info.pid === process.pid) return; // nothing in front, or one of our own windows
+  lastWindow = info;
+  appsWin?.webContents.send('apps:changed');
+  const display = info.minimized ? null : displayOfRect(info.monitorBounds);
+  // a full-screen app on another screen: Ai-01 stays where it is, visible
+  const elsewhere = display && display.id !== overlayDisplayId;
+  setDucked(screensCfg.duck && info.fullscreen && !elsewhere);
+  if (following() && display && !info.fullscreen) wantDisplay(display);
+}
+
+// With the helper off: the cursor staying on another display for 3 s.
+function updateCursorWatch() {
+  const need = following() && !windowWatch.running();
+  if (need && !cursorTimer) {
+    dwell.set(overlayDisplayId);
+    cursorTimer = setInterval(() => {
+      const id = dwell.update(screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).id, Date.now());
+      if (id != null) wantDisplay(displayById(id));
+    }, 500);
+  } else if (!need && cursorTimer) {
+    clearInterval(cursorTimer);
+    cursorTimer = null;
+  }
+}
+
+function displaysChanged() {
+  if (!displayById(overlayDisplayId)) fitOverlayToDisplay(); // its screen was unplugged
+  updateWindowWatch();
+  refreshTray();
+}
+
+// Move Ai-01 to another display: it walks off into the depth (once it has finished what
+// it is saying or doing), the overlay moves, and it walks back in there.
+function wantDisplay(display) {
+  if (!display || !overlay) return;
+  if (display.id === overlayDisplayId) { pendingDisplay = null; return; }
+  pendingDisplay = display;
+  if (stepping) return; // applied when it has stepped out
+  if (!present || duckedAway()) { applyPendingDisplay(); return; }
+  stepOut(true);
+}
+
+function stepOut(wait) {
+  stepping = true;
+  send('step-out', { wait });
+  clearTimeout(stepTimer);
+  stepTimer = setTimeout(steppedOut, wait ? 120000 : 8000); // in case the overlay never answers
+}
+
+function steppedOut() {
+  clearTimeout(stepTimer);
+  if (!stepping) return;
+  stepping = false;
+  applyPendingDisplay();
+  if (present && !duckedAway()) reenter();
+}
+
+function applyPendingDisplay() {
+  const display = pendingDisplay && displayById(pendingDisplay.id);
+  pendingDisplay = null;
+  if (!display || !overlay || display.id === overlayDisplayId) return;
+  console.log(`[screens] moving to display ${display.id}`);
+  overlayDisplayId = display.id;
+  dwell.set(display.id);
+  overlay.setBounds(display.workArea);
+  armClickThrough();
+}
+
+function reenter() {
+  if (!overlay) return;
+  overlay.showInactive();
+  armClickThrough();
+  send('summon');
+}
+
+// A full-screen app came to the front on Ai-01's display (or went away).
+function setDucked(on) {
+  on = Boolean(on);
+  if (on === ducked) return;
+  ducked = on;
+  duckOverride = false;
+  console.log(`[screens] full screen ${on ? 'on: stepping out' : 'off'}`);
+  if (on) {
+    if (present) stepOut(false);
+  } else if (present && !stepping) reenter();
+}
+
+ipcMain.on('npc:stepped-out', steppedOut);
+
+// What the note says about the app in front, when the user allowed it; else ''.
+function appContextLine() {
+  if (!screensCfg.appContext || !windowWatch.running()) return '';
+  return WinCtx.contextNote(lastWindow, { exclusions: screensCfg.exclusions, withTitle: !MAC });
+}
+
+function openApps() {
+  if (appsWin) return appsWin.focus();
+  appsWin = new BrowserWindow({
+    width: 540, height: 640, minimizable: false, maximizable: false,
+    title: 'Ai-01 - App context', autoHideMenuBar: true,
+    webPreferences: { preload: path.join(__dirname, 'preload.js') },
+  });
+  appsWin.loadFile(path.join(__dirname, 'renderer', 'apps.html'));
+  appsWin.on('closed', () => { appsWin = null; });
+}
+
+ipcMain.handle('apps:get', () => ({
+  appContext: screensCfg.appContext,
+  exclusions: screensCfg.exclusions,
+  defaults: WinCtx.DEFAULT_EXCLUSIONS,
+  mac: MAC,
+  // what the next event's note would say (only while app context is on)
+  preview: screensCfg.appContext ? appContextLine() : '',
+}));
+ipcMain.handle('apps:save', (_e, form) => {
+  setScreens({ appContext: Boolean(form?.appContext), exclusions: WinCtx.normalizeExclusions(form?.exclusions) });
+  return { ok: true, exclusions: screensCfg.exclusions };
+});
+
 // ---- presence: pause when nobody's there (S08) ----
 // Locked, asleep or idle 20 minutes: away, and the overlay stops thinking; idle 10
 // minutes: slow. Idle time counts only keyboard and mouse, so a long video looks idle.
@@ -1221,6 +1453,7 @@ if (DOCTOR_CLI) {
     loadVoiceCfg();
     loadListenCfg();
     loadMemory();
+    loadScreensCfg();
     warmUpBrains();
     createOverlay();
     watchPresence();
@@ -1234,6 +1467,9 @@ if (DOCTOR_CLI) {
     if (failed.length) console.warn('Could not register hotkeys (in use by another app):', failed.join(', '));
 
     screen.on('display-metrics-changed', fitOverlayToDisplay);
+    screen.on('display-added', displaysChanged);
+    screen.on('display-removed', displaysChanged);
+    updateWindowWatch();
     overlay.webContents.once('did-finish-load', () => {
       pushPrefs();
       summon();
@@ -1253,6 +1489,6 @@ if (DOCTOR_CLI) {
     }
   });
 
-  app.on('will-quit', () => { globalShortcut.unregisterAll(); stopListening(); reminders?.stop(); if (kokoro) kokoro.stop(); });
+  app.on('will-quit', () => { globalShortcut.unregisterAll(); stopListening(); windowWatch.stop(); reminders?.stop(); if (kokoro) kokoro.stop(); });
   app.on('window-all-closed', () => { /* keep running in the tray */ });
 }
