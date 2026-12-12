@@ -139,6 +139,7 @@ function startListening() {
   const child = spawnListener();
   let problem = null;
   listener = child;
+  pushPrefs(); // the scope light on Ai-01's head
   let pending = '';
   child.stdout.setEncoding('utf8');
   child.stdout.on('data', (chunk) => {
@@ -158,6 +159,7 @@ function startListening() {
     if (listener !== child) return; // we stopped it on purpose
     listener = null;
     prefs.listen = false;
+    pushPrefs();
     send('note', problem || "I can't hear anything: speech recognition didn't start. Check that a microphone is connected.");
     refreshTray();
   });
@@ -168,6 +170,7 @@ function stopListening() {
   const child = listener;
   listener = null;
   child.kill();
+  pushPrefs();
 }
 
 function setListening(on) {
@@ -346,7 +349,8 @@ function send(channel, arg) {
 }
 
 function pushPrefs() {
-  send('prefs', { alive: prefs.alive, voice: prefs.voice, camera: prefs.camera, mac: MAC, debugSpeech: DEBUG_SPEECH });
+  // listen: the microphone is really running (not just ticked), for the light on its head
+  send('prefs', { alive: prefs.alive, voice: prefs.voice, camera: prefs.camera, listen: Boolean(listener), mac: MAC, debugSpeech: DEBUG_SPEECH });
 }
 
 // The overlay ignores the mouse but still receives movement, so the page can tell
@@ -398,8 +402,9 @@ function lookNow() {
 }
 
 // ---- tray ----
-function trayIcon() {
-  const rgba = Sprite.draw({ dir: 'front' });
+// sensing: the microphone or camera is on, shown by the scope light (S10).
+function trayIcon(sensing = false) {
+  const rgba = Sprite.draw({ dir: 'front', status: { sensing, t: Sprite.STEPS / 2 } });
   // crop to the head and convert RGBA -> BGRA for createFromBitmap; the Mac
   // menu bar wants a double-density image, so each pixel is doubled there
   const size = 20, ox = 6, oy = 5, k = MAC ? 2 : 1;
@@ -470,8 +475,16 @@ function brainRetryItem() {
   return [{ label: `Brain: ${what} (Retry now)`, click: () => send('retry') }];
 }
 
+// Mic or camera live: the camera counts only while Ai-01 is here (it closes on leaving).
+const sensing = () => Boolean(listener) || (prefs.camera && present);
+let traySensing = false;
+
 function refreshTray() {
   if (!tray) return;
+  if (sensing() !== traySensing) {
+    traySensing = sensing();
+    tray.setImage(trayIcon(traySensing));
+  }
   const flag = (name) => (item) => { prefs[name] = item.checked; pushPrefs(); };
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: present ? 'Send Ai-01 away' : 'Call Ai-01', accelerator: HOTKEY_SUMMON, click: toggle },

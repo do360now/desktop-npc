@@ -11,6 +11,7 @@
   <div id="npc"><canvas id="sprite"></canvas></div>
   <div id="talk">
     <div id="bubble" hidden></div>
+    <div id="status" hidden></div>
     <div id="ask" hidden><input id="ask-input" type="text" maxlength="2000" placeholder="Say something to Ai-01..." spellcheck="false" autocomplete="off"><div id="ask-note" hidden></div><div id="ask-tip">/look &lt;question&gt; shows me one picture &nbsp;|&nbsp; /clip &lt;question&gt; shares your clipboard</div></div>
     <div id="hint" hidden>Click me to take or release the controls &nbsp;|&nbsp; &larr; &rarr; walk &nbsp; &uarr; into the screen &nbsp; &darr; come back &nbsp; Space jump &nbsp; Enter talk (/look, /clip) &nbsp; Esc let go</div>
   </div>
@@ -20,6 +21,7 @@
   <script src="../core/breaker.js"></script>
   <script src="../core/frames.js"></script>
   <script src="../core/commands.js"></script>
+  <script src="../core/status.js"></script>
   <script src="npc.js"></script>
 </body>
 </html>

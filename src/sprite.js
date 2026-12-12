@@ -23,7 +23,48 @@
     lensLo: hex('#14808a'),
     red: hex('#e23a40'),
     redLo: hex('#93222a'),
+    redHi: hex('#ff9a8c'),
   };
+
+  // Lens colours by brain health (pose.status.health): ok is the usual cyan,
+  // limited (backing off) is dimmed, offline (not responding) is amber.
+  const LENS = {
+    ok: { lens: C.lens, hi: C.lensHi, lo: C.lensLo },
+    limited: { lens: hex('#2a9ba1'), hi: hex('#86c9cc'), lo: hex('#0f565d') },
+    offline: { lens: hex('#ffad33'), hi: hex('#ffe3a6'), lo: hex('#a35f0e') },
+  };
+  const mix = (a, b, k) => a.map((v, i) => Math.round(v + (b[i] - v) * k));
+  const STEPS = 8; // status.t runs 0..STEPS-1; the renderer quantises time to it
+  const SWEEP = [0, 1, 2, 3, 3, 2, 1, 0]; // thinking: the scan line goes there and back
+
+  // The scope light: without a status it is plain red (icons, the README picture).
+  // With one, it is unlit while the microphone and camera are off, and glows, with a
+  // soft halo and a slow breathing brightness, while either is on.
+  // Returns { light, halo }; null means leave the housing as it is.
+  function scope(status, back) {
+    if (!status) return { light: back ? null : C.red, halo: null };
+    if (!status.sensing) return { light: back ? null : mix(C.redLo, C.darkHi, 0.45), halo: null };
+    const breath = (1 - Math.cos((2 * Math.PI * (status.t || 0)) / STEPS)) / 2;
+    return { light: mix(C.red, C.redHi, 0.2 + 0.7 * breath), halo: mix(C.darkHi, C.red, 0.35 + 0.3 * breath) };
+  }
+  function drawScope(g, s, x, y, haloX) {
+    if (s.halo) g.px(haloX, y, s.halo);
+    if (s.light) g.px(x, y, s.light);
+  }
+
+  // The lens rectangle (x, y, w, h), in the health colours, with the thinking scan line.
+  function lens(g, p, x, y, w, h) {
+    const status = p.status || {};
+    const L = LENS[status.health] || LENS.ok;
+    if (p.blink) { g.rect(x + (w > 2 ? 0 : 1), y + 1, w > 2 ? w : 1, 1, L.lo); return; }
+    g.rect(x, y, w, h, p.mouth ? L.hi : L.lens);
+    if (w > 2) g.rect(x + 1, y + 1, w - 2, 1, L.lo); else g.px(x + 1, y + h - 1, L.lo);
+    g.px(x, y, L.hi);
+    if (status.thinking) {
+      const col = Math.min(w - 1, Math.floor((SWEEP[(status.t || 0) % STEPS] * w) / 4));
+      g.rect(x + col, y, 1, h, L.hi);
+    }
+  }
 
   function makeCanvas() {
     const buf = new Uint8ClampedArray(W * H * 4);
@@ -128,16 +169,13 @@
     const scopeX = back ? 9 : 20;
     g.rect(scopeX, y0 + 1, 3, 3, C.darkHi);
     g.rect(scopeX, y0 + 3, 3, 1, C.darkLo);
+    const sc = scope(p.status, back);
     if (!back) {
-      g.px(21, y0 + 2, C.red);
+      drawScope(g, sc, 21, y0 + 2, 22);
       g.rect(13, y0 + 1, 6, 5, C.darkLo);
-      if (p.blink) g.rect(14, y0 + 3, 4, 1, C.lensLo);
-      else {
-        g.rect(14, y0 + 2, 4, 3, p.mouth ? C.lensHi : C.lens);
-        g.rect(15, y0 + 3, 2, 1, C.lensLo);
-        g.px(14, y0 + 2, C.lensHi);
-      }
+      lens(g, p, 14, y0 + 2, 4, 3);
     } else {
+      drawScope(g, sc, 10, y0 + 2, 9); // only the sensing light shows from behind
       g.rect(14, y0 + 2, 4, 1, C.darkLo);
       g.rect(14, y0 + 4, 4, 1, C.darkLo);
     }
@@ -186,14 +224,9 @@
     g.rect(12, y0, 8, 1, C.darkHi);
     g.rect(12, y0 + 1, 1, 6, C.darkLo);
     g.rect(13, y0 + 3, 4, 2, C.darkHi); // scope
-    g.px(17, y0 + 3, C.red);
+    drawScope(g, scope(p.status, false), 17, y0 + 3, 16);
     g.rect(19, y0 + 1, 3, 5, C.darkLo); // lens housing
-    if (p.blink) g.rect(21, y0 + 3, 1, 1, C.lensLo);
-    else {
-      g.rect(20, y0 + 2, 2, 3, p.mouth ? C.lensHi : C.lens);
-      g.px(20, y0 + 2, C.lensHi);
-      g.px(21, y0 + 4, C.lensLo);
-    }
+    lens(g, p, 20, y0 + 2, 2, 3);
 
     // near arm, edged in dark so it reads against the plate
     const s = p.walking ? (f === 0 ? -2 : f === 2 ? 2 : 0) : 0;
@@ -242,7 +275,9 @@
   }
 
   // pose: { dir: 'front'|'back'|'left'|'right', frame: 0..3, walking, jumping,
-  //         waving, blink, mouth, breathe }
+  //         waving, blink, mouth, breathe,
+  //         status: { sensing, health: 'ok'|'limited'|'offline', thinking, t: 0..7 } }
+  //         status is optional; without it Ai-01 looks as it always did.
   function draw(pose) {
     const p = Object.assign({ dir: 'front', frame: 0 }, pose);
     const g = makeCanvas();
@@ -254,5 +289,5 @@
     return g.buf;
   }
 
-  return { W, H, FOOT_Y, CHAR_H, draw };
+  return { W, H, FOOT_Y, CHAR_H, STEPS, draw };
 });

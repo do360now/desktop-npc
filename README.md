@@ -92,7 +92,8 @@ usual profile, to try a first run.
 | Ctrl+Alt+N | call Ai-01, or send it away |
 | Ctrl+Alt+T | type to it |
 | Ctrl+Alt+L | switch the microphone on or off |
-| Click Ai-01 | take the controls (click again, or Esc, to let go) |
+| Click Ai-01 | take the controls (click again, or Esc, to let go); while its brain is failing, a click retries it instead |
+| Point at Ai-01 | a status line: microphone, camera, and how the brain is doing |
 | Arrow keys or WASD | walk; Up goes into the screen, Down comes back |
 | Space | jump |
 | Enter, while in control | open the text box |
@@ -101,6 +102,12 @@ usual profile, to try a first run.
 | Drag Ai-01 | pick it up and drop it |
 
 On a Mac the shortcuts use Control+Option in place of Ctrl+Alt.
+
+Ai-01's body shows its state at a glance: the small red light on the side of its head
+glows (slowly, never flashing) while the microphone or a camera is on, also on the tray
+icon; its lens dims while the brain is backing off after errors and turns amber when the
+brain isn't responding; and a scan line sweeps across the lens while it works on
+something you said.
 
 The tray menu (menu bar on a Mac) has the rest:
 

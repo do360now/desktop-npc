@@ -1,4 +1,4 @@
-/* global NpcSprite, NpcTurns, NpcSpeech, NpcBreaker, NpcFrames, NpcCommands */
+/* global NpcSprite, NpcTurns, NpcSpeech, NpcBreaker, NpcFrames, NpcCommands, NpcStatus */
 // Ai-01's body: movement, depth, jumping, animation, speech, senses and controls.
 // What it does with the body is decided by the model (see brain.js); this file only
 // carries those decisions out. Depth z runs 0 (front, full size) to 1 (far
@@ -12,7 +12,7 @@ const frames = NpcFrames.create(); // does a camera picture go with this event?
 const $ = (id) => document.getElementById(id);
 const npcEl = $('npc'), canvas = $('sprite'), shadowEl = $('shadow'), talkEl = $('talk');
 const bubbleEl = $('bubble'), askEl = $('ask'), inputEl = $('ask-input'), hintEl = $('hint');
-const askNoteEl = $('ask-note');
+const askNoteEl = $('ask-note'), statusEl = $('status');
 const ctx = canvas.getContext('2d');
 
 // full size: about 1/8 of the monitor height, snapped to whole sprite pixels
@@ -42,6 +42,8 @@ const st = {
   nextWander: 0, // while the brain is failing: seconds until the next stroll of its own
   waveUntil: 0, spinUntil: 0, blinkAt: 2, mouthUntil: 0,
   hintUntil: 0, askNoteUntil: 0,
+  listen: false, looking: false, // the microphone is running; /look has the camera open
+  statusUntil: 0, retryUntil: 0, // the hover status line; "trying again" after a click
   plan: 0, // bumped to cancel whatever sequence of actions is running
   greeted: false, mac: false,
   presence: 'here', // here | slow | away (from main; see src/core/presence.js)
@@ -162,6 +164,25 @@ function update(dt) {
 }
 
 // ---------- drawing ----------
+// What the body shows (S10): the scope light while the microphone or a camera is live,
+// the lens colour for brain health, a scan line while a user turn is out to the model.
+// t is quantised to Sprite.STEPS so the sprite redraws a few times a second, not every frame.
+const cameraLive = () => Boolean(cameraStream) || st.looking;
+function thinking() {
+  const turn = turns.inflight;
+  return Boolean(turn) && turn.kind !== 'tick' && turn.kind !== 'back';
+}
+function bodyStatus() {
+  const sensing = st.listen || cameraLive();
+  const busy = thinking();
+  return {
+    sensing,
+    health: NpcStatus.health(breaker.state()),
+    thinking: busy,
+    t: sensing || busy ? Math.floor(now / 0.3) % S.STEPS : 0,
+  };
+}
+
 let lastPose = '';
 function render() {
   const visible = st.mode !== 'hidden';
@@ -182,6 +203,7 @@ function render() {
     blink: now >= st.blinkAt,
     mouth: now < st.mouthUntil && Math.floor(now * 9) % 2 === 0,
     breathe: !st.walking && Math.floor(now / 0.7) % 2 === 1,
+    status: bodyStatus(),
   };
   const key = JSON.stringify(pose);
   if (key !== lastPose) {
@@ -206,6 +228,12 @@ function render() {
   talkEl.style.transform = `translate(${left}px, ${Math.max(8, top - h)}px)`;
   hintEl.hidden = now > st.hintUntil;
   askNoteEl.hidden = now > st.askNoteUntil;
+  statusEl.hidden = now > st.statusUntil;
+  if (!statusEl.hidden) {
+    const line = NpcStatus.describe({ listen: st.listen, camera: cameraLive(), thinking: thinking(),
+      health: NpcStatus.health(breaker.state()), code: breaker.state().code, retrying: now < st.retryUntil });
+    if (statusEl.textContent !== line) statusEl.textContent = line;
+  }
   talkEl.style.opacity = visible ? 1 : 0;
 }
 
@@ -430,6 +458,7 @@ function resetBreaker(now) {
 }
 
 function present(tick, result) {
+  st.retryUntil = 0;
   const health = breaker.report(result);
   syncBrainState();
   st.lastThought = now;
@@ -530,6 +559,7 @@ async function lookOnce() {
   let stream;
   try {
     stream = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480 }, audio: false });
+    st.looking = true;
     const once = document.createElement('video');
     once.srcObject = stream;
     once.muted = true;
@@ -544,6 +574,7 @@ async function lookOnce() {
     return undefined;
   } finally {
     if (stream) stream.getTracks().forEach((track) => track.stop());
+    st.looking = false;
   }
 }
 
@@ -738,6 +769,14 @@ for (const el of [canvas, askEl]) {
   el.addEventListener('mouseenter', () => api.setClickThrough(false));
   el.addEventListener('mouseleave', () => { if (!drag) api.setClickThrough(true); });
 }
+canvas.addEventListener('mouseenter', () => { if (st.mode === 'active') st.statusUntil = now + 4; });
+
+// A click while the brain is failing asks it again (S04's reset) instead of taking the controls.
+function retryBrain() {
+  resetBreaker(true);
+  st.retryUntil = now + 10; // until the next answer (or failure) comes back
+  st.statusUntil = now + 6;
+}
 
 canvas.addEventListener('mousedown', (e) => {
   if (e.button !== 0 || st.mode !== 'active') return;
@@ -765,7 +804,11 @@ window.addEventListener('mouseup', (e) => {
   const { moved } = drag;
   drag = null;
   st.held = false;
-  if (!moved) { if (st.controlled) release(); else takeControl(); }
+  if (!moved) {
+    if (st.controlled) release();
+    else if (NpcStatus.health(breaker.state()) !== 'ok') retryBrain();
+    else takeControl();
+  }
   if (e.target !== canvas) api.setClickThrough(true);
 });
 
@@ -782,6 +825,7 @@ api.on('prefs', (prefs) => {
   st.mac = prefs.mac;
   st.voice = prefs.voice;
   st.debugSpeech = Boolean(prefs.debugSpeech);
+  st.listen = Boolean(prefs.listen);
   if (!prefs.voice) speaker.stop(); // muting mid-sentence stops at once
   if (prefs.camera !== st.camera) {
     st.camera = prefs.camera;
