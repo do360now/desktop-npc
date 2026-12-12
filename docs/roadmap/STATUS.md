@@ -1,6 +1,6 @@
 # Status
 
-**Next up:** S21 hub connection (S06 still waits on cmc: GitHub billing, then re-run the rc.1 release)
+**Next up:** S22 courier (S06 still waits on cmc: GitHub billing, then re-run the rc.1 release)
 
 **M1 Reliable daily driver: done** (v0.4.0 on `roadmap`, 2026-12-12).
 
@@ -40,10 +40,14 @@ own row and the "Next up" line when it stops.
 | [S19](sessions/S19-displays-context.md) | M5 | Monitors, full-screen ducking, window context (closes M5) | done (cmc's multi-monitor check pending) | 2026-12-12 | claude-opus-5.5 | [S19](handoffs/S19-displays-context.md) |
 | [S20](sessions/S20-event-bus.md) | M6 | Event bus and mock brain | done | 2026-12-12 | claude-opus-5.5 | [S20](handoffs/S20-event-bus.md) |
 | [S20b](sessions/S20b-detailed-pixels.md) | M6 | Detailed pixel Ai-01 (64×80) and a smooth entrance (cmc's request) | done (cmc's 125/150% look pending) | 2026-12-12 | claude-opus-5.5 | [S20b](handoffs/S20b-detailed-pixels.md) |
-| [S21](sessions/S21-hub-connection.md) | M6 | Hub connection | todo | | | |
+| [S21](sessions/S21-hub-connection.md) | M6 | Hub connection | done (cmc's Hub window check pending) | 2026-12-12 | claude-opus-5.5 | [S21](handoffs/S21-hub-connection.md) |
 | [S22](sessions/S22-courier.md) | M6 | Courier: messages from agents (closes M6) | todo | | | |
 
 ## Waiting on cmc
+
+- S21: tray > Hub > Hub settings...: address and token (from `.env`), Load rooms, tick
+  ai-01-roadmap, Save. A mention or handoff there: Ai-01 walks out and says who wrote what?
+  Mute the room in the tray, post again: silence.
 
 - S20b: walk Ai-01 in and out, near and far, at 100/125/150%: smooth, no size jumps, sharp at
   full size? Moods, a reminder clock, the tray icon. Preview: `docs/preview/sprite.html`.
