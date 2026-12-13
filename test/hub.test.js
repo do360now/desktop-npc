@@ -192,23 +192,47 @@ test('S25: a live message with an old timestamp is still marked old, and catch-u
   h.stop();
 });
 
-test('S25: when the hub\'s latest seq never arrives as a message, the replay still ends', async (t) => {
+test('S25: a slow replay is announced once, complete, however long it takes; no timer guesses its end', async (t) => {
   const fake = await startFakeHub((conn, f) => {
     if (f.t !== 'hello') return;
-    conn.send({ t: 'welcome', seq: 60, addr: 'guest-ai-01@guest' }); // 60 was some other kind of event
+    conn.send({ t: 'welcome', seq: 60, addr: 'guest-ai-01@guest' });
     conn.send(message(58));
   });
   t.after(() => fake.close());
   const order = [];
-  const timers = [];
+  const fired = [];
   const h = createHub({
     url: fake.url, token: TOKEN, store: memStore(57),
     onMessage: (m) => order.push(m.seq), onCaughtUp: () => order.push('caught up'),
-    setTimeout: (fn, ms) => { const tm = setTimeout(fn, Math.min(ms, 30)); timers.push(tm); return tm; },
+    // every timer the hub sets fires almost at once: far "past 3 seconds" mid-replay
+    setTimeout: (fn, ms) => setTimeout(() => { fired.push(ms); fn(); }, 5),
   });
   h.start();
+  await until(() => order.length === 1);
+  await new Promise((r) => setTimeout(r, 60));
+  assert.deepEqual(order, [58], 'mid-replay, time passing announces nothing');
+  const conn = [...fake.conns][0];
+  conn.send(message(59)); conn.send(message(60));
   await until(() => order.includes('caught up'));
-  assert.deepEqual(order, [58, 'caught up']);
+  conn.send(message(61));
+  await until(() => order.includes(61));
+  assert.deepEqual(order, [58, 59, 60, 'caught up', 61]);
   h.stop();
-  timers.forEach(clearTimeout);
+});
+
+test('S25: when the hub\'s latest seq never comes as a message, the first live message ends the replay', async (t) => {
+  const fake = await startFakeHub((conn, f) => {
+    if (f.t !== 'hello') return;
+    conn.send({ t: 'welcome', seq: 60, addr: 'guest-ai-01@guest' });
+    conn.send(message(58));
+  });
+  t.after(() => fake.close());
+  const order = [];
+  const h = createHub({ url: fake.url, token: TOKEN, store: memStore(57), onMessage: (m, info) => order.push(`${m.seq}${info.catchUp ? ' catch-up' : ' live'}`), onCaughtUp: () => order.push('caught up') });
+  h.start();
+  await until(() => order.length === 1);
+  [...fake.conns][0].send(message(61));
+  await until(() => order.length === 3);
+  assert.deepEqual(order, ['58 catch-up', 'caught up', '61 live']);
+  h.stop();
 });

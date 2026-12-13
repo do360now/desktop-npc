@@ -11,7 +11,7 @@
 - `src/hub.js`: at each welcome the hub's latest seq is kept as the limit; `onMessage`
   gets `{ old, catchUp }` (catchUp: seq at or below the limit); `onCaughtUp()` fires once
   per connection, after the message numbered limit was handed on, at once when there is
-  nothing to replay, or after 3 seconds when that seq never comes as a message.
+  nothing to replay, or at the first live message if that seq never comes. No timer.
 - `src/core/awaylist.js`: `route` (drop, list or tell), `returnLine` and `returnStep`
   (when the line is said, and the bookkeeping), `returnText`.
 - `src/main.js`: `onHubMessage` sends catch-up to the list only; `tellReturn` is asked

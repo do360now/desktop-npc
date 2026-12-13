@@ -21,7 +21,6 @@ const NO_REPLAY = 1e12; // since_seq larger than any seq: nothing old is replaye
 const MAX_AGE_MS = 60 * 60 * 1000;
 const SAVE_DELAY_MS = 2000;
 const REQ_TIMEOUT_MS = 15000;
-const CAUGHT_UP_WAIT_MS = 3000; // the replay counts as over by then, if its last seq never shows
 
 // The ws:// address for an http(s):// or ws(s):// hub address, or null when it isn't one.
 function wsUrl(address) {
@@ -58,11 +57,9 @@ function createHub(opts) {
   // catch-up (it happened while we weren't connected) and one above it is live (S25).
   let limit = null;
   let catching = false; // welcomed, and the replay has not reached limit yet
-  let catchTimer = null;
   const caughtUp = () => {
     if (!catching) return;
     catching = false;
-    if (catchTimer) { cancel(catchTimer); catchTimer = null; }
     onCaughtUp();
   };
   let state = { state: 'stopped', code: null, addr: null };
@@ -111,12 +108,12 @@ function createHub(opts) {
         breaker.reset();
         limit = Number.isFinite(f.seq) ? f.seq : null;
         if (seq == null && Number.isFinite(f.seq)) { seq = f.seq; saveNow(); }
-        // The replay ends with the message numbered limit; nothing to replay when we are
-        // there already. The timer is for a hub whose latest seq is not a message.
+        // The replay ends with the message numbered limit (the hub's latest seq is its
+        // newest message); nothing to replay when we are there already. No timer guesses
+        // the end: on a slow line that would announce half a batch. If that message never
+        // comes, the first live one ends the replay instead.
         catching = true;
-        if (catchTimer) cancel(catchTimer);
         if (limit == null || (seq != null && seq >= limit)) caughtUp();
-        else catchTimer = later(() => { catchTimer = null; caughtUp(); }, CAUGHT_UP_WAIT_MS);
         setState({ state: 'connected', addr: typeof f.addr === 'string' ? f.addr : null });
         return;
       }
@@ -139,7 +136,6 @@ function createHub(opts) {
       if (ws !== socket) return;
       ws = null;
       catching = false; // a replay cut short: the next welcome starts another
-      if (catchTimer) { cancel(catchTimer); catchTimer = null; }
       failPending('the hub connection closed');
       if (stopped) return;
       if (refused || event?.code === 4001) {
@@ -155,6 +151,7 @@ function createHub(opts) {
     if (seq != null && m.seq <= seq) return; // seen before
     seq = m.seq;
     saveSoon();
+    if (catching && m.seq > limit) caughtUp(); // a live message: the replay was over
     if (typeof m.text === 'string') {
       const at = Date.parse(m.created_at);
       const old = Number.isFinite(at) && now() - at > maxAgeMs;
@@ -183,7 +180,6 @@ function createHub(opts) {
     stopped = true;
     if (retryTimer) { cancel(retryTimer); retryTimer = null; }
     catching = false;
-    if (catchTimer) { cancel(catchTimer); catchTimer = null; }
     saveNow();
     failPending('stopped');
     const socket = ws;
