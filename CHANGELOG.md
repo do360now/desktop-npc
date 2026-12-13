@@ -14,6 +14,10 @@ Notable changes to Ai-01. Each release has full notes in
   a key) reloaded the window and cleared an idle provider and model you had typed but not
   saved. They now stay as typed, marked "Not saved yet"; they are still only applied by
   Save idle brain.
+- **Settings windows fit small screens.** Brain settings (860 px tall), Voice settings and
+  the Hub window opened taller than a 768 px laptop screen, and Brain settings could not
+  be resized. They now open no taller than the screen allows, and Brain settings can be
+  resized.
 
 Built into the 0.8.0 installer on 2026-12-13 (the version number was not bumped):
 

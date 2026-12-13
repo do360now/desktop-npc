@@ -10,6 +10,7 @@ const Presence = require('./core/presence.js');
 const Commands = require('./core/commands.js');
 const Activity = require('./core/activity.js');
 const Where = require('./core/where.js');
+const WinSize = require('./core/winsize.js');
 const Bus = require('./core/bus.js');
 const Memory = require('./core/memory.js');
 const Transcript = require('./core/transcript.js');
@@ -398,10 +399,16 @@ function fitOverlayToDisplay() {
   overlay.setBounds(display.workArea);
 }
 
+// The size for a settings window: as asked, cut to the work area of the screen the
+// pointer is on (a 768 px laptop screen is shorter than the taller windows).
+function fitted(width, height) {
+  return WinSize.fit({ width, height }, screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workAreaSize);
+}
+
 function openSettings() {
   if (settingsWin) return settingsWin.focus();
   settingsWin = new BrowserWindow({
-    width: 540, height: 860, resizable: false, minimizable: false, maximizable: false,
+    ...fitted(540, 860), resizable: true, minimizable: false, maximizable: false,
     title: 'Ai-01 - Brain settings', autoHideMenuBar: true,
     webPreferences: { preload: path.join(__dirname, 'preload.js') },
   });
@@ -412,7 +419,7 @@ function openSettings() {
 function openVoice() {
   if (voiceWin) return voiceWin.focus();
   voiceWin = new BrowserWindow({
-    width: 520, height: 820, resizable: true, minimizable: false, maximizable: false,
+    ...fitted(520, 820), resizable: true, minimizable: false, maximizable: false,
     title: 'Ai-01 - Voice settings', autoHideMenuBar: true,
     webPreferences: { preload: path.join(__dirname, 'preload.js') },
   });
@@ -1643,7 +1650,7 @@ let hubWin = null;
 function openHub() {
   if (hubWin) return hubWin.focus();
   hubWin = new BrowserWindow({
-    width: 560, height: 760, minimizable: false, maximizable: false,
+    ...fitted(560, 760), minimizable: false, maximizable: false,
     title: 'Ai-01 - Hub', autoHideMenuBar: true,
     webPreferences: { preload: path.join(__dirname, 'preload.js') },
   });
