@@ -4,7 +4,7 @@
 - **Agent:** Fable-Windows (Claude Fable 5.2, Claude Code on cmc's Windows machine)
 - **State:** done
 - **Stopped because:** done
-- **Branch and last commit:** roadmap @ the release commit after 200b67b (this file)
+- **Branch and last commit:** roadmap @ the 0.9.0 release commits after 200b67b (b18d34b and the release-notes fix after it)
 
 ## What I did
 
