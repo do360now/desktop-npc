@@ -4,7 +4,7 @@
 - **Agent:** Fable-Windows (Claude Fable 5.2, Claude Code on cmc's Windows machine)
 - **State:** done in code and tests; the spoken line has not been seen in the app
 - **Stopped because:** done; what is left needs cmc at the desk
-- **Branch and last commit:** roadmap @ 3144d3c S25: missed hub messages are caught up on silently
+- **Branch and last commit:** roadmap @ 88040c4 S25: the return line gives way when a live message ends the replay
 
 ## What I did
 
@@ -25,12 +25,15 @@
 
 - Step 0, against the running hub, 3 runs: welcome (with the latest seq) comes first,
   then the replay in order.
-- `npm test`: 383 pass on Windows.
+- `npm test`: 384 pass on Windows.
 - In the app (branch, throwaway profile, the real hub, room
   `ai-01-s24-test-2026-12-13`): connected, stopped the app, posted three mentions,
   started it: three "(catch-up)" lines in the log, `away.json` with those three seqs, no
   told event, no bubble. A fourth mention sent while it ran was taken as live and held,
   because a full-screen app was in front on cmc's display at that moment.
+- A replay ended by a live message (`onCaughtUp({ byLive: true })`, found by Grok): no
+  return line then. Covered by the hub.js and `returnStep` tests plus a read of the one
+  line in main.js that joins them; main.js cannot be loaded under `node --test`.
 - **Not checked:** the return line in the app at all (it needs a lock or sleep, and the
   screen was in use): its wording on screen, the envelope, the chips, speech. A live
   notice being told after this change (held by full screen in my run; that code path is
