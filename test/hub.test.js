@@ -146,7 +146,7 @@ test('S25: after a restart the replay is catch-up, what follows is live, and the
   const h = createHub({
     url: fake.url, token: TOKEN, store: memStore(100),
     onMessage: (m, info) => { got.push({ seq: m.seq, catchUp: info.catchUp }); order.push(m.seq); },
-    onCaughtUp: () => order.push('caught up'),
+    onCaughtUp: (info) => { assert.equal(info.byLive, false); order.push('caught up'); },
   });
   h.start();
   await until(() => order.includes('caught up'));
@@ -228,11 +228,11 @@ test('S25: when the hub\'s latest seq never comes as a message, the first live m
   });
   t.after(() => fake.close());
   const order = [];
-  const h = createHub({ url: fake.url, token: TOKEN, store: memStore(57), onMessage: (m, info) => order.push(`${m.seq}${info.catchUp ? ' catch-up' : ' live'}`), onCaughtUp: () => order.push('caught up') });
+  const h = createHub({ url: fake.url, token: TOKEN, store: memStore(57), onMessage: (m, info) => order.push(`${m.seq}${info.catchUp ? ' catch-up' : ' live'}`), onCaughtUp: (info) => order.push(`caught up${info.byLive ? ', by a live message' : ''}`) });
   h.start();
   await until(() => order.length === 1);
   [...fake.conns][0].send(message(61));
   await until(() => order.length === 3);
-  assert.deepEqual(order, ['58 catch-up', 'caught up', '61 live']);
+  assert.deepEqual(order, ['58 catch-up', 'caught up, by a live message', '61 live']); // byLive: main says no return line then
   h.stop();
 });

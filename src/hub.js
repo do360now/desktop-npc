@@ -35,7 +35,7 @@ function wsUrl(address) {
 //   WebSocket,                                     the class (Node 22+ has one built in),
 //   onMessage(msg, { old, catchUp }),              every room message after the last seq;
 //                                                  catchUp: it happened before this connection,
-//   onCaughtUp(),                                  once per connection, when the replay is over,
+//   onCaughtUp({ byLive }),                                once per connection, when the replay is over,
 //   onState({ state, code, addr, wait }),          state: connecting|connected|waiting|stopped|unauthorized
 //   setTimeout, clearTimeout, now, random,         injectable for tests
 //   maxAgeMs,
@@ -57,10 +57,11 @@ function createHub(opts) {
   // catch-up (it happened while we weren't connected) and one above it is live (S25).
   let limit = null;
   let catching = false; // welcomed, and the replay has not reached limit yet
-  const caughtUp = () => {
+  // byLive: the replay's last message never came, and a live one ended it instead
+  const caughtUp = (byLive = false) => {
     if (!catching) return;
     catching = false;
-    onCaughtUp();
+    onCaughtUp({ byLive });
   };
   let state = { state: 'stopped', code: null, addr: null };
   let rid = 0;
@@ -151,7 +152,7 @@ function createHub(opts) {
     if (seq != null && m.seq <= seq) return; // seen before
     seq = m.seq;
     saveSoon();
-    if (catching && m.seq > limit) caughtUp(); // a live message: the replay was over
+    if (catching && m.seq > limit) caughtUp(true); // a live message: the replay was over
     if (typeof m.text === 'string') {
       const at = Date.parse(m.created_at);
       const old = Number.isFinite(at) && now() - at > maxAgeMs;

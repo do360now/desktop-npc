@@ -1543,7 +1543,9 @@ function startHub() {
     store: { load: () => ({ seq: hubCfg.seq }), save: ({ seq }) => { hubCfg.seq = seq; saveHubCfg(); } },
     onState: setHubState,
     onMessage: onHubMessage,
-    onCaughtUp: () => tellReturn(hubGate.held() > 0),
+    // byLive: a live message ended the replay and is about to be told itself, so the
+    // return line gives way to it, as to any live notice (the tray count is the sign)
+    onCaughtUp: ({ byLive }) => tellReturn(byLive || hubGate.held() > 0),
   });
   hub.start();
 }
