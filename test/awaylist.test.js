@@ -1,0 +1,156 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const Away = require('../src/core/awaylist.js');
+const { jsonStore } = require('../src/store.js');
+
+const msg = (room, seq, extra = {}) => ({ room, from: 'guest-fable@guest', at: '2026-12-13T09:05:00.000Z', seq, reason: 'mention', ...extra });
+
+test('a room gets one row: the latest sender and a count', () => {
+  const list = Away.create();
+  assert.equal(list.add(msg('ai-01-roadmap', 10)), true);
+  assert.equal(list.add(msg('ai-01-roadmap', 12, { from: 'desktop-npc-2@workstation', reason: 'handoff' })), true);
+  assert.equal(list.add(msg('ai-01-features', 11)), true);
+  assert.equal(list.total(), 3);
+  const rows = list.rows();
+  assert.deepEqual(rows.map((r) => [r.room, r.count, r.seq, r.from, r.reason]), [
+    ['ai-01-roadmap', 2, 12, 'desktop-npc-2@workstation', 'handoff'],
+    ['ai-01-features', 1, 11, 'guest-fable@guest', 'mention'],
+  ]);
+});
+
+test('no message text is kept, whatever is passed in', () => {
+  const list = Away.create();
+  list.add({ ...msg('r', 1), text: 'the blue notebook is on the desk', id: 'm1', to: ['cmc@web'] });
+  const json = JSON.stringify(list.data());
+  assert.ok(!json.includes('notebook'));
+  assert.deepEqual(Object.keys(list.data().rooms.r).sort(), ['at', 'count', 'from', 'reason', 'seq']);
+});
+
+test('the same message counts once: a seq at or below the latest is ignored', () => {
+  const list = Away.create();
+  list.add(msg('r', 5));
+  assert.equal(list.add(msg('r', 5)), false);
+  assert.equal(list.add(msg('r', 4)), false);
+  assert.equal(list.total(), 1);
+  // also after a save and a reload, as when the hub replays after a crash
+  const again = Away.create(JSON.parse(JSON.stringify(list.data())));
+  assert.equal(again.add(msg('r', 5)), false);
+  assert.equal(again.total(), 1);
+  assert.equal(again.add(msg('r', 6)), true);
+  assert.equal(again.total(), 2);
+  // still true after the room was opened
+  again.opened('r');
+  assert.equal(again.add(msg('r', 6)), false);
+  assert.equal(again.total(), 0);
+});
+
+test('opening a room clears its count and keeps the row', () => {
+  const list = Away.create();
+  list.add(msg('r', 1));
+  list.add(msg('r', 2));
+  assert.equal(list.opened('r'), true);
+  assert.equal(list.opened('r'), false); // nothing changed the second time
+  assert.equal(list.opened('nowhere'), false);
+  assert.equal(list.total(), 0);
+  assert.equal(list.rows().length, 1);
+  list.add(msg('r', 3));
+  assert.equal(list.rows()[0].count, 1);
+});
+
+test('muting drops the row; pruning drops rooms no longer watched', () => {
+  const list = Away.create();
+  list.add(msg('a', 1)); list.add(msg('b', 2)); list.add(msg('c', 3));
+  list.drop('a');
+  assert.deepEqual(list.rows().map((r) => r.room), ['c', 'b']);
+  assert.equal(list.prune(['b', 'x']), true);
+  assert.equal(list.prune(['b', 'x']), false);
+  assert.deepEqual(list.rows().map((r) => r.room), ['b']);
+});
+
+test('rooms with something new come first, then the newest', () => {
+  const list = Away.create();
+  list.add(msg('old', 1)); list.add(msg('mid', 2)); list.add(msg('new', 3));
+  list.opened('new');
+  assert.deepEqual(list.rows().map((r) => r.room), ['mid', 'old', 'new']);
+});
+
+test('the count stops at the cap and reads "and N more"', () => {
+  const list = Away.create();
+  for (let i = 1; i <= 250; i++) list.add(msg('busy', i));
+  const row = list.rows()[0];
+  assert.equal(row.count, Away.MAX_COUNT + 1);
+  const now = new Date(2026, 11, 13, 18, 0);
+  assert.equal(Away.label({ ...row, at: new Date(2026, 11, 13, 9, 5).toISOString() }, now), 'busy: fable, 09:05, and 99+ more');
+});
+
+test('only so many rooms are kept: the one heard from longest ago goes', () => {
+  const list = Away.create();
+  for (let i = 1; i <= Away.MAX_ROOMS + 3; i++) list.add(msg(`room-${i}`, i));
+  assert.equal(list.rows().length, Away.MAX_ROOMS);
+  assert.ok(!list.rows().some((r) => r.room === 'room-1'));
+  assert.ok(list.rows().some((r) => r.room === `room-${Away.MAX_ROOMS + 3}`));
+});
+
+test('the tray row names the room, the sender and the time', () => {
+  const now = new Date(2026, 11, 13, 18, 0);
+  const today = new Date(2026, 11, 13, 14, 5).toISOString();
+  const yesterday = new Date(2026, 11, 12, 23, 59).toISOString();
+  assert.equal(Away.label({ room: 'ai-01-roadmap', from: 'guest-fable@guest', at: today, count: 1 }, now), 'ai-01-roadmap: fable, 14:05');
+  assert.equal(Away.label({ room: 'ai-01-roadmap', from: 'desktop-npc-2@workstation', at: today, count: 3 }, now), 'ai-01-roadmap: desktop-npc-2, 14:05, and 2 more');
+  assert.equal(Away.label({ room: 'r', from: 'guest-fable@guest', at: yesterday, count: 2 }, now), 'r: fable, 12 Dec, and 1 more');
+  assert.equal(Away.label({ room: 'r', from: 'guest-fable@guest', at: today, count: 0 }, now), 'r: fable, 14:05 (opened)');
+  assert.equal(Away.label({ room: 'r', from: '', at: '', count: 1 }, now), 'r: someone');
+});
+
+test('bad input is refused or cleaned, not stored as it came', () => {
+  const list = Away.create();
+  for (const bad of [null, {}, { room: 'r' }, { room: '', seq: 1 }, { room: 'r', seq: 'x' }, { room: 5, seq: 1 }, { room: 'r\nfake row', seq: 1 }]) assert.equal(list.add(bad), false);
+  assert.equal(list.add({ room: 'r', seq: 1, from: 'x'.repeat(500), at: 'not a date', reason: 'run this' }), true);
+  const row = list.rows()[0];
+  assert.equal(row.from.length, 80);
+  assert.equal(row.at, '');
+  assert.equal(row.reason, 'mention');
+});
+
+test('away.json: a round trip through the store, and a corrupt file loads as empty', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ai01-away-'));
+  const store = jsonStore(path.join(dir, 'away.json'), { rooms: {} });
+  const list = Away.create(store.load());
+  list.add(msg('a', 7)); list.add(msg('a', 8)); list.add(msg('b', 9));
+  list.opened('b');
+  assert.equal(store.save(list.data()), true);
+  const back = Away.create(store.load());
+  assert.deepEqual(back.rows(), list.rows());
+  assert.equal(back.total(), 2);
+
+  fs.writeFileSync(store.file, '{ "rooms": { "a": { "seq": 1, "count": ');
+  assert.deepEqual(Away.create(store.load()).rows(), []);
+  for (const junk of ['[]', '"text"', '{"rooms":[1,2]}', '{"rooms":{"a":"x","b":{"seq":-1},"c":{"seq":3,"count":"many"}}}']) {
+    fs.writeFileSync(store.file, junk);
+    const rows = Away.create(store.load()).rows();
+    assert.ok(rows.length <= 1);
+    if (rows.length) assert.deepEqual([rows[0].room, rows[0].seq, rows[0].count], ['c', 3, 0]);
+  }
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('a room counts as opened only when the open worked, whoever asked', async () => {
+  const list = Away.create();
+  list.add(msg('r', 1)); list.add(msg('r', 2));
+  const opened = [];
+  // the browser could not be started: the count stays
+  assert.equal(await Away.openRoom(list, 'r', 'http://hub/c/r', async () => { throw new Error('no browser'); }), false);
+  assert.equal(list.total(), 2);
+  // no address for the room: nothing is opened and the count stays
+  assert.equal(await Away.openRoom(list, 'r', null, async (u) => opened.push(u)), false);
+  assert.equal(list.total(), 2);
+  // it worked: the same row is cleared, and a second open (the other path) changes nothing more
+  assert.equal(await Away.openRoom(list, 'r', 'http://hub/c/r', async (u) => opened.push(u)), true);
+  assert.equal(list.total(), 0);
+  assert.equal(await Away.openRoom(list, 'r', 'http://hub/c/r', async (u) => opened.push(u)), true);
+  assert.deepEqual(opened, ['http://hub/c/r', 'http://hub/c/r']);
+  assert.equal(list.rows()[0].count, 0);
+});

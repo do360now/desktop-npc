@@ -12,6 +12,7 @@ const Activity = require('./core/activity.js');
 const Where = require('./core/where.js');
 const WinSize = require('./core/winsize.js');
 const BuildId = require('./core/buildid.js');
+const AwayList = require('./core/awaylist.js');
 const Bus = require('./core/bus.js');
 const Memory = require('./core/memory.js');
 const Transcript = require('./core/transcript.js');
@@ -1494,10 +1495,17 @@ const hubNotes = new Map(); // id -> { room, from, text, count }: waiting for th
 let hubNoteId = 0;
 let hubLast = ''; // the room of the latest notice: where /reply and "tell the room" go (S22)
 const hubConfirm = Courier.createConfirm(); // S22: one answer waiting for the user's yes
+// "While I was away" (S24): per room, the latest sender and a count; never message text.
+let awayStore = null;
+let away = AwayList.create();
+const saveAway = () => awayStore?.save(away.data());
 
 function loadHubCfg() {
   hubStore = jsonStore(path.join(app.getPath('userData'), 'hub.json'), HUB_DEFAULTS);
   hubCfg = normalizeHubCfg(hubStore.load());
+  awayStore = jsonStore(path.join(app.getPath('userData'), 'away.json'), { rooms: {} });
+  away = AwayList.create(awayStore.load());
+  pruneAway();
 }
 
 function normalizeHubCfg(c) {
@@ -1540,6 +1548,21 @@ function setHubState(s) {
   refreshTray();
 }
 
+// Rows for rooms that are muted or no longer watched go, as the gate drops what it held.
+function pruneAway() {
+  if (away.prune(Object.keys(hubCfg.rooms).filter((room) => !hubCfg.rooms[room].mute))) saveAway();
+}
+
+// Open a watched room's page in the browser. The envelope's chip and the tray's list both
+// come here, and the room counts as opened only when the browser could be started.
+async function openHubRoom(name) {
+  const url = Courier.roomUrl(hubCfg.url, name, hubRoomNames());
+  const had = away.total();
+  const ok = await AwayList.openRoom(away, name, url, (u) => shell.openExternal(u));
+  if (ok && away.total() !== had) { saveAway(); refreshTray(); }
+  return ok;
+}
+
 function onHubMessage(msg, { old }) {
   hubAuthors.add(msg.id, msg.from);
   if (old) return; // from before Ai-01 was listening: not news
@@ -1547,6 +1570,8 @@ function onHubMessage(msg, { old }) {
   if (!reason) return;
   console.log(`[hub] #${msg.seq} in ${msg.room}: ${reason}`); // never the text
   bus.emit('hub', { room: msg.room, seq: msg.seq, reason, held: true });
+  // reason() is null for rooms that are muted or not watched, so the list has the gate's filter
+  if (away.add({ room: msg.room, from: msg.from, at: msg.created_at, seq: msg.seq, reason })) { saveAway(); refreshTray(); }
   hubGate.push({ room: msg.room, reason, from: msg.from, text: msg.text, seq: msg.seq });
   pumpHub();
 }
@@ -1609,15 +1634,12 @@ async function postToHub(room, text) {
 
 // The overlay's courier chips and commands. Room names are checked against the settings
 // here, whatever the overlay sends.
-ipcMain.handle('hub:act', (_e, what, room) => {
+ipcMain.handle('hub:act', async (_e, what, room) => {
   const name = Courier.findRoom(room, hubRoomNames());
   if (!name) return { ok: false };
   if (what === 'mute') { setHubRoom(name, { mute: true }); return { ok: true }; }
   if (what === 'open') {
-    const url = Courier.roomUrl(hubCfg.url, name, hubRoomNames());
-    if (!url) return { ok: false };
-    shell.openExternal(url);
-    return { ok: true };
+    return { ok: await openHubRoom(name) };
   }
   return { ok: false };
 });
@@ -1640,7 +1662,7 @@ ipcMain.handle('hub:cancel', (_e, id) => hubConfirm.cancel(String(id)));
 function setHubRoom(room, change) {
   if (!hubCfg.rooms[room]) return;
   hubCfg.rooms[room] = { ...hubCfg.rooms[room], ...change };
-  if (change.mute) hubGate.mute(room);
+  if (change.mute) { hubGate.mute(room); pruneAway(); }
   saveHubCfg();
   refreshTray();
 }
@@ -1652,12 +1674,27 @@ function hubLabel() {
   return { connected: 'connected', connecting: 'connecting', waiting: 'offline, retrying', unauthorized: 'token refused', stopped: 'off' }[s.state] || s.state;
 }
 
+// The tray's "While I was away": one row per room that had something for the user. A
+// click opens the room in the browser and clears its count.
+function awayMenu() {
+  const rows = away.rows();
+  const total = away.total();
+  const now = new Date();
+  return {
+    label: total ? `While I was away (${AwayList.countText(total)})` : 'While I was away',
+    submenu: rows.length
+      ? rows.map((row) => ({ label: AwayList.label(row, now), click: () => openHubRoom(row.room) }))
+      : [{ label: 'Nothing yet', enabled: false }],
+  };
+}
+
 function hubMenu() {
   const rooms = Object.keys(hubCfg.rooms).sort();
   return {
     label: `Hub: ${hubLabel()}`,
     submenu: [
       { label: 'Hub settings...', click: openHub },
+      awayMenu(),
       ...(hubState.state === 'waiting' || hubState.state === 'unauthorized' ? [{ label: 'Try the hub again now', click: () => hub?.reconnect() }] : []),
       { type: 'separator' },
       { label: 'Tell me about handoffs', type: 'checkbox', checked: hubCfg.handoffs, click: (item) => { hubCfg.handoffs = item.checked; saveHubCfg(); } },
@@ -1694,6 +1731,7 @@ ipcMain.handle('hub:save', (_e, form) => {
   if (next.enabled && !Hub.wsUrl(next.url)) return { ok: false, message: 'That is not a hub address (for example http://192.168.1.71:3300).' };
   hubCfg = next;
   for (const room of Object.keys(hubCfg.rooms)) if (hubCfg.rooms[room].mute) hubGate.mute(room);
+  pruneAway();
   saveHubCfg();
   startHub();
   refreshTray();

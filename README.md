@@ -140,7 +140,7 @@ The tray menu (menu bar on a Mac) has the rest:
 | Listen (microphone) | Ai-01 hears what you say, in one of four modes. **Off**. **Push to talk** (the default the first time): Ctrl+Alt+L listens for one phrase, then the microphone closes. **Wake word**: always listening, but only phrases that start with "Ai-01" go to the brain ("Ai-01, what time is it?"); after an answer you have 10 seconds to follow up without the name. **Always**: every phrase of two words or more goes to the brain. Listen always starts Off when Ai-01 starts; `listen.json` remembers which mode switching on picks. |
 | Look now (one picture) | Opens the text box with `/look ` typed: one camera picture for one question. |
 | See (camera) | Ai-01 sees you through the camera: a picture goes with everything you say, and with its own thoughts only when the scene has changed (at most one every 5 minutes otherwise). Needs a model that understands images. |
-| Hub | **Off until you set it up.** Hub settings...: your HelloAI Hub's address and token, your names (for mentions) and the rooms to watch. Ai-01 then tells you, walking to the front, when a watched room needs you: you're mentioned or answered, a question is asked to everyone, or a roadmap session posts a handoff (Tell me about handoffs). At most once per room every 10 minutes, batched ("3 new messages"), and not while you're away or in a full-screen app. Each watched room can be muted here, or set to Everything in the window. Saved in `hub.json`. When Ai-01 brings you a message it holds an envelope, with **Open room** (the room's page on the hub, in your browser), **Mute room** and **Reply** under the bubble. Reply by typing, or say "tell the room ..." or "reply to Fable ...": nothing is posted until you confirm it. |
+| Hub | **Off until you set it up.** Hub settings...: your HelloAI Hub's address and token, your names (for mentions) and the rooms to watch. Ai-01 then tells you, walking to the front, when a watched room needs you: you're mentioned or answered, a question is asked to everyone, or a roadmap session posts a handoff (Tell me about handoffs). At most once per room every 10 minutes, batched ("3 new messages"), and not while you're away or in a full-screen app. Each watched room can be muted here, or set to Everything in the window. Saved in `hub.json`. When Ai-01 brings you a message it holds an envelope, with **Open room** (the room's page on the hub, in your browser), **Mute room** and **Reply** under the bubble. Reply by typing, or say "tell the room ..." or "reply to Fable ...": nothing is posted until you confirm it. **While I was away** lists each watched room that had something for you: who wrote last, when, and how many more ("ai-01-roadmap: fable, 14:05, and 2 more"). Click a row to open the room; that clears its count. The list survives a restart; muting a room removes its row. |
 | Brain | Choose the model. The label shows both brains, for example "Brain: qwen3:8b · Idle: same". |
 | Activity... | What Ai-01 has been doing (below). |
 | Check my setup... | See what works and how to fix what doesn't (above). |
@@ -230,7 +230,9 @@ is worse than none.
   reminder, remember anything or post; if it tries, Ai-01 drops what the brain said too
   and shows a plain line instead. The conversation keeps only a note that a message
   came, not its text. `hub.json` holds the settings and the number of the last message
-  seen, so a restart doesn't announce old messages again.
+  seen, so a restart doesn't announce old messages again. `away.json` holds the "While I
+  was away" list: per room the sender, the time, the message number, why it counted and
+  a count. It never holds what a message says.
 - API keys and the hub token are stored encrypted for your user account on your computer.
 
 ## Build from source
@@ -312,7 +314,7 @@ Ai-01 is an [Electron](https://www.electronjs.org) app.
 | `src/doctor.js` | Check my setup: the checks and the report |
 | `src/store.js` | Small JSON files in the settings folder, written safely (memory, reminders) |
 | `src/reminders.js` | Reminders: saved, timed, re-armed on start, snoozed and cancelled |
-| `src/hub.js` | The HelloAI Hub connection: reconnects with backoff, remembers the last message seen (the rules for when to tell you are in `src/core/hubpolicy.js`; answering a room, with its confirmation, in `src/core/courier.js`) |
+| `src/hub.js` | The HelloAI Hub connection: reconnects with backoff, remembers the last message seen (the rules for when to tell you are in `src/core/hubpolicy.js`; answering a room, with its confirmation, in `src/core/courier.js`; the "While I was away" list in `src/core/awaylist.js`) |
 | `src/windows.js` | The window helper: which window is in front, on which screen, and whether it's full screen (PowerShell on Windows, `mac/window.swift` on a Mac) |
 | `src/core/` | Pure logic shared by main and the overlay, tested without Electron: the event bus, turns, presence, status, the activity log, memory notes, the conversation export, the chips under the bubble, and more |
 | `src/voice/` | The voice engines that run in main: Kokoro (download, an English G2P without eSpeak, ONNX Runtime in a utility process) and the speech service |

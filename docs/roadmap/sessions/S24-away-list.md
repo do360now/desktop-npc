@@ -72,11 +72,11 @@ each commit and post the hash; merge and tag only on cmc's ask.
 
 ## Done when
 
-- [ ] `src/core/awaylist.js` with its tests: no text, cap, idempotent.
-- [ ] Fed from `onHubMessage` with the gate's filter; mute drops the row.
-- [ ] `away.json` survives a restart.
-- [ ] The tray lists rooms and opens them; one awaited opened path for chip and tray.
-- [ ] README: what the list keeps and where.
+- [x] `src/core/awaylist.js` with its tests: no text, cap, idempotent.
+- [x] Fed from `onHubMessage` with the gate's filter; mute drops the row.
+- [x] `away.json` survives a restart.
+- [x] The tray lists rooms and opens them; one awaited opened path for chip and tray.
+- [x] README: what the list keeps and where.
 
 ## Handoff notes
 
