@@ -37,6 +37,14 @@ test('returns the validated reply', async () => {
   assert.deepEqual(got, { ok: true, say: 'Hello!', actions: [{ type: 'move', x: 1, depth: 0 }], next: 15, mood: 'happy', remember: '', reminder: null, post: null, usage: NO_USAGE, image: false });
 });
 
+test('a local server is asked for low reasoning effort; cloud providers are not', async () => {
+  const requests = stubFetch(reply({ say: 'a' }), reply({ say: 'b' }));
+  await brain.think(typed('hi'), body, rt);
+  await brain.think(typed('hi'), body, { ...rt, id: 'openai', apiKey: 'k' });
+  assert.deepEqual(requests[0].body.chat_template_kwargs, { reasoning_effort: 'low' });
+  assert.equal(requests[1].body.chat_template_kwargs, undefined);
+});
+
 test('a tick cannot dismiss the robot, and fixes are logged', async () => {
   stubFetch(reply({ say: '', actions: [{ type: 'leave' }], next_check_seconds: 60 }));
   const got = await brain.think({ kind: 'tick', text: '60' }, body, rt);

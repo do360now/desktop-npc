@@ -223,6 +223,10 @@ async function askCompat(rt, text, image, past, signal) {
     model: rt.model,
     messages: [{ role: 'system', content: systemPrompt() + JSON_HINT }, ...past, { role: 'user', content }],
   };
+  // Reasoning models on a local server (gpt-oss on llama.cpp) think at medium effort by
+  // default, which delays every reply. Low effort is a trained mode, so quality holds;
+  // templates without the kwarg ignore it. Cloud APIs may reject unknown fields, so local only.
+  if (rt.id === 'local') request.chat_template_kwargs = { reasoning_effort: 'low' };
   const headers = rt.apiKey ? { Authorization: `Bearer ${rt.apiKey}` } : {};
   // Ask for schema-checked JSON first; servers that don't support that get plain JSON mode, then no constraint.
   const formats = [
