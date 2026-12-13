@@ -137,7 +137,11 @@ function showIdle() {
   $('idleModels').replaceChildren();
   // Both local Ollama models and different: they compete for graphics memory.
   const main = providers[active];
-  $('idleWarn').hidden = !(id === 'ollama' && active === 'ollama' && $('idleModel').value.trim() && $('idleModel').value.trim() !== main.model);
+  const idleModel = $('idleModel').value.trim();
+  const idleCloud = id === 'ollama' && NpcWhere.isCloudModel(idleModel);
+  // (a cloud model takes no graphics memory here, so it doesn't compete)
+  $('idleWarn').hidden = !(id === 'ollama' && active === 'ollama' && idleModel && idleModel !== main.model && !idleCloud && !NpcWhere.isCloudModel(main.model));
+  $('idleCloudWarn').hidden = !idleCloud;
 }
 
 function loadIdle(idle) {
