@@ -164,6 +164,12 @@ gpu-cluster job status, if cmc already checks those jobs. The order is decided a
 and the first small feature. (Wording of the digest and gpu-cluster conditions to be
 confirmed by cmc.)
 
+**Draft order after 0.10.1 (2026-12-13; a draft from the room, not confirmed by cmc line
+by line).** 1. Desk verbs: confirmed by cmc as the feature after "While I was away".
+2. Quiet mode. 3. Skins: on hold by cmc's word ("no skins yet"); palette swap or drawn
+is undecided. 4. Today in my rooms. 5. One reaction clip. 6. The macOS probe.
+7. Personality packs. 8. gpu-cluster status. 9. A Linux build.
+
 **Still parked.** Shell commands, MCP tools and third-party plugins: full app rights and
 no permission model yet. A `/screenshot` or active-window capture: only if a clipboard
 image in `/clip` proves insufficient. (To be confirmed by cmc.)

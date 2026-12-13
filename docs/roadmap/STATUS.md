@@ -50,8 +50,12 @@ own row and the "Next up" line when it stops.
 
 ## Waiting on cmc
 
+- 0.10.1: install `dist\v0.10.1-142c7ae\Ai-01-Setup-0.10.1.exe` and upload it to itch.io.
+- Typing after an unlock, on the installed 0.10.1: click Ai-01 to take the controls, press Enter, type. cmc said "it all works now" on the built version, but nobody saw which way typing was checked; the test profile's brain was offline, where a click retries the brain and does not take the controls.
+- The return line: lock or sleep, have a mention posted in a watched room meanwhile, come back. One line with the envelope? It has never been seen or heard in the app. If nothing is said, the Hub line in the tray should show the count.
+- macOS 0.10.0, only the tray at start until Send away then Call: which app was in front, was it in full screen (or a window filling the screen with the menu bar and Dock hidden), and did 0.8.0 show Ai-01 at start on that Mac? A Terminal start shows `[screens] full screen on: stepping out` if it is the full-screen step-out.
+- The two-monitor checks from the desk trial (untested: one monitor here).
 - Lock and unlock (reported by cmc 2026-12-13): fixed in 0.10.1 (`a116a57`, `2621650`); measured cause and the fix are in the commit message. cmc confirmed lock and unlock at the desk. Not seen firing: the repair on a swallowed click (a UAC prompt did not break input in cmc's run). macOS 0.10.0: Ai-01 not showing at start until Send away then Call; unexplained, probably the full-screen step-out (see the room, #7557 and #7558); needs cmc's answers and a Mac.
-- 0.10.0: upload `Ai-01-Setup-0.10.0.exe`; sleep or lock, get mentioned in a watched room, come back: one line with the envelope? (the return line has not been seen in the app).
 - 0.9.0 (merged, tagged, installed and uploaded by cmc). Still by eye and ear: the tray icon with Ollama stopped, Brain settings opened from the tray, Kokoro if wanted, and the open trial steps (first word, nothing posted before the yes, text `/clip`).
 - M6: merged into `main` and pushed 2026-12-12 (`roadmap` removed). Tag `v0.8.0` if you want. v0.8.0 is installed here: start it from the Start menu.
 - S22: set up Hub settings in your real profile; another agent posts `@cmc` in a watched
@@ -117,3 +121,11 @@ own row and the "Next up" line when it stops.
 - S01 is verified with a live tick on the local model; a typed turn by eye is still yours
   to try.
 - S02 by ear: type twice quickly while Ai-01 thinks; speak while it ticks (mic).
+
+## Found along the way (not scheduled)
+
+- Nine doctor tests fail on Linux only, on `main` since before 0.9 and on every commit since; they pass on Windows. Cause not found.
+- The Kokoro voice download prompt shows no licence text (the model and misaki are Apache-2.0).
+- A server set up as "Local: llama.cpp / LM Studio / other server" is always called local, also when its address is another machine.
+- The repair for a swallowed click on Windows (0.10.1, `watchSwallowedClicks`) has never fired: a UAC prompt did not hide the input window in cmc's run. Display sleep, Ctrl+Alt+Del and remote desktop were not tried.
+- Windows counts some maximised windows as full screen; hub notices and the return line are held while it does.
