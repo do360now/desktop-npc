@@ -1,6 +1,6 @@
 {
   "name": "desktop-npc",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "description": "Ai-01 - a little robot who lives on your desktop, driven by Claude",
   "author": "helloai",
   "license": "MIT",
@@ -12,8 +12,9 @@
     "doctor": "electron . --doctor",
     "mock-brain": "node scripts/mock-brain.mjs",
     "icon": "node scripts/make-icon.js",
-    "dist": "node scripts/make-icon.js && electron-builder --win nsis --publish never",
-    "dist:mac": "node scripts/make-icon.js && node scripts/build-mac-helper.js && electron-builder --mac --publish never"
+    "stamp": "node scripts/stamp-build.mjs",
+    "dist": "node scripts/make-icon.js && node scripts/stamp-build.mjs && electron-builder --win nsis --publish never",
+    "dist:mac": "node scripts/make-icon.js && node scripts/stamp-build.mjs && node scripts/build-mac-helper.js && electron-builder --mac --publish never"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.20.0",
@@ -28,7 +29,8 @@
     "productName": "Ai-01",
     "files": [
       "src/**/*",
-      "build/icon.png"
+      "build/icon.png",
+      "build/build.json"
     ],
     "directories": {
       "output": "dist"

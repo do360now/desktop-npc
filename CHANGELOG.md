@@ -21,6 +21,9 @@ Notable changes to Ai-01. Each release has full notes in
 - **The tray icon shows when the brain is down.** Its lens turns amber when the brain
   isn't answering and dims while Ai-01 is backing off, as the lens on the body already
   did. Before, the tray icon only showed the microphone and camera light.
+- **Check my setup names the build.** The report's first line now carries the commit the
+  build was made from ("0.9.0, commit 1a2b3c4"), so two installers with the same version
+  number can be told apart. `npm run dist` writes it into the package.
 
 Built into the 0.8.0 installer on 2026-12-13 (the version number was not bumped):
 

@@ -1,5 +1,5 @@
 const { app, BrowserWindow, Tray, Menu, Notification, clipboard, dialog, globalShortcut, ipcMain, nativeImage, powerMonitor, screen, safeStorage, session, shell, systemPreferences, utilityProcess } = require('electron');
-const { spawn } = require('child_process');
+const { spawn, execFileSync } = require('child_process');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -11,6 +11,7 @@ const Commands = require('./core/commands.js');
 const Activity = require('./core/activity.js');
 const Where = require('./core/where.js');
 const WinSize = require('./core/winsize.js');
+const BuildId = require('./core/buildid.js');
 const Bus = require('./core/bus.js');
 const Memory = require('./core/memory.js');
 const Transcript = require('./core/transcript.js');
@@ -676,11 +677,25 @@ function doctorCtx(rt = runtime()) {
   };
 }
 
+// The commit this build was made from: written into the package by `npm run dist`
+// (build/build.json); from a checkout, asked of git now, so an old stamp left by an
+// earlier build can't mislabel it. null when neither is there.
+function buildInfo() {
+  const root = path.join(__dirname, '..');
+  if (app.isPackaged) {
+    try { return BuildId.clean(JSON.parse(fs.readFileSync(path.join(root, 'build', 'build.json'), 'utf8'))); } catch { return null; }
+  }
+  const git = (...args) => {
+    try { return execFileSync('git', args, { cwd: root, encoding: 'utf8', windowsHide: true, timeout: 5000, stdio: ['ignore', 'pipe', 'ignore'] }); } catch { return ''; }
+  };
+  return BuildId.make(git('rev-parse', '--short', 'HEAD'), git('status', '--porcelain'));
+}
+
 async function runDoctor() {
   const ctx = doctorCtx();
   const results = await doctor.runChecks(ctx);
   const text = doctor.report(results, {
-    version: app.getVersion(), platform: process.platform, arch: process.arch,
+    version: BuildId.describe(app.getVersion(), buildInfo()), platform: process.platform, arch: process.arch,
     brain: `${ctx.label}, ${ctx.rt.model || 'no model chosen'}`, secret: ctx.rt.apiKey,
   });
   return { results, report: text, brainWorks: doctor.brainWorks(results) };
