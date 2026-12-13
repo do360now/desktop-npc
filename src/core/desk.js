@@ -206,12 +206,11 @@
       && entry.path === offer.path && entry.kind === offer.kind);
   }
 
-  // Check everything again, then open: openPath gets the stored path and nothing else.
-  // stat(path) -> { isDirectory() }, rejecting when it isn't there; openPath(path) -> ''
-  // on success (Electron's shell.openPath); readShortcut(path) -> { target, args };
-  // realpath(path), optional -> where the path really leads (a mapped network drive or a
-  // link to one is refused). Gives { ok: true } or { ok: false, why }.
-  async function open(entry, { stat, openPath, readShortcut, realpath, platform } = {}) {
+  // Everything that must hold before an entry is added or opened; it opens nothing.
+  // stat(path) -> { isDirectory() }, rejecting when it isn't there; readShortcut(path) ->
+  // { target, args }; realpath(path), optional -> where the path really leads (a mapped
+  // network drive or a link to one is refused). Gives { ok: true } or { ok: false, why }.
+  async function check(entry, { stat, readShortcut, realpath, platform } = {}) {
     const no = (why) => ({ ok: false, why });
     if (!entry || !KINDS.includes(entry.kind)) return no(WHY.kind);
     const { kind, path } = entry;
@@ -233,6 +232,18 @@
       try { real = await realpath(path); } catch { return no(WHY.gone); }
       if (!isLocal(real, platform)) return no(WHY.notLocal);
     }
+    return { ok: true };
+  }
+
+  // Check everything again, then open: openPath gets the stored path and nothing else.
+  // openPath(path) -> '' on success (Electron's shell.openPath); anything else, or a
+  // rejection, is a failure, and what it said is not passed on.
+  async function open(entry, deps = {}) {
+    const no = (why) => ({ ok: false, why });
+    const verdict = await check(entry, deps);
+    if (!verdict.ok) return verdict;
+    const { path } = entry;
+    const { openPath } = deps;
     let result;
     try { result = await openPath(path); } catch { return no(WHY.failed); }
     return result === '' ? { ok: true } : no(WHY.failed);
@@ -251,7 +262,7 @@
   return {
     MAX, NAME_MAX, KINDS, REFUSED, WHY,
     answer, isAnswer, cleanName, normalize, suggestName, add, rename, remove, tick,
-    asks, match, isLocal, extension, allowed, isShortcut, stillTicked, open,
+    asks, match, isLocal, extension, allowed, isShortcut, stillTicked, check, open,
     createConfirm, offerText, offerSpoken,
   };
 });

@@ -27,6 +27,7 @@ const { createWindowWatch, helperCommand } = require('./windows.js');
 const Hub = require('./hub.js');
 const HubPolicy = require('./core/hubpolicy.js');
 const Courier = require('./core/courier.js');
+const Desk = require('./core/desk.js');
 
 const HOTKEY_SUMMON = 'Control+Alt+N';
 const HOTKEY_TALK = 'Control+Alt+T';
@@ -954,6 +955,7 @@ function refreshTray() {
     ] : []),
     { type: 'separator' },
     hubMenu(),
+    deskMenu(),
     brainMenu(),
     ...brainRetryItem(),
     { label: 'Activity...', click: openActivity },
@@ -1684,6 +1686,7 @@ function offerPost(room, text) {
   if (!hubConfigured()) return { error: "I'm not connected to a hub. Set it up under Hub settings in my tray menu." };
   const name = Courier.findRoom(room, hubRoomNames());
   if (!name) return { error: hubRoomNames().length ? "Which room? Say or type its name, for example /reply ai-01-roadmap thanks." : "I'm not watching any hub room. Choose some in Hub settings." };
+  deskConfirm.cancel(); // S26: one offer at a time, post or open
   const offer = hubConfirm.propose({ room: name, text: Courier.format(hubCfg.me, String(text).slice(0, Courier.MAX_CHARS)) });
   // what the away list held for the room now: that is what the user is answering (S24)
   awayAtOffer = { id: offer.id, seen: away.seen(name) };
@@ -1771,6 +1774,145 @@ function awayMenu() {
       : [{ label: 'Nothing yet', enabled: false }],
   };
 }
+
+// ---- desk verbs (S26): "open notes", for what the user added and ticked ----
+// The list lives in desk.json. A path gets into it only through the file dialog below (or
+// the user's own edit of that file), and is checked again at every yes. Nothing here reads
+// a path, a name or an argument from a brain reply, a hub message or the overlay: the
+// overlay sends the user's own sentence, and afterwards an offer id.
+let deskStore = null;
+let desk = { entries: [] };
+let deskWin = null;
+const deskConfirm = Desk.createConfirm(); // one open offer waiting for the user's yes
+
+function loadDesk() {
+  deskStore = jsonStore(path.join(app.getPath('userData'), 'desk.json'), { entries: [] });
+  desk = Desk.normalize(deskStore.load());
+}
+
+function saveDesk(next) {
+  desk = Desk.normalize(next);
+  deskStore.save(desk);
+  deskWin?.webContents.send('desk:changed');
+  refreshTray();
+}
+
+// What desk.js needs from the system. shell.readShortcutLink exists on Windows only, and
+// desk.js asks for it only there.
+const deskDeps = () => ({
+  platform: process.platform,
+  stat: (p) => fs.promises.stat(p),
+  realpath: (p) => fs.promises.realpath(p),
+  readShortcut: (p) => shell.readShortcutLink(p),
+  openPath: (p) => shell.openPath(p),
+});
+
+function deskShortcut(entry) {
+  if (!Desk.isShortcut(entry.kind, entry.path, process.platform)) return undefined;
+  try { return shell.readShortcutLink(entry.path); } catch { return null; }
+}
+
+const fromOverlay = (e) => Boolean(overlay) && e.sender === overlay.webContents;
+const fromDeskWin = (e) => Boolean(deskWin) && e.sender === deskWin.webContents;
+
+function deskMenu() {
+  return {
+    label: 'Desk',
+    submenu: [
+      { label: 'Desk settings...', click: openDesk },
+      { type: 'separator' },
+      ...(desk.entries.length
+        // && is how a menu label shows one &
+        ? desk.entries.map((e) => ({ label: e.name.replace(/&/g, '&&'), type: 'checkbox', checked: e.on, click: (item) => saveDesk(Desk.tick(desk, e.id, item.checked)) }))
+        : [{ label: 'Nothing added yet', enabled: false }]),
+    ],
+  };
+}
+
+function openDesk() {
+  if (deskWin) return deskWin.focus();
+  deskWin = new BrowserWindow({
+    ...fitted(640, 620), minimizable: false, maximizable: false,
+    title: 'Ai-01 - Desk', autoHideMenuBar: true,
+    webPreferences: { preload: path.join(__dirname, 'preload.js') },
+  });
+  deskWin.loadFile(path.join(__dirname, 'renderer', 'desk.html'));
+  deskWin.on('closed', () => { deskWin = null; });
+}
+
+ipcMain.handle('desk:get', () => ({
+  max: Desk.MAX,
+  platform: process.platform,
+  entries: desk.entries.map((e) => {
+    const shortcut = deskShortcut(e);
+    const verdict = Desk.allowed(e.kind, e.path, process.platform, shortcut);
+    return { ...e, target: shortcut?.target || '', problem: verdict.ok ? '' : verdict.why };
+  }),
+}));
+
+const DESK_PICK = {
+  app: () => ({
+    title: 'Add an app to the desk',
+    properties: ['openFile'],
+    ...(MAC ? { defaultPath: '/Applications', filters: [{ name: 'Apps', extensions: ['app'] }] } : { filters: [{ name: 'Apps', extensions: ['exe', 'lnk'] }] }),
+  }),
+  file: () => ({ title: 'Add a file to the desk', properties: ['openFile'] }),
+  folder: () => ({ title: 'Add a folder to the desk', properties: ['openDirectory'] }),
+};
+
+// Add app, Add file, Add folder: the page says which kind, the path comes from the dialog.
+ipcMain.handle('desk:add', async (e, kind) => {
+  if (!fromDeskWin(e) || !Object.prototype.hasOwnProperty.call(DESK_PICK, kind)) return { ok: false, why: 'That cannot be added.' };
+  const full = Desk.add(desk, { kind, path: 'x' }).error; // the 21st: said before the dialog opens
+  if (desk.entries.length >= Desk.MAX) return { ok: false, why: full };
+  const picked = await dialog.showOpenDialog(deskWin, DESK_PICK[kind]());
+  if (picked.canceled || !picked.filePaths[0]) return { ok: false, cancelled: true };
+  const chosen = picked.filePaths[0];
+  const verdict = await Desk.check({ kind, path: chosen }, deskDeps());
+  if (!verdict.ok) return { ok: false, why: `I can't add that: ${verdict.why}.` };
+  const next = Desk.add(desk, { kind, path: chosen });
+  if (next.error) return { ok: false, why: next.error };
+  saveDesk(next);
+  return { ok: true };
+});
+ipcMain.handle('desk:rename', (e, id, name) => {
+  if (!fromDeskWin(e)) return { ok: false, why: 'That cannot be changed from here.' };
+  const next = Desk.rename(desk, String(id), name);
+  if (next.error) return { ok: false, why: next.error };
+  saveDesk(next);
+  return { ok: true };
+});
+ipcMain.handle('desk:remove', (e, id) => { if (!fromDeskWin(e)) return { ok: false };
+  saveDesk(Desk.remove(desk, String(id))); return { ok: true }; });
+ipcMain.handle('desk:tick', (e, id, on) => { if (!fromDeskWin(e)) return { ok: false };
+  saveDesk(Desk.tick(desk, String(id), on === true)); return { ok: true }; });
+
+// The overlay hands over what the user typed or said: { kind, text }. A ticked name gives
+// an offer to show; anything else gives null, and the sentence goes to the brain as usual.
+ipcMain.handle('desk:propose', (e, event) => {
+  if (!fromOverlay(e)) return null;
+  const entry = Desk.match({ kind: event?.kind, text: event?.text }, desk.entries);
+  if (!entry) return null;
+  hubConfirm.cancel(); // one offer at a time, post or open
+  const offer = deskConfirm.propose(entry);
+  return { id: offer.id, name: offer.name, kind: offer.kind, path: offer.path, until: offer.until };
+});
+// The yes. Only an offer id comes in; what opens is the entry as the list has it now.
+ipcMain.handle('desk:open', async (e, id) => {
+  const offer = fromOverlay(e) ? deskConfirm.take(String(id)) : null;
+  if (!offer) return { ok: false, say: "That one isn't waiting any more (cancelled, replaced or 30 seconds passed), so I didn't open it." };
+  const entry = desk.entries.find((x) => x.id === offer.entryId);
+  let result;
+  if (!Desk.stillTicked(offer, entry)) result = { ok: false, say: `I didn't open ${offer.name}: it was unticked, changed or removed under Desk after I asked.` };
+  else {
+    const r = await Desk.open(entry, deskDeps());
+    result = r.ok ? { ok: true, say: `Opened ${entry.name}.` } : { ok: false, say: `I couldn't open ${entry.name}: ${r.why}.` };
+  }
+  console.log(`[desk] ${result.ok ? 'opened' : 'did not open'} ${offer.name}`); // the name only, never the path
+  bus.emit('desk', { ok: result.ok });
+  return result;
+});
+ipcMain.handle('desk:cancel', (e, id) => fromOverlay(e) && deskConfirm.cancel(String(id)));
 
 function hubMenu() {
   const rooms = Object.keys(hubCfg.rooms).sort();
@@ -1908,6 +2050,7 @@ if (DOCTOR_CLI) {
     loadMemory();
     loadScreensCfg();
     loadHubCfg();
+    loadDesk();
     warmUpBrains();
     createOverlay();
     watchPresence();

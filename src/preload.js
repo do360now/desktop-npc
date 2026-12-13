@@ -20,6 +20,9 @@ contextBridge.exposeInMainWorld('npc', {
   hubPropose: (text) => ipcRenderer.invoke('hub:propose', text), // S22: /reply or @room -> an offer to confirm
   hubPost: (id) => ipcRenderer.invoke('hub:post', id), // S22: the user said yes
   hubCancel: (id) => ipcRenderer.invoke('hub:cancel', id),
+  deskPropose: (event) => ipcRenderer.invoke('desk:propose', event), // S26: "open notes" typed or said -> an offer, or null
+  deskOpen: (id) => ipcRenderer.invoke('desk:open', id), // S26: the user said yes; an offer id, never a path
+  deskCancel: (id) => ipcRenderer.invoke('desk:cancel', id),
   // main -> overlay
   on: (channel, handler) => {
     if (!['summon', 'dismiss', 'talk', 'prefs', 'heard', 'note', 'controls', 'blur', 'reset', 'retry', 'presence', 'look', 'voice-progress', 'voice-status', 'cue', 'stop-talking', 'reminder', 'step-out', 'hub'].includes(channel)) return;
@@ -61,6 +64,13 @@ contextBridge.exposeInMainWorld('npc', {
   appsGet: () => ipcRenderer.invoke('apps:get'),
   appsSave: (form) => ipcRenderer.invoke('apps:save', form),
   onAppsChanged: (handler) => ipcRenderer.on('apps:changed', () => handler()),
+  // Desk window (S26): the path comes from the file dialog main opens, never from the page
+  deskGet: () => ipcRenderer.invoke('desk:get'),
+  deskAdd: (kind) => ipcRenderer.invoke('desk:add', kind),
+  deskRename: (id, name) => ipcRenderer.invoke('desk:rename', id, name),
+  deskRemove: (id) => ipcRenderer.invoke('desk:remove', id),
+  deskTick: (id, on) => ipcRenderer.invoke('desk:tick', id, on),
+  onDeskChanged: (handler) => ipcRenderer.on('desk:changed', () => handler()),
   // Activity window
   activityGet: () => ipcRenderer.invoke('activity:get'),
   // Setup check window

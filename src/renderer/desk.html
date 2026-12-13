@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'">
+  <title>Ai-01 - Desk</title>
+  <style>
+    body { margin: 0; padding: 18px 22px; font: 14px/1.45 "Segoe UI", sans-serif; background: #1b1326; color: #fdf6e3; }
+    h1 { margin: 0 0 4px; font-size: 17px; color: #ffd24a; }
+    p { margin: 0 0 10px; color: #cfc6e6; }
+    ul { list-style: none; margin: 0 0 12px; padding: 0; }
+    li { display: flex; align-items: flex-start; gap: 10px; padding: 8px 0; border-bottom: 1px solid #2b2140; }
+    li input[type=checkbox] { margin-top: 4px; }
+    li .what { flex: 1; min-width: 0; }
+    li .name { font-weight: 600; }
+    li .kind { color: #a79fc0; font-size: 12px; margin-left: 6px; }
+    li .path, li .target { font: 12px Consolas, monospace; color: #9fe7f5; overflow-wrap: anywhere; }
+    li .target { color: #a79fc0; }
+    li .problem { color: #ffb37a; font-size: 12px; }
+    li input[type=text] { box-sizing: border-box; width: 100%; font: inherit; background: #120c1b; color: #fdf6e3; border: 1px solid #4b4570; padding: 2px 6px; }
+    button { font: inherit; font-size: 13px; padding: 3px 10px; background: #3a3358; color: #fdf6e3; border: 1px solid #4b4570; border-radius: 3px; cursor: pointer; }
+    button:hover { background: #4b4570; }
+    .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+    #empty { color: #a79fc0; padding: 6px 0 14px; }
+    #note { color: #ffb37a; min-height: 1.45em; margin-top: 10px; }
+    #count { color: #a79fc0; font-size: 12px; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+  <h1>Desk</h1>
+  <p>Add the apps, files and folders Ai-01 may open for you, and tick the ones in use. Then type or say <strong>open</strong> and the name, for example "open notes": Ai-01 asks first, and opens it only on your click or your yes. It opens nothing that is not ticked here, and it only opens things as they are: no commands, no web addresses, no network shares.</p>
+  <p>The list is kept in <code>desk.json</code> on this computer. It is never sent to Ai-01's brain or to the hub.</p>
+  <ul id="list"></ul>
+  <div id="empty" hidden>Nothing added yet.</div>
+  <div class="row">
+    <button id="add-app">Add app...</button>
+    <button id="add-file">Add file...</button>
+    <button id="add-folder">Add folder...</button>
+    <span id="count"></span>
+  </div>
+  <div id="note"></div>
+  <script src="desk.js"></script>
+</body>
+</html>
