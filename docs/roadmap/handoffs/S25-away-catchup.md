@@ -46,6 +46,9 @@
   is the sign. A later line is therefore not a bug to chase.
 - The count in the line is the catch-up since the last line, at most what is still new
   in the list; the room is the one with the most recent new notice.
+- "The latest in <room>" names the room with the most recent new notice of any kind, so
+  it can be a room whose newest item came live and was not part of the catch-up. That
+  room does have something waiting.
 - The counters for the line live in memory: after a restart nothing is spoken, by design.
 
 ## Found along the way
