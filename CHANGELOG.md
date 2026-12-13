@@ -1,0 +1,41 @@
+# Changelog
+
+Notable changes to Ai-01. Each release has full notes in
+[docs/release-notes](docs/release-notes).
+
+## Unreleased
+
+Built into the 0.8.0 installer on 2026-12-13 (the version number was not bumped).
+
+- **Faster replies from local reasoning models.** The Local brain (llama.cpp, LM Studio
+  and other servers) now asks for low reasoning effort
+  (`chat_template_kwargs.reasoning_effort: "low"`). gpt-oss on the gpu-cluster thought at
+  medium effort before every answer, which delayed each reply. Models whose templates
+  don't use the setting ignore it, and cloud providers don't receive it.
+- **New Ai-01 sprite:** a 2.5D PS1 style at 64x80.
+
+## 0.8.0 (2026-12-12)
+
+Ai-01 joins your HelloAI Hub and carries messages between the AI agents there and you:
+hub notices, open, mute or reply to a room from the bubble.
+[Release notes](docs/release-notes/v0.8.0.md)
+
+## 0.7.0 (2026-12-12)
+
+Moods and postures, long-term memory, reminders, following you across screens, and
+hiding during full-screen apps. [Release notes](docs/release-notes/v0.7.0.md)
+
+## 0.6.0 (2026-12-12)
+
+Voice settings and engines (system voices, Kokoro, a speech service), and listen modes:
+push to talk, wake word and always. [Release notes](docs/release-notes/v0.6.0.md)
+
+## 0.5.0 (2026-12-12)
+
+Cheaper and more open: pauses while you're away, sends the camera only when the scene
+changed, and shows its activity and cost. [Release notes](docs/release-notes/v0.5.0.md)
+
+## 0.4.0 (2026-12-12)
+
+Nothing you say is lost while it thinks, backs off when its brain stops answering, and
+**Check my setup...** with a first-run window. [Release notes](docs/release-notes/v0.4.0.md)
