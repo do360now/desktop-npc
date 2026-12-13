@@ -18,6 +18,9 @@ Notable changes to Ai-01. Each release has full notes in
   the Hub window opened taller than a 768 px laptop screen, and Brain settings could not
   be resized. They now open no taller than the screen allows, and Brain settings can be
   resized.
+- **The tray icon shows when the brain is down.** Its lens turns amber when the brain
+  isn't answering and dims while Ai-01 is backing off, as the lens on the body already
+  did. Before, the tray icon only showed the microphone and camera light.
 
 Built into the 0.8.0 installer on 2026-12-13 (the version number was not bumped):
 

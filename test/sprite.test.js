@@ -162,3 +162,21 @@ test('draw(pose, 1) still gives the old 32x40 art (16-px icons)', () => {
   assert.equal(at1(21, 9), at(S.draw({ status: {} }), ...SCOPE)); // same scope colour
   assert.equal(at1(21, 9 - 1).endsWith(',255'), true);
 });
+
+test('the tray icon crop shows brain health: amber lens when offline', () => {
+  // main.js trayIcon(): the 32x40 art (res 1), a 20x20 crop from (6, 5)
+  const artW = S.W / S.RES;
+  const amber = (pose) => {
+    const px = S.draw(pose, 1);
+    let n = 0;
+    for (let y = 5; y < 25; y++) for (let x = 6; x < 26; x++) {
+      const i = (y * artW + x) * 4;
+      if (px[i] === 0xff && px[i + 1] === 0xad && px[i + 2] === 0x33 && px[i + 3] === 255) n++;
+    }
+    return n;
+  };
+  assert.equal(amber({ dir: 'front', status: { sensing: false, health: 'ok', t: S.STEPS / 2 } }), 0);
+  assert.equal(amber({ dir: 'front', status: { sensing: false, health: 'limited', t: S.STEPS / 2 } }), 0);
+  assert.ok(amber({ dir: 'front', status: { sensing: false, health: 'offline', t: S.STEPS / 2 } }) > 0);
+  assert.ok(amber({ dir: 'front', status: { sensing: true, health: 'offline', t: S.STEPS / 2 } }) > 0);
+});

@@ -667,13 +667,14 @@ let sentBrainState = 'ok';
 let lastHealth = 'ok';
 function syncBrainState() {
   const { ok, code } = breaker.state();
-  const key = ok ? 'ok' : code;
   const health = NpcStatus.health(breaker.state());
+  // the same trouble can go from backing off to offline (suspended): tell main then too
+  const key = ok ? 'ok' : `${code}/${health}`;
   if (health === 'offline' && lastHealth !== 'offline') sfx('offline');
   lastHealth = health;
   if (key === sentBrainState) return;
   sentBrainState = key;
-  api.brainState({ ok, code });
+  api.brainState({ ok, code, health });
 }
 
 // Forget the backoff and ask the brain again soon (now, if asked to).
