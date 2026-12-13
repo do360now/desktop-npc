@@ -174,7 +174,9 @@ is worse than none.
   everything, but only phrases that start with "Ai-01" (and follow-ups in the 10
   seconds after an answer) go to the brain, so a podcast or a meeting nearby doesn't
   cost cloud requests.
-- With a local model, nothing leaves your computer.
+- With a local model, nothing leaves your computer. An Ollama model with a cloud tag (a
+  name ending in `:cloud` or `-cloud`) is not local: Ollama sends it to its cloud, and
+  Ai-01 labels it Cloud in the Brain menu and treats it as a cloud provider.
 - With a cloud provider, your conversation is sent to that provider. With See on, so
   is a camera picture each time you type or speak, and when Ai-01 thinks on its own,
   but only if the scene has changed since the last picture it sent (or 5 minutes have

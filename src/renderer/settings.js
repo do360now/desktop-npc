@@ -41,8 +41,15 @@ function show(id) {
   // Ollama reports vision support itself and Claude always sees; only the others need telling.
   $('visionBlock').hidden = p.kind !== 'compat';
   $('vision').checked = p.vision;
+  showCloud();
   status('');
 }
+
+// An Ollama model with a cloud tag is not local, whatever the provider's name says.
+function showCloud() {
+  $('cloudWarn').hidden = !($('provider').value === 'ollama' && NpcWhere.isCloudModel($('model').value));
+}
+$('model').addEventListener('input', showCloud);
 
 async function load(select) {
   const state = await api.brainGet();

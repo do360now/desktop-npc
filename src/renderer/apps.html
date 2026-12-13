@@ -21,7 +21,7 @@
 <body>
   <h1>App context</h1>
   <p>With this on, every message to Ai-01's brain says which app is in front and its window title<span id="mac-note" hidden> (on a Mac, the app name only)</span>, so what Ai-01 says can fit what you're doing. It is off by default.</p>
-  <p><strong>Window titles can contain document names, web page titles and email subjects.</strong> With a local brain (Ollama) they stay on this computer; with a cloud brain they are sent to that provider with each message.</p>
+  <p><strong>Window titles can contain document names, web page titles and email subjects.</strong> With a local brain they stay on this computer; with a cloud brain they are sent to that provider with each message. An Ollama model with a cloud tag (a name ending in <code>:cloud</code> or <code>-cloud</code>) is a cloud brain.</p>
   <label class="check"><input type="checkbox" id="on"> Tell Ai-01 which app I'm using</label>
   <p>What Ai-01 would be told right now:</p>
   <div id="preview"></div>

@@ -9,6 +9,7 @@ const doctor = require('./doctor.js');
 const Presence = require('./core/presence.js');
 const Commands = require('./core/commands.js');
 const Activity = require('./core/activity.js');
+const Where = require('./core/where.js');
 const Bus = require('./core/bus.js');
 const Memory = require('./core/memory.js');
 const Transcript = require('./core/transcript.js');
@@ -657,7 +658,7 @@ function doctorCtx(rt = runtime()) {
   const preset = brain.PRESETS[rt.id];
   const osChecks = process.platform === 'win32' || MAC;
   return {
-    rt, brain, label: preset.label, needsKey: preset.needsKey,
+    rt, brain, label: Where.label(preset.label, rt.id, rt.model), needsKey: preset.needsKey,
     camera: prefs.camera, platform: process.platform,
     voiceCount,
     speechProbe: osChecks ? speechProbe : undefined,
@@ -799,7 +800,7 @@ function brainMenu() {
     label: `Brain: ${active.model || P[brainCfg.active].label} · Idle: ${idleLabel()}`,
     submenu: [
       ...local.map((name) => ({
-        label: `Local (Ollama): ${name}`, type: 'radio',
+        label: `${Where.isCloudModel(name) ? 'Cloud' : 'Local'} (Ollama): ${name}`, type: 'radio',
         checked: brainCfg.active === 'ollama' && current === name,
         click: () => useBrain('ollama', { model: name }),
       })),
@@ -809,7 +810,7 @@ function brainMenu() {
         click: () => useBrain(id),
       })),
       { type: 'separator' },
-      { label: 'Refresh local model list', click: refreshOllamaModels },
+      { label: 'Refresh Ollama model list', click: refreshOllamaModels },
       { label: 'Brain settings (other models, cloud providers, API keys)...', click: openSettings },
     ],
   };
@@ -1065,7 +1066,8 @@ ipcMain.handle('memory:get', () => ({
   notes: memory.notes,
   max: Memory.MAX_NOTES,
   // The notes go with every request, ticks included: either brain in the cloud counts.
-  cloud: ['main', 'idle'].some((who) => !['ollama', 'local'].includes(runtime(who).id)),
+  // Decided per model: an Ollama cloud model counts (src/core/where.js).
+  cloud: ['main', 'idle'].some((who) => { const rt = runtime(who); return Where.isCloud(rt.id, rt.model); }),
 }));
 ipcMain.handle('memory:delete', (_e, id) => { memory.notes = Memory.remove(memory.notes, String(id)); saveMemory(); });
 ipcMain.handle('memory:clear', () => { memory.notes = []; saveMemory(); });
@@ -1184,8 +1186,8 @@ ipcMain.handle('activity:get', () => {
     totals: activity.totals(),
     presence: presence.state,
     brains: {
-      main: `${brain.PRESETS[main.id].label}: ${main.model || '(no model)'}`,
-      idle: brainCfg.idle ? `${brain.PRESETS[idle.id].label}: ${idle.model || '(no model)'}` : 'same as the main brain',
+      main: `${Where.label(brain.PRESETS[main.id].label, main.id, main.model)}: ${main.model || '(no model)'}`,
+      idle: brainCfg.idle ? `${Where.label(brain.PRESETS[idle.id].label, idle.id, idle.model)}: ${idle.model || '(no model)'}` : 'same as the main brain',
     },
   };
 });

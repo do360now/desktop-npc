@@ -31,7 +31,7 @@
 </head>
 <body>
   <h1>Ai-01's brain</h1>
-  <p>Pick the model that decides what Ai-01 says and does. Local models stay on this PC; cloud providers are sent your conversation, and camera frames if the camera is on.</p>
+  <p>Pick the model that decides what Ai-01 says and does. Local models stay on this PC; cloud providers are sent your conversation, and camera frames if the camera is on. An Ollama model with a cloud tag (a name ending in <code>:cloud</code> or <code>-cloud</code>) runs in Ollama's cloud, not on this PC.</p>
 
   <label for="provider">Provider</label>
   <select id="provider"></select>
@@ -45,6 +45,7 @@
     <button id="find" class="plain">Find models</button>
   </div>
   <datalist id="models"></datalist>
+  <div id="cloudWarn" class="warn" hidden>This is an Ollama cloud model: your conversation is sent to Ollama's cloud, and camera frames if the camera is on. It doesn't stay on this PC.</div>
 
   <div id="keyBlock">
     <label for="key">API key <small id="keyNote"></small></label>
@@ -81,6 +82,7 @@
     <button id="idleTest" class="plain">Test</button>
   </div>
   <div id="idleStatus"></div>
+  <script src="../core/where.js"></script>
   <script src="settings.js"></script>
 </body>
 </html>

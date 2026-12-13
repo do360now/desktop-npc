@@ -5,7 +5,13 @@ Notable changes to Ai-01. Each release has full notes in
 
 ## Unreleased
 
-Built into the 0.8.0 installer on 2026-12-13 (the version number was not bumped).
+- **Ollama cloud models are no longer called local.** A model whose tag is `cloud` or
+  ends in `-cloud` (for example `glm-5.2:cloud`) is sent to Ollama's cloud. The Brain
+  menu, Brain settings, the Activity window and Check my setup now say Cloud for that
+  model, and the Memory window warns that notes go to the cloud with it. Other Ollama
+  models are still local.
+
+Built into the 0.8.0 installer on 2026-12-13 (the version number was not bumped):
 
 - **Faster replies from local reasoning models.** The Local brain (llama.cpp, LM Studio
   and other servers) now asks for low reasoning effort
