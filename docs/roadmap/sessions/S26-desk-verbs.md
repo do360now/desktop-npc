@@ -176,10 +176,11 @@ on cmc's direct yes.
 
 ## Done when
 
-- [ ] `src/core/desk.js` with its tests.
-- [ ] `desk.json`, the Desk window and the tray submenu.
-- [ ] One showing offer, post or open; nothing opens without a yes; a yes never answers
+- [x] `src/core/desk.js` with its tests.
+- [x] `desk.json`, the Desk window and the tray submenu. (Written; not yet used by hand.)
+- [x] One showing offer, post or open; nothing opens without a yes; a yes never answers
       the offer that is not showing.
-- [ ] Hub text, brain replies and ticks cannot make an offer (tests and try-it step 6).
-- [ ] `PROMPT_VERSION` 12 with its fixture and assertion; README and CHANGELOG updated.
-- [ ] Try-it steps 1 to 9 reported pass, fail or untested, each with who saw it.
+- [x] Hub text, brain replies and ticks cannot make an offer (tests and try-it step 6).
+- [x] `PROMPT_VERSION` 12 with its fixture and assertion; README and CHANGELOG updated.
+- [x] Try-it steps 1 to 9 reported pass, fail or untested, each with who saw it: in the
+      [handoff](../handoffs/S26-desk-verbs.md). Steps 2 and 9 and the file dialog are untested.

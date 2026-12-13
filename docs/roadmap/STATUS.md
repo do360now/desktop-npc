@@ -1,6 +1,6 @@
 # Status
 
-**Next up:** [S26](sessions/S26-desk-verbs.md), desk verbs: open (in progress; the plan was agreed in the hub room `ai-01-desk-verbs-2026-12-13`, reviewed by Grok, Mistral Vibe and Neon). Still open from before: cmc's desk check of "While I was away" (S24 and S25 are done in code and tests; see the [S25 handoff](handoffs/S25-away-catchup.md), "For cmc"). 0.10.1 (`v0.10.1` at `142c7ae`, the Windows lock fix; installer of record `dist\v0.10.1-142c7ae\Ai-01-Setup-0.10.1.exe`, sha256 `8312036dfaed296c6b75e8077256b825c9c0bb084e5316fdb3d2ee02bf33c9fe`), 0.9.0 (`v0.9.0` at `06be7b5`) and 0.10.0 (`v0.10.0` at `98127d9`, with S24 and S25) are merged to `main` and tagged (2026-12-13, on cmc's word); installer uploads to itch.io are cmc's. The 0.10.0 installer of record is `dist\v0.10.0-98127d9\Ai-01-Setup-0.10.0.exe`, sha256 `316e81f1dfaaf2534c3828dc5065400bc95536089d8b8a1473ad6369d10166ac`. See the [S23 handoff](handoffs/S23-bugs-for-0.9.md). Desk trial of 2026-12-13 (one monitor): hub setup, build identity, courier hold, delivery and one attributed reply pass; first word, nothing-posted-before-yes and text `/clip` still open; two-monitor checks untested.
+**Next up:** cmc's checks of S26, desk verbs ("open notes"): done in code and tests on `roadmap`, not merged, no version yet; see the [S26 handoff](handoffs/S26-desk-verbs.md), "For cmc". Then 0.11.0 on cmc's word, and a session plan for quiet mode (DECISIONS.md, the draft order). Still open from before: cmc's desk check of "While I was away" (S24 and S25 are done in code and tests; see the [S25 handoff](handoffs/S25-away-catchup.md), "For cmc"). 0.10.1 (`v0.10.1` at `142c7ae`, the Windows lock fix; installer of record `dist\v0.10.1-142c7ae\Ai-01-Setup-0.10.1.exe`, sha256 `8312036dfaed296c6b75e8077256b825c9c0bb084e5316fdb3d2ee02bf33c9fe`), 0.9.0 (`v0.9.0` at `06be7b5`) and 0.10.0 (`v0.10.0` at `98127d9`, with S24 and S25) are merged to `main` and tagged (2026-12-13, on cmc's word); installer uploads to itch.io are cmc's. The 0.10.0 installer of record is `dist\v0.10.0-98127d9\Ai-01-Setup-0.10.0.exe`, sha256 `316e81f1dfaaf2534c3828dc5065400bc95536089d8b8a1473ad6369d10166ac`. See the [S23 handoff](handoffs/S23-bugs-for-0.9.md). Desk trial of 2026-12-13 (one monitor): hub setup, build identity, courier hold, delivery and one attributed reply pass; first word, nothing-posted-before-yes and text `/clip` still open; two-monitor checks untested.
 
 **M1 Reliable daily driver: done** (v0.4.0 on `roadmap`, 2026-12-12).
 
@@ -47,10 +47,11 @@ own row and the "Next up" line when it stops.
 | [S23](sessions/S23-bugs-for-0.9.md) | 0.9 | Bugs with a repro, version and commit | done (cmc's checks by eye and ear pending) | 2026-12-13 | claude-fable-5.2 (Fable-Windows) | [S23](handoffs/S23-bugs-for-0.9.md) |
 | [S24](sessions/S24-away-list.md) | after 0.9 | While I was away: the list | done (cmc's look at the tray pending) | 2026-12-13 | claude-fable-5.2 (Fable-Windows) | [S24](handoffs/S24-away-list.md) |
 | [S25](sessions/S25-away-catchup.md) | after 0.9 | While I was away: catch-up and the return cue | done (the return line not yet seen in the app) | 2026-12-13 | claude-fable-5.2 (Fable-Windows) | [S25](handoffs/S25-away-catchup.md) |
-| [S26](sessions/S26-desk-verbs.md) | 0.11.0 | Desk verbs: open | in progress | 2026-12-13 | claude-fable-5.2 (Fable-Windows) | |
+| [S26](sessions/S26-desk-verbs.md) | 0.11.0 | Desk verbs: open | done (the Desk window, the tray, the file dialog and the microphone are cmc's checks) | 2026-12-13 | claude-fable-5.2 (Fable-Windows) | [S26](handoffs/S26-desk-verbs.md) |
 
 ## Waiting on cmc
 
+- S26, desk verbs, from the branch in a test profile (`AI01_PROFILE=<a folder>`, `npm start`): tray > Desk > Desk settings..., add an app, a file and a folder through the dialog, tick them, "open <name>" typed and said. Never used by hand so far: the Desk window, the tray submenu, the file dialog (what does it return for a shortcut?), the microphone, and what a real model says to "open <an unticked name>". Then: merge, 0.11.0 and the tag, on your word.
 - 0.10.1: install `dist\v0.10.1-142c7ae\Ai-01-Setup-0.10.1.exe` and upload it to itch.io.
 - Typing after an unlock, on the installed 0.10.1: click Ai-01 to take the controls, press Enter, type. cmc said "it all works now" on the built version, but nobody saw which way typing was checked; the test profile's brain was offline, where a click retries the brain and does not take the controls.
 - The return line: lock or sleep, have a mention posted in a watched room meanwhile, come back. One line with the envelope? It has never been seen or heard in the app. If nothing is said, the Hub line in the tray should show the count.
@@ -125,7 +126,8 @@ own row and the "Next up" line when it stops.
 
 ## Found along the way (not scheduled)
 
-- Nine doctor tests fail on Linux only, on `main` since before 0.9 and on every commit since; they pass on Windows. Cause not found.
+- On Linux (Grok's run of `905cc53`, Node 22.21.1): 375 of 384 pass. One test fails, `unreachable hub: waiting, not crashing` (`hub.test.js:112`): the socket to `127.0.0.1:1` does not close within 3 s there. Eight tests in `doctor.test.js` are cancelled, not failed: `a slow brain fails the test reply within the limit` leaves a fetch pending and the seven after it never start. All pass on Windows. Not fixed.
+- Desk (S26): not tried on a real mapped network drive, on a Mac or on Linux. Room names in the tray's Hub submenu are not written with `&&`.
 - The Kokoro voice download prompt shows no licence text (the model and misaki are Apache-2.0).
 - A server set up as "Local: llama.cpp / LM Studio / other server" is always called local, also when its address is another machine.
 - The repair for a swallowed click on Windows (0.10.1, `watchSwallowedClicks`) has never fired: a UAC prompt did not hide the input window in cmc's run. Display sleep, Ctrl+Alt+Del and remote desktop were not tried.
