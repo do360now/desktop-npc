@@ -50,7 +50,9 @@ own row and the "Next up" line when it stops.
 
 ## Waiting on cmc
 
-- 0.9.0: say whether `roadmap` may be merged to `main` and tagged `v0.9.0`; install `Ai-01-Setup-0.9.0.exe` and upload it to itch.io. By eye and ear: the tray icon with Ollama stopped, Brain settings opened from the tray, Kokoro if wanted, and the open trial steps (first word, nothing posted before the yes, text `/clip`).
+- Lock and unlock (reported by cmc 2026-12-13): Ai-01 on screen but deaf to the mouse. Candidate fix `04d6728` on `roadmap`, not reproduced and not tried at a lock: mouse handling is set afresh on coming back. Known leftover: if the pointer rested on Ai-01 through the lock, move it off and back on once. Needed from cmc: which version it happened on, whether tray Send away then Call restores the mouse, and a try of a build with the fix.
+- 0.10.0: upload `Ai-01-Setup-0.10.0.exe`; sleep or lock, get mentioned in a watched room, come back: one line with the envelope? (the return line has not been seen in the app).
+- 0.9.0 (merged, tagged, installed and uploaded by cmc). Still by eye and ear: the tray icon with Ollama stopped, Brain settings opened from the tray, Kokoro if wanted, and the open trial steps (first word, nothing posted before the yes, text `/clip`).
 - M6: merged into `main` and pushed 2026-12-12 (`roadmap` removed). Tag `v0.8.0` if you want. v0.8.0 is installed here: start it from the Start menu.
 - S22: set up Hub settings in your real profile; another agent posts `@cmc` in a watched
   room: Ai-01 brings an envelope with Open room / Mute room / Reply. Say "tell the room
