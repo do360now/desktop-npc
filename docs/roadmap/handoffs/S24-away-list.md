@@ -9,7 +9,7 @@
 ## What I did
 
 - `src/core/awaylist.js` (ae71191, d3f2e21): per room one row { from, at, seq, reason,
-  count }, never text; add (ignores a seq at or below the room's latest), opened, seen,
+  unread seqs }, never text; add (ignores a seq at or below the room's latest), opened(room, upToSeq), seen,
   drop, prune, rows, total, data; label() for the tray row; openRoom() as the one
   awaited opened path.
 - `src/main.js`: `away.json` through jsonStore; fed in `onHubMessage` after the reason;
@@ -31,11 +31,13 @@
 
 ## Decisions I made
 
-- The cap is on the count (exact to 99, then "99+", a lower bound) and on rooms (50):
-  with one row per room and no text there is nothing else to cap.
+- What is new is kept as seqs per room (numbers only, at most 100; beyond that the count
+  reads "99+", a lower bound), and at most 50 rooms. Seqs, not a count, so "seen up to N"
+  can be said twice or late without clearing a later arrival (Astra's case).
+- Changing the hub address empties the list: another hub numbers differently.
 - A told notice counts until the room is opened or answered: told is not dealt with.
-- Opening or answering takes off what the row held at the click or at the offer; what
-  arrived after that stays new.
+- Opening or answering acknowledges up to the room's latest seq at the click or at the
+  offer; what arrived after that stays new.
 - A row with count 0 reads "(opened)" and stays until the next message or a mute.
 
 ## Found along the way

@@ -1687,7 +1687,7 @@ function awayMenu() {
   const total = away.total();
   const now = new Date();
   return {
-    label: total ? `While I was away (${AwayList.countText(total)})` : 'While I was away',
+    label: total ? `While I was away (${away.totalText()})` : 'While I was away',
     submenu: rows.length
       ? rows.map((row) => ({ label: AwayList.label(row, now), click: () => openHubRoom(row.room) }))
       : [{ label: 'Nothing yet', enabled: false }],
@@ -1697,7 +1697,7 @@ function awayMenu() {
 function hubMenu() {
   const rooms = Object.keys(hubCfg.rooms).sort();
   return {
-    label: `Hub: ${hubLabel()}${away.total() ? `, ${AwayList.countText(away.total())} waiting` : ''}`,
+    label: `Hub: ${hubLabel()}${away.total() ? `, ${away.totalText()} waiting` : ''}`,
     submenu: [
       { label: 'Hub settings...', click: openHub },
       awayMenu(),
@@ -1735,6 +1735,9 @@ ipcMain.handle('hub:save', (_e, form) => {
   if (form?.token !== undefined) saveKey('hub', String(form.token).trim());
   const next = normalizeHubCfg({ ...form, seq: hubCfg.seq });
   if (next.enabled && !Hub.wsUrl(next.url)) return { ok: false, message: 'That is not a hub address (for example http://192.168.1.71:3300).' };
+  // Another hub numbers its messages differently: the list and a pending snapshot from
+  // the old one mean nothing there.
+  if (next.url !== hubCfg.url) { away = AwayList.create(); awayAtOffer = null; saveAway(); }
   hubCfg = next;
   for (const room of Object.keys(hubCfg.rooms)) if (hubCfg.rooms[room].mute) hubGate.mute(room);
   pruneAway();

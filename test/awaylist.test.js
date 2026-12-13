@@ -26,7 +26,8 @@ test('no message text is kept, whatever is passed in', () => {
   list.add({ ...msg('r', 1), text: 'the blue notebook is on the desk', id: 'm1', to: ['cmc@web'] });
   const json = JSON.stringify(list.data());
   assert.ok(!json.includes('notebook'));
-  assert.deepEqual(Object.keys(list.data().rooms.r).sort(), ['at', 'count', 'from', 'reason', 'seq']);
+  assert.deepEqual(Object.keys(list.data().rooms.r).sort(), ['at', 'from', 'more', 'reason', 'seq', 'unread']);
+  assert.deepEqual(list.data().rooms.r.unread, [1]); // numbers only
 });
 
 test('the same message counts once: a seq at or below the latest is ignored', () => {
@@ -77,13 +78,22 @@ test('rooms with something new come first, then the newest', () => {
   assert.deepEqual(list.rows().map((r) => r.room), ['mid', 'old', 'new']);
 });
 
-test('the count stops at the cap and reads "and N more"', () => {
+test('past the cap the count is a lower bound and says so', () => {
   const list = Away.create();
   for (let i = 1; i <= 250; i++) list.add(msg('busy', i));
   const row = list.rows()[0];
-  assert.equal(row.count, Away.MAX_COUNT + 1);
+  assert.equal(row.count, Away.MAX_UNREAD);
+  assert.equal(row.more, true);
+  assert.equal(list.totalText(), '100+');
   const now = new Date(2026, 11, 13, 18, 0);
   assert.equal(Away.label({ ...row, at: new Date(2026, 11, 13, 9, 5).toISOString() }, now), 'busy: fable, 09:05, and 99+ more');
+  // an old snapshot acknowledged past the cap: a later arrival stays, exactly
+  const snapshot = list.seen('busy'); // 250
+  list.add(msg('busy', 251)); list.add(msg('busy', 252));
+  assert.equal(list.opened('busy', snapshot), true);
+  assert.deepEqual([list.rows()[0].count, list.rows()[0].more, list.totalText()], [2, false, '2']);
+  assert.equal(list.opened('busy', snapshot), false);
+  assert.equal(list.total(), 2);
 });
 
 test('only so many rooms are kept: the one heard from longest ago goes', () => {
@@ -134,6 +144,13 @@ test('away.json: a round trip through the store, and a corrupt file loads as emp
     assert.ok(rows.length <= 1);
     if (rows.length) assert.deepEqual([rows[0].room, rows[0].seq, rows[0].count], ['c', 3, 0]);
   }
+  // unread seqs from the file are checked too: numbers at or below the row's seq, no doubles
+  fs.writeFileSync(store.file, JSON.stringify({ rooms: { a: { seq: 9, unread: [7, 7, 'x', 12, -1, 9, { text: 'hi' }], more: true } } }));
+  {
+    const l = Away.create(store.load());
+    assert.deepEqual(l.data().rooms.a.unread, [7, 9]);
+    assert.equal(l.rows()[0].more, true);
+  }
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
@@ -179,20 +196,43 @@ test('a message that arrives while the room is being opened stays new', async ()
   assert.equal(fresh.total(), 1);
 });
 
-test('answering a room clears what was there when the reply was offered, not what came after', () => {
+test('acknowledging is up to a seq: twice, late or out of order never clears a later arrival', () => {
   // the plain case: offered for A, confirmed: nothing is left
   const plain = Away.create();
   plain.add(msg('r', 1));
-  const atOffer = plain.seen('r');
-  assert.equal(plain.opened('r', atOffer), true);
+  assert.equal(plain.opened('r', plain.seen('r')), true);
   assert.equal(plain.total(), 0);
+
   // the delayed yes: offered for A, B arrives during the 30 seconds, A is confirmed: B still waits
   const late = Away.create();
   late.add(msg('r', 1)); late.add(msg('r', 2));
-  const then = late.seen('r');
+  const atOffer = late.seen('r');
   late.add(msg('r', 3, { from: 'desktop-npc@workstation' }));
-  assert.equal(late.opened('r', then), true);
+  assert.equal(late.opened('r', atOffer), true);
   assert.deepEqual([late.total(), late.rows()[0].seq, late.rows()[0].from], [1, 3, 'desktop-npc@workstation']);
+
+  // two snapshots of the same state: reply offered, then Open room clicked, B arrives, the older reply succeeds
+  const twice = Away.create();
+  twice.add(msg('r', 10));
+  const offer = twice.seen('r');
+  const click = twice.seen('r');
+  assert.equal(twice.opened('r', click), true); // the click clears A
+  twice.add(msg('r', 11)); // B
+  assert.equal(twice.opened('r', offer), false); // the reply lands: B must stay
+  assert.equal(twice.total(), 1);
+  // the other order: the reply first, then the click's snapshot
+  const other = Away.create();
+  other.add(msg('r', 10));
+  const o2 = other.seen('r'), c2 = other.seen('r');
+  assert.equal(other.opened('r', o2), true);
+  other.add(msg('r', 11));
+  assert.equal(other.opened('r', c2), false);
+  assert.equal(other.total(), 1);
+  // the same snapshot acknowledged twice
+  assert.equal(other.opened('r', 11), true);
+  assert.equal(other.opened('r', 11), false);
+  assert.equal(other.total(), 0);
+
   // no row when the reply was offered (cmc wrote first), a message arrives, the reply is confirmed
   const none = Away.create();
   const before = none.seen('r');

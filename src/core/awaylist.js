@@ -1,35 +1,44 @@
-// "While I was away" (S24): per watched room, who last addressed the user and how many
-// notices arrived since the user last opened that room. It outlives the bubble and a
-// restart (away.json). It never holds message text: only the room, the sender, the
-// time, the sequence number and why it counted.
+// "While I was away" (S24): per watched room, who last addressed the user and which
+// notices are still new since the user last opened or answered that room. It outlives
+// the bubble and a restart (away.json). It never holds message text: only the room, the
+// sender, the time, why it counted, and sequence numbers.
+//
+// What is new is kept as sequence numbers, not as a count, so that "the user has seen
+// everything up to seq N" can be said twice, or late, without taking off a message that
+// arrived after N.
 // Loads with a <script> tag and with require().
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();
   else root.NpcAwayList = factory();
 })(typeof self !== 'undefined' ? self : this, function () {
   const MAX_ROOMS = 50; // rows kept; the room heard from longest ago goes first
-  const MAX_COUNT = 99; // counted exactly up to here, then shown as "99+"
+  const MAX_UNREAD = 100; // new notices remembered per room; older ones become "+"
   const REASONS = ['mention', 'reply', 'question', 'handoff', 'everything'];
   const short = (s, n) => String(s == null ? '' : s).replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, n);
+  const isSeq = (n) => Number.isFinite(n) && n >= 0;
 
   // One row, checked: from a message, or from the file. null when it isn't one.
   function cleanRow(r) {
     if (!r || typeof r !== 'object') return null;
     const seq = Number(r.seq);
-    if (!Number.isFinite(seq) || seq < 0) return null;
+    if (!isSeq(seq)) return null;
     const at = Date.parse(r.at);
+    const unread = Array.isArray(r.unread)
+      ? [...new Set(r.unread.map(Number).filter((n) => isSeq(n) && n <= seq))].sort((a, b) => a - b).slice(-MAX_UNREAD)
+      : [];
     return {
       from: short(r.from, 80),
       at: Number.isFinite(at) ? new Date(at).toISOString() : '',
       seq,
       reason: REASONS.includes(r.reason) ? r.reason : 'mention',
-      count: Math.max(0, Math.min(MAX_COUNT + 1, Math.floor(Number(r.count)) || 0)),
+      unread, // seqs of the notices still new, oldest first
+      more: Boolean(r.more) && unread.length > 0, // older new ones fell off the cap
     };
   }
 
   // savedData: what data() returned earlier (read back from away.json), or anything at all.
   function create(savedData) {
-    const rooms = new Map(); // room -> { from, at, seq, reason, count }
+    const rooms = new Map(); // room -> row
     const saved = savedData && typeof savedData === 'object' && savedData.rooms && typeof savedData.rooms === 'object' && !Array.isArray(savedData.rooms) ? savedData.rooms : {};
     for (const [room, r] of Object.entries(saved)) {
       const row = cleanRow(r);
@@ -37,42 +46,45 @@
     }
 
     // item: { room, from, at (the message's created_at), seq, reason }. True when the
-    // list changed. A seq at or below the latest one recorded for the room was counted
+    // list changed. A seq at or below the latest one recorded for the room was taken in
     // already (the hub replays after a crash or a reconnect): ignored.
     function add(item) {
       if (!item || typeof item.room !== 'string' || !item.room || short(item.room, 120) !== item.room) return false;
-      const next = cleanRow({ ...item, count: 1 });
+      const next = cleanRow(item);
       if (!next) return false;
       const row = rooms.get(item.room);
       if (row && next.seq <= row.seq) return false;
-      next.count = Math.min(MAX_COUNT + 1, (row ? row.count : 0) + 1);
+      next.unread = [...(row ? row.unread : []), next.seq];
+      next.more = Boolean(row && row.more);
+      if (next.unread.length > MAX_UNREAD) { next.unread = next.unread.slice(-MAX_UNREAD); next.more = true; }
       rooms.delete(item.room); // re-inserted last: the newest room is the last key
       rooms.set(item.room, next);
       while (rooms.size > MAX_ROOMS) rooms.delete(rooms.keys().next().value);
       return true;
     }
 
-    // The user opened the room: nothing is new there any more. The row stays, with the
-    // latest sender, until the next message or until the room is dropped.
-    // seenThen: what seen(room) returned when the user asked for the room or was offered
-    // their reply to it. What arrived after that (while the browser started, or during
-    // the 30 seconds a reply waits for its yes) is still new: only what was there then is
-    // taken off. null: there was no row then, so nothing is taken off. Left out:
-    // everything is.
-    function opened(room, seenThen) {
-      const row = rooms.get(room);
-      if (!row || !row.count) return false;
-      const then = seenThen === null ? { seq: -1, count: 0 } : seenThen;
-      const stillNew = then && row.seq > then.seq ? Math.max(0, row.count - then.count) : 0;
-      if (stillNew === row.count) return false;
-      row.count = stillNew;
-      return true;
-    }
-
-    // The row as it is now, to hand back to opened() once the room has been shown.
+    // The latest seq the list has for the room now, or null: what the user is looking at
+    // when they click Open room or are offered their reply. Hand it back to opened().
     function seen(room) {
       const row = rooms.get(room);
-      return row ? { seq: row.seq, count: row.count } : null;
+      return row ? row.seq : null;
+    }
+
+    // The user has seen the room up to upToSeq (from seen(), taken at the click or at the
+    // offer): those notices are no longer new. Anything that arrived after it stays.
+    // Saying it twice, or late, changes nothing more. null: nothing was listed then, so
+    // nothing is taken off. Left out: everything is. True when the list changed.
+    // The row stays, with the latest sender, until the next message or a drop.
+    function opened(room, upToSeq) {
+      const row = rooms.get(room);
+      if (!row || !row.unread.length) return false;
+      const upTo = upToSeq === undefined ? Infinity : upToSeq === null ? -1 : Number(upToSeq);
+      const left = row.unread.filter((n) => n > upTo);
+      if (left.length === row.unread.length) return false;
+      row.unread = left;
+      // what fell off the cap is older than everything kept, so it has been seen too
+      row.more = false;
+      return true;
     }
 
     // The room is muted or no longer watched.
@@ -86,16 +98,19 @@
       return changed;
     }
 
-    // Rooms with something new first, then the most recent message first.
+    // { room, from, at, seq, reason, count, more }: rooms with something new first, then
+    // the most recent message first. count is exact unless more is set (then "at least").
     function rows() {
-      return [...rooms.entries()].map(([room, r]) => ({ room, ...r }))
+      return [...rooms.entries()].map(([room, r]) => ({ room, from: r.from, at: r.at, seq: r.seq, reason: r.reason, count: r.unread.length, more: r.more }))
         .sort((a, b) => (b.count > 0) - (a.count > 0) || b.seq - a.seq);
     }
 
-    const total = () => [...rooms.values()].reduce((n, r) => n + r.count, 0);
-    const data = () => ({ rooms: Object.fromEntries([...rooms.entries()].map(([room, r]) => [room, { ...r }])) });
+    const total = () => [...rooms.values()].reduce((n, r) => n + r.unread.length, 0);
+    // "3", or "103+" when some room has more than it remembers
+    const totalText = () => `${total()}${[...rooms.values()].some((r) => r.more) ? '+' : ''}`;
+    const data = () => ({ rooms: Object.fromEntries([...rooms.entries()].map(([room, r]) => [room, { ...r, unread: [...r.unread] }])) });
 
-    return { add, opened, seen, drop, prune, rows, total, data };
+    return { add, seen, opened, drop, prune, rows, total, totalText, data };
   }
 
   // 'guest-fable@guest' -> 'fable'
@@ -111,23 +126,21 @@
     return `${d.getDate()} ${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][d.getMonth()]}`;
   }
 
-  // How many notices, for the tray: exact up to the cap, then "99+".
-  const countText = (n) => (n > MAX_COUNT ? `${MAX_COUNT}+` : String(n));
-  const moreText = (count) => (count > MAX_COUNT ? `${MAX_COUNT}+` : String(count - 1));
-
   // The tray row: "ai-01-roadmap: fable, 14:05, and 2 more" · "...: fable, 14:05 (opened)"
+  // row: one of rows().
   function label(row, now = new Date()) {
     const parts = [who(row.from), when(row.at, now)].filter(Boolean).join(', ');
     if (!row.count) return `${row.room}: ${parts} (opened)`;
-    return `${row.room}: ${parts}${row.count > 1 ? `, and ${moreText(row.count)} more` : ''}`;
+    const more = row.count - 1;
+    return `${row.room}: ${parts}${more > 0 || row.more ? `, and ${more}${row.more ? '+' : ''} more` : ''}`;
   }
 
   // The one way a room gets opened, from the envelope's chip or from the tray: open(url)
-  // is awaited, and the room counts as opened only when that worked. Resolves true or
-  // false; never throws.
+  // is awaited, and the room counts as opened only when that worked, and only up to what
+  // the list held at the click. Resolves true or false; never throws.
   async function openRoom(list, room, url, open) {
     if (!url) return false;
-    const atClick = list.seen(room); // a message that arrives while the browser starts stays new (null: no row yet)
+    const atClick = list.seen(room); // a message that arrives while the browser starts stays new
     try {
       await open(url);
     } catch {
@@ -137,5 +150,5 @@
     return true;
   }
 
-  return { MAX_ROOMS, MAX_COUNT, create, who, when, countText, label, openRoom };
+  return { MAX_ROOMS, MAX_UNREAD, create, who, when, label, openRoom };
 });
