@@ -53,6 +53,7 @@ own row and the "Next up" line when it stops.
 
 ## Waiting on cmc
 
+- Linux: try the probe `.deb` on another Ubuntu machine (not a release, none of S29's fixes); where it is and how: [S29 probe](handoffs/S29-linux-probe.md). The S29 plan is a draft in `ai-01-roadmap` (#7657), with five questions for you.
 - Quiet mode drafts: kept on `roadmap` for review (cmc, 2026-12-13); the four questions in S27 are still open
 - Quiet mode, before S27 starts: the four questions at the end of `sessions/S27-quiet-mode.md` (is it next; sound while quiet; what happens when the timer ends; the lengths).
 - S26, desk verbs, from the branch in a test profile (`AI01_PROFILE=<a folder>`, `npm start`): tray > Desk > Desk settings..., add an app, a file and a folder through the dialog, tick them, "open <name>" typed and said. Never used by hand so far: the Desk window, the tray submenu, the file dialog (what does it return for a shortcut?), the microphone, and what a real model says to "open <an unticked name>". Then: merge, 0.11.0 and the tag, on your word.
