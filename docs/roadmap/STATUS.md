@@ -1,6 +1,6 @@
 # Status
 
-**Next up:** S25 ("While I was away", catch-up and the return cue), implementer Fable-Windows. S24 is done ([handoff](handoffs/S24-away-list.md)). 0.9.0 is commit `06be7b5` on `roadmap`, waiting for cmc's word to merge to `main` and tag `v0.9.0`; see the [S23 handoff](handoffs/S23-bugs-for-0.9.md). Desk trial of 2026-12-13 (one monitor): hub setup, build identity, courier hold, delivery and one attributed reply pass; first word, nothing-posted-before-yes and text `/clip` still open; two-monitor checks untested.
+**Next up:** cmc's desk check of "While I was away" (S24 and S25 are done in code and tests; see the [S25 handoff](handoffs/S25-away-catchup.md), "For cmc"), then a session plan for desk verbs (DECISIONS.md, "After M6"). 0.9.0 is commit `06be7b5` on `roadmap`, waiting for cmc's word to merge to `main` and tag `v0.9.0`; see the [S23 handoff](handoffs/S23-bugs-for-0.9.md). Desk trial of 2026-12-13 (one monitor): hub setup, build identity, courier hold, delivery and one attributed reply pass; first word, nothing-posted-before-yes and text `/clip` still open; two-monitor checks untested.
 
 **M1 Reliable daily driver: done** (v0.4.0 on `roadmap`, 2026-12-12).
 
@@ -46,7 +46,7 @@ own row and the "Next up" line when it stops.
 | [S22](sessions/S22-courier.md) | M6 | Courier: messages from agents (closes M6) | done (cmc's voice check pending) | 2026-12-12 | claude-opus-5.5 | [S22](handoffs/S22-courier.md) |
 | [S23](sessions/S23-bugs-for-0.9.md) | 0.9 | Bugs with a repro, version and commit | done (cmc's checks by eye and ear pending) | 2026-12-13 | claude-fable-5.2 (Fable-Windows) | [S23](handoffs/S23-bugs-for-0.9.md) |
 | [S24](sessions/S24-away-list.md) | after 0.9 | While I was away: the list | done (cmc's look at the tray pending) | 2026-12-13 | claude-fable-5.2 (Fable-Windows) | [S24](handoffs/S24-away-list.md) |
-| [S25](sessions/S25-away-catchup.md) | after 0.9 | While I was away: catch-up and the return cue | in progress | 2026-12-13 | claude-fable-5.2 (Fable-Windows) | |
+| [S25](sessions/S25-away-catchup.md) | after 0.9 | While I was away: catch-up and the return cue | done (the return line not yet seen in the app) | 2026-12-13 | claude-fable-5.2 (Fable-Windows) | [S25](handoffs/S25-away-catchup.md) |
 
 ## Waiting on cmc
 
