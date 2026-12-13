@@ -5,6 +5,10 @@ Notable changes to Ai-01. Each release has full notes in
 
 ## Unreleased
 
+- Fixed (not yet confirmed at the desk): after locking and unlocking Windows, Ai-01
+  could stay on screen but ignore the mouse, so it could not be dragged or typed to.
+  The mouse handling is now set afresh when you come back.
+
 ## 0.10.0 (2026-12-13)
 
 - **While I was away.** The tray's Hub menu lists each watched room that had something

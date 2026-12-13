@@ -722,7 +722,8 @@ function pushPrefs() {
 // The overlay ignores the mouse but still receives movement, so the page can tell
 // when the pointer is over Ai-01 and ask for clicks. Windows can drop that
 // forwarding when a window is hidden or loses its place, so it is set afresh
-// (off, then on) each time Ai-01 arrives or leaves.
+// (off, then on) each time Ai-01 arrives or leaves, and when the user comes back
+// from a lock, sleep or a long idle.
 function armClickThrough() {
   if (!overlay) return;
   overlay.setIgnoreMouseEvents(false);
@@ -935,7 +936,9 @@ function refreshTray() {
 }
 
 // ---- IPC ----
+let clickAsks = 0; // how often the page asked for clicks or gave them up: a sign the mouse reaches it
 ipcMain.on('npc:click-through', (_e, on) => {
+  clickAsks++;
   if (!overlay) return;
   if (on) overlay.setIgnoreMouseEvents(true, { forward: true });
   else overlay.setIgnoreMouseEvents(false);
@@ -1806,6 +1809,16 @@ function applyPresence(change) {
   const wasAway = lastPresence === 'away';
   lastPresence = change.state;
   if (change.state === 'away') return;
+  // After a lock or sleep Windows can leave the overlay deaf to the mouse (the forwarding
+  // armClickThrough sets is lost with the desktop): set it afresh, and once more when the
+  // desktop has had time to come back. The second time only if the page has not asked
+  // for or given up clicks in between: then the mouse is working, and arming again
+  // would take the clicks away from under a pointer that is already on Ai-01.
+  if (wasAway && present && !(ducked && !duckOverride)) {
+    armClickThrough();
+    const asked = clickAsks;
+    setTimeout(() => { if (present && !(ducked && !duckOverride) && clickAsks === asked) armClickThrough(); }, 2000);
+  }
   const liveDue = hubGate.held() > 0;
   pumpHub(); // what waited while the user was away
   if (wasAway) { returnedAt = Date.now(); tellReturn(liveDue); } // S25: and one line about what was caught up on
