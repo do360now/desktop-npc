@@ -738,7 +738,7 @@ function armClickThrough() {
 // Showing or re-arming the overlay does not bring the input window back; a change of
 // size does. So: one pixel shorter and back.
 function wakeOverlayInput() {
-  if (MAC || !overlay) return;
+  if (process.platform !== 'win32' || !overlay) return;
   const b = overlay.getBounds();
   overlay.setBounds({ ...b, height: b.height - 1 });
   overlay.setBounds(b);
@@ -1857,7 +1857,7 @@ function screenLocked() {
 
 function watchPresence() {
   powerMonitor.on('lock-screen', () => applyPresence(presence.lock()));
-  powerMonitor.on('unlock-screen', () => { applyPresence(presence.unlock()); wakeOverlayInputSoon(); });
+  powerMonitor.on('unlock-screen', () => applyPresence(presence.unlock())); // leaving away wakes the overlay's input
   powerMonitor.on('suspend', () => applyPresence(presence.suspend()));
   // Windows often locks on waking: wait a moment, so Ai-01 doesn't greet a lock screen.
   powerMonitor.on('resume', () => setTimeout(() => {
