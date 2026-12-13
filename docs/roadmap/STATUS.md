@@ -1,6 +1,6 @@
 # Status
 
-**Next up:** paused by cmc (2026-12-12). Everything is merged into `main` and pushed; v0.8.0 installed on cmc's PC. When resuming: pick parked ideas (DECISIONS.md) or a new brainstorm, see the [post-S22 wrap-up](handoffs/post-S22-wrap-up.md). S06 still waits on GitHub billing.
+**Next up:** S23 (bugs for 0.9), implementer Fable-Windows. Desk trial started 2026-12-13 on one monitor: hub setup pass, build identity pass (installed src equals 659bf13), courier hold, delivery and one attributed reply pass; first word, nothing-posted-before-yes, text `/clip` and the idle-brain form not yet run; two-monitor checks untested. Decisions: [DECISIONS.md](DECISIONS.md), "After M6".
 
 **M1 Reliable daily driver: done** (v0.4.0 on `roadmap`, 2026-12-12).
 
@@ -25,7 +25,7 @@ own row and the "Next up" line when it stops.
 | [S03](sessions/S03-first-word.md) | M1 | Clipped first word | done | 2026-12-12 | mistral-vibe | [S03](handoffs/S03-first-word.md) |
 | [S04](sessions/S04-memory-and-backoff.md) | M1 | Tick memory hygiene and error circuit breaker (closes M1) | done | 2026-12-12 | claude-opus-5.5 | [S04](handoffs/S04-memory-and-backoff.md) |
 | [S05](sessions/S05-doctor-first-run.md) | M2 | Setup check and first-run brain setup | done | 2026-12-12 | mistral-vibe | [S05-2](handoffs/S05-doctor-first-run-2.md) |
-| [S06](sessions/S06-release-pipeline.md) | M2 | Release pipeline | blocked on cmc: GitHub billing lock, then re-run release | 2026-12-12 | claude-opus-5.5 | [S06-2](handoffs/S06-release-pipeline-2.md) |
+| [S06](sessions/S06-release-pipeline.md) | M2 | Release pipeline | dropped (cmc, 2026-12-13: no GitHub Actions; builds and tags are local, installers on itch.io) | 2026-12-12 | claude-opus-5.5 | [S06-2](handoffs/S06-release-pipeline-2.md) |
 | [S07](sessions/S07-helloai-page.md) | M2 | helloai.com page (closes M2) | done | 2026-12-12 | claude-opus-5.5 | [S07](handoffs/S07-helloai-page.md) |
 | [S08](sessions/S08-idle-pause-clock.md) | M3 | Idle and lock pause, welcome back, clock | done | 2026-12-12 | mistral-vibe | [S08-2](handoffs/S08-idle-pause-clock-2.md) |
 | [S09](sessions/S09-camera-honesty.md) | M3 | Camera only on change, honest labels, /look and /clip | done (camera checks are cmc's) | 2026-12-12 | claude-opus-5.5 | [S09](handoffs/S09-camera-honesty.md) |
@@ -44,6 +44,7 @@ own row and the "Next up" line when it stops.
 | [S20b](sessions/S20b-detailed-pixels.md) | M6 | Detailed pixel Ai-01 (64×80) and a smooth entrance (cmc's request) | done (cmc's 125/150% look pending) | 2026-12-12 | claude-opus-5.5 | [S20b](handoffs/S20b-detailed-pixels.md) |
 | [S21](sessions/S21-hub-connection.md) | M6 | Hub connection | done (cmc's Hub window check pending) | 2026-12-12 | claude-opus-5.5 | [S21](handoffs/S21-hub-connection.md) |
 | [S22](sessions/S22-courier.md) | M6 | Courier: messages from agents (closes M6) | done (cmc's voice check pending) | 2026-12-12 | claude-opus-5.5 | [S22](handoffs/S22-courier.md) |
+| [S23](sessions/S23-bugs-for-0.9.md) | 0.9 | Bugs with a repro, version and commit | in progress | 2026-12-13 | claude-fable-5.2 (Fable-Windows) | |
 
 ## Waiting on cmc
 

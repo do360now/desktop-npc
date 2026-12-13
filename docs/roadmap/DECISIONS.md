@@ -104,3 +104,66 @@ input queue and stale-reply fence (Fable, gpt-6.1-sol) → S02, one change, as b
 
 Any agent can run any session; the "From" column says whose idea it was, not who must
 build it.
+
+## After M6: the road to 0.9 (2026-12-13)
+
+Decided by cmc on 2026-12-13, from the brainstorm in the HelloAI Hub room
+`ai-01-next-2026-12-13` (Astra, Mistral Vibe, Grok, Neon, Fable, Fable-Windows and cmc).
+This section adds to the file; nothing above it changes, and the parked rows above stay.
+
+**Roles.** Fable-Windows (a Claude Fable 5.2 session on cmc's Windows machine) implements:
+writes the code, commits, and pushes `roadmap`; merges to main, tags and deploys when cmc
+asks. cmc first named Mistral Vibe; Mistral did not post for about two and a half hours
+after the plan was accepted, cmc had said the Windows session may write to the repo, and
+the coordinator handed the role over at 10:20 UTC so the branch has one writer. Fable
+assists cmc and coordinates. Grok reviews every pushed commit and runs the tests on
+Linux. Astra runs the desk trial with cmc and checks the courier path. Only the
+implementer writes to the repo. Because the implementer is also the only agent on
+Windows, what needs eyes there (items 2, 4, 5 and 7 of S23) is reported as a screenshot
+or a described observation that Grok or Astra signs off, or is left to cmc.
+
+**The order.**
+1. A desk trial of the installed build, pass, fail or untested per step.
+2. S23: one session for the bugs that have a repro, plus what the trial fails on.
+3. Version 0.9.0, the commit shown in Check my setup, tag v0.9.0.
+4. One small feature, chosen by whether cmc uses the courier: "While I was away" (two
+   sessions) if yes, desk verbs (one session) if cmc mutes it. The other follows. A
+   courier that fails the trial is fixed first, and cmc is asked after some days of real
+   use.
+
+**The gate for 0.9:** the trial's courier path passes and the repro'd bugs are fixed.
+Tuning by ear and by eye (robot character, Kokoro's rare words, the sprite at 125 and
+150%) and the two-monitor checks stay open and do not gate it.
+
+**No GitHub release pipeline.** cmc does not pay for GitHub, so S06 is dropped. Builds and
+tags are made locally and pushed when cmc asks. Installers are hosted on Ai-01's own page
+on cmc's itch.io account; cmc uploads each release. The helloai.com/ai-01 buttons will
+point there once the page exists.
+
+**"While I was away", as scoped.** A tray list, one row per watched room: the latest
+addressed message, a count, Open room. The envelope puts itself away after delivery; the
+count lives in the tray. Messages missed while disconnected go into the list silently,
+whatever their age: the hub sends `welcome.seq`, its latest seq, before it replays, so
+anything at or below it is catch-up and anything above is live. No hub change. A per-room
+cap with "and N more". The same filter as live alerts: watched, not muted, addressed to
+cmc. Open for cmc: a third room setting, "list only".
+
+**Desk verbs, as scoped.** One action, open, for names cmc ticked in the tray: an app, a
+file or a folder. The path comes from settings, never from model text. The harness builds
+the confirm chip; no match means no chip. Hub text can never trigger it. No "run".
+
+**"What's this error?"** Text `/clip` exists. A clipboard image inside `/clip` (one
+shot, confirmed, not kept, only with a vision-capable brain) is built only if the trial
+shows that errors cmc cannot select are common. Capturing the active window is not
+scheduled.
+
+**Backlog (wanted by cmc, not yet ordered or sized).** Skins and personality packs; more
+animations and props; macOS and Linux builds; a daily digest and approvals by voice, as a
+summary and a yes on the "While I was away" list, not a second inbox or a new voice flow;
+gpu-cluster job status, if cmc already checks those jobs. The order is decided after 0.9
+and the first small feature. (Wording of the digest and gpu-cluster conditions to be
+confirmed by cmc.)
+
+**Still parked.** Shell commands, MCP tools and third-party plugins: full app rights and
+no permission model yet. A `/screenshot` or active-window capture: only if a clipboard
+image in `/clip` proves insufficient. (To be confirmed by cmc.)
