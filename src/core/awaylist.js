@@ -54,11 +54,25 @@
 
     // The user opened the room: nothing is new there any more. The row stays, with the
     // latest sender, until the next message or until the room is dropped.
-    function opened(room) {
+    // seenThen: what seen(room) returned when the user asked for the room or was offered
+    // their reply to it. What arrived after that (while the browser started, or during
+    // the 30 seconds a reply waits for its yes) is still new: only what was there then is
+    // taken off. null: there was no row then, so nothing is taken off. Left out:
+    // everything is.
+    function opened(room, seenThen) {
       const row = rooms.get(room);
       if (!row || !row.count) return false;
-      row.count = 0;
+      const then = seenThen === null ? { seq: -1, count: 0 } : seenThen;
+      const stillNew = then && row.seq > then.seq ? Math.max(0, row.count - then.count) : 0;
+      if (stillNew === row.count) return false;
+      row.count = stillNew;
       return true;
+    }
+
+    // The row as it is now, to hand back to opened() once the room has been shown.
+    function seen(room) {
+      const row = rooms.get(room);
+      return row ? { seq: row.seq, count: row.count } : null;
     }
 
     // The room is muted or no longer watched.
@@ -81,7 +95,7 @@
     const total = () => [...rooms.values()].reduce((n, r) => n + r.count, 0);
     const data = () => ({ rooms: Object.fromEntries([...rooms.entries()].map(([room, r]) => [room, { ...r }])) });
 
-    return { add, opened, drop, prune, rows, total, data };
+    return { add, opened, seen, drop, prune, rows, total, data };
   }
 
   // 'guest-fable@guest' -> 'fable'
@@ -113,12 +127,13 @@
   // false; never throws.
   async function openRoom(list, room, url, open) {
     if (!url) return false;
+    const atClick = list.seen(room); // a message that arrives while the browser starts stays new (null: no row yet)
     try {
       await open(url);
     } catch {
       return false;
     }
-    list.opened(room);
+    list.opened(room, atClick);
     return true;
   }
 

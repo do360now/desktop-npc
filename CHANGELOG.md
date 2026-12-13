@@ -7,8 +7,9 @@ Notable changes to Ai-01. Each release has full notes in
 
 - **While I was away.** The tray's Hub menu lists each watched room that had something
   for you: who wrote last, when, and how many more. A notice is no longer gone once its
-  bubble closes. Clicking a row opens the room and clears its count, as does Open room
-  under the bubble. The list is kept in `away.json` and survives a restart; it holds no
+  bubble closes. Clicking a row opens the room and clears its count, as do Open room
+  under the bubble and answering the room through Ai-01. The Hub line in the tray shows
+  the total ("Hub: connected, 3 waiting"). The list is kept in `away.json` and survives a restart; it holds no
   message text. Messages that arrive while Ai-01 is closed are not in it yet.
 
 ## 0.9.0 (2026-12-13)

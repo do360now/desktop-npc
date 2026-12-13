@@ -1499,6 +1499,7 @@ const hubConfirm = Courier.createConfirm(); // S22: one answer waiting for the u
 let awayStore = null;
 let away = AwayList.create();
 const saveAway = () => awayStore?.save(away.data());
+let awayAtOffer = null; // { id, seen }: the room's row when the pending reply was offered
 
 function loadHubCfg() {
   hubStore = jsonStore(path.join(app.getPath('userData'), 'hub.json'), HUB_DEFAULTS);
@@ -1606,6 +1607,8 @@ function offerPost(room, text) {
   const name = Courier.findRoom(room, hubRoomNames());
   if (!name) return { error: hubRoomNames().length ? "Which room? Say or type its name, for example /reply ai-01-roadmap thanks." : "I'm not watching any hub room. Choose some in Hub settings." };
   const offer = hubConfirm.propose({ room: name, text: Courier.format(hubCfg.me, String(text).slice(0, Courier.MAX_CHARS)) });
+  // what the away list held for the room now: that is what the user is answering (S24)
+  awayAtOffer = { id: offer.id, seen: away.seen(name) };
   return { id: offer.id, room: offer.room, text: offer.text, until: offer.until };
 }
 
@@ -1655,6 +1658,9 @@ ipcMain.handle('hub:post', async (_e, id) => {
   if (!offer) return { ok: false, say: "That one isn't waiting any more (cancelled, replaced or 30 seconds passed), so I didn't post it." };
   if (!hub || hubState.state !== 'connected') return { ok: false, say: "I couldn't reach the hub, so nothing was posted." };
   const r = await postToHub(offer.room, offer.text);
+  // An answered room is a seen room, up to what was there when the reply was offered;
+  // a message that came in during the 30 seconds still counts.
+  if (r.ok && awayAtOffer?.id === offer.id && away.opened(offer.room, awayAtOffer.seen)) { saveAway(); refreshTray(); }
   return r.ok ? { ok: true, say: `Posted to ${offer.room}.` } : { ok: false, say: `The hub didn't take it, so nothing was posted to ${offer.room}.` };
 });
 ipcMain.handle('hub:cancel', (_e, id) => hubConfirm.cancel(String(id)));
@@ -1691,7 +1697,7 @@ function awayMenu() {
 function hubMenu() {
   const rooms = Object.keys(hubCfg.rooms).sort();
   return {
-    label: `Hub: ${hubLabel()}`,
+    label: `Hub: ${hubLabel()}${away.total() ? `, ${AwayList.countText(away.total())} waiting` : ''}`,
     submenu: [
       { label: 'Hub settings...', click: openHub },
       awayMenu(),

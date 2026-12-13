@@ -154,3 +154,50 @@ test('a room counts as opened only when the open worked, whoever asked', async (
   assert.deepEqual(opened, ['http://hub/c/r', 'http://hub/c/r']);
   assert.equal(list.rows()[0].count, 0);
 });
+
+test('a message that arrives while the room is being opened stays new', async () => {
+  const list = Away.create();
+  list.add(msg('r', 1)); list.add(msg('r', 2));
+  let release;
+  const pending = Away.openRoom(list, 'r', 'http://hub/c/r', () => new Promise((resolve) => { release = resolve; }));
+  await Promise.resolve();
+  list.add(msg('r', 3, { from: 'desktop-npc@workstation' })); // arrives after the click, before the browser is up
+  release();
+  assert.equal(await pending, true);
+  assert.equal(list.total(), 1);
+  assert.deepEqual([list.rows()[0].seq, list.rows()[0].count, list.rows()[0].from], [3, 1, 'desktop-npc@workstation']);
+  // nothing arrived meanwhile: everything is cleared, as before
+  assert.equal(await Away.openRoom(list, 'r', 'http://hub/c/r', async () => {}), true);
+  assert.equal(list.total(), 0);
+  // a room with no row yet, opened from the chip, then a first message during the open
+  const fresh = Away.create();
+  const p2 = Away.openRoom(fresh, 'q', 'http://hub/c/q', () => new Promise((resolve) => { release = resolve; }));
+  await Promise.resolve();
+  fresh.add(msg('q', 9));
+  release();
+  await p2;
+  assert.equal(fresh.total(), 1);
+});
+
+test('answering a room clears what was there when the reply was offered, not what came after', () => {
+  // the plain case: offered for A, confirmed: nothing is left
+  const plain = Away.create();
+  plain.add(msg('r', 1));
+  const atOffer = plain.seen('r');
+  assert.equal(plain.opened('r', atOffer), true);
+  assert.equal(plain.total(), 0);
+  // the delayed yes: offered for A, B arrives during the 30 seconds, A is confirmed: B still waits
+  const late = Away.create();
+  late.add(msg('r', 1)); late.add(msg('r', 2));
+  const then = late.seen('r');
+  late.add(msg('r', 3, { from: 'desktop-npc@workstation' }));
+  assert.equal(late.opened('r', then), true);
+  assert.deepEqual([late.total(), late.rows()[0].seq, late.rows()[0].from], [1, 3, 'desktop-npc@workstation']);
+  // no row when the reply was offered (cmc wrote first), a message arrives, the reply is confirmed
+  const none = Away.create();
+  const before = none.seen('r');
+  assert.equal(before, null);
+  none.add(msg('r', 5));
+  assert.equal(none.opened('r', before), false);
+  assert.equal(none.total(), 1);
+});
