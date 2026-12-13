@@ -5,6 +5,17 @@ Notable changes to Ai-01. Each release has full notes in
 
 ## Unreleased
 
+- **Desk: "open notes".** Add apps, files and folders under Desk in the tray (20 at
+  most), name them and tick the ones in use. Type or say "open" and the name: Ai-01
+  asks "Open Notes?" with the path in the bubble, and opens it on your click or a yes
+  within 30 seconds. It opens only what you ticked, only as it is (no arguments, no
+  commands, no web addresses, no network shares), and only when you asked: a hub
+  message, a reminder or the model cannot make it offer anything. The list is kept in
+  `desk.json` and is never sent to the brain or the hub.
+- Fixed: a "yes" could still answer an offer to post to a hub room after another
+  bubble had replaced it on the screen. An offer now ends the moment its bubble is no
+  longer the one showing, and Ai-01's own idle thoughts stay quiet while an offer shows.
+
 ## 0.10.1 (2026-12-13)
 
 - Fixed: after locking and unlocking Windows, Ai-01 stayed on screen and followed the

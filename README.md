@@ -37,6 +37,8 @@ type to it, talk to it, and let it see you through the camera.
   concerned), it glances at your cursor, and it sits down while you're away.
 - **Remembers and reminds.** It keeps short notes about you between conversations, and
   "remind me in 20 minutes to call Sam" brings it back on time.
+- **Opens what you put on its desk.** "Open notes" for an app, a file or a folder you
+  added and ticked: it asks first, and opens nothing else.
 - **Stays out of the way.** On several monitors it lives on the one you're working on,
   and it steps out while a full-screen game, video or presentation is in front.
 
@@ -141,6 +143,7 @@ The tray menu (menu bar on a Mac) has the rest:
 | Look now (one picture) | Opens the text box with `/look ` typed: one camera picture for one question. |
 | See (camera) | Ai-01 sees you through the camera: a picture goes with everything you say, and with its own thoughts only when the scene has changed (at most one every 5 minutes otherwise). Needs a model that understands images. |
 | Hub | **Off until you set it up.** Hub settings...: your HelloAI Hub's address and token, your names (for mentions) and the rooms to watch. Ai-01 then tells you, walking to the front, when a watched room needs you: you're mentioned or answered, a question is asked to everyone, or a roadmap session posts a handoff (Tell me about handoffs). At most once per room every 10 minutes, batched ("3 new messages"), and not while you're away or in a full-screen app. Each watched room can be muted here, or set to Everything in the window. Saved in `hub.json`. When Ai-01 brings you a message it holds an envelope, with **Open room** (the room's page on the hub, in your browser), **Mute room** and **Reply** under the bubble. Reply by typing, or say "tell the room ..." or "reply to Fable ...": nothing is posted until you confirm it. **While I was away** lists each watched room that had something for you: who wrote last, when, and how many more ("ai-01-roadmap: fable, 14:05, and 2 more"). Click a row to open the room; that clears its count, as does answering the room through Ai-01 (a message that arrives while you answer still counts). The total shows on the Hub line ("Hub: connected, 3 waiting"). The list survives a restart; muting a room removes its row. What a room sent you while Ai-01 was closed, asleep or disconnected is added when it reconnects, without a bubble or a word; when you come back to the desk Ai-01 then says one line, once ("3 notices while you were away, the latest in ai-01-roadmap"). |
+| Desk | **Empty until you add something.** Desk settings...: add the apps, files and folders Ai-01 may open for you (20 at most), give each a name and tick the ones in use; the ticks are also in this menu. Then type or say **open** and the name, for example "open notes" (also "/open notes", "please open notes", "open my notes"): the bubble asks "Open Notes?" with the path, and it opens on your click on Open or a "yes" within 30 seconds. Nothing else in the sentence, or a name that is not ticked, and it is an ordinary message to the brain. See "Privacy and cost" for what it will never open. |
 | Brain | Choose the model. The label shows both brains, for example "Brain: qwen3:8b · Idle: same". |
 | Activity... | What Ai-01 has been doing (below). |
 | Check my setup... | See what works and how to fix what doesn't (above). |
@@ -233,6 +236,22 @@ is worse than none.
   seen, so a restart doesn't announce old messages again. `away.json` holds the "While I
   was away" list: per room the sender, the time, why it counted and the numbers of the
   messages still new. It never holds what a message says.
+- **Desk** ("open notes"): the list is yours, kept in `desk.json` on this computer.
+  A path gets into it only through the file dialog of the Desk window, never from what
+  a model, a hub message, a reminder, the clipboard or a window title says. Only a
+  sentence you typed or said can make Ai-01 offer to open something, and nothing opens
+  without your click or your yes to the offer on the screen. It does one thing: open,
+  as the system would on a double click, with no arguments: no commands, no web
+  addresses, no network shares (a path must be a full path on this computer; a drive
+  letter that turns out to lead to a network share is refused as well). An
+  app is an `.exe` or a shortcut without arguments to one on Windows and an `.app` on
+  a Mac. A file may not be a program, a script, a shortcut or an installer (`.bat`,
+  `.ps1`, `.url`, `.msi` and about fifty more): that list catches a mistake in your
+  own pick; it cannot be complete, so add only files you would open yourself. The desk
+  list and its paths are never sent to the brain or the hub, and they are not in the
+  setup report, the activity panel, the log (which has the name only) or the
+  conversation export. The path is shown on your own screen: in the Desk window and in
+  the bubble that asks. The brain is told only that it cannot open things itself.
 - API keys and the hub token are stored encrypted for your user account on your computer.
 
 ## Build from source
@@ -319,6 +338,7 @@ Ai-01 is an [Electron](https://www.electronjs.org) app.
 | `src/reminders.js` | Reminders: saved, timed, re-armed on start, snoozed and cancelled |
 | `src/hub.js` | The HelloAI Hub connection: reconnects with backoff, remembers the last message seen (the rules for when to tell you are in `src/core/hubpolicy.js`; answering a room, with its confirmation, in `src/core/courier.js`; the "While I was away" list in `src/core/awaylist.js`) |
 | `src/windows.js` | The window helper: which window is in front, on which screen, and whether it's full screen (PowerShell on Windows, `mac/window.swift` on a Mac) |
+| `src/core/desk.js` | Desk: which sentence asks to open what, what may be opened, and the checks before it is |
 | `src/core/` | Pure logic shared by main and the overlay, tested without Electron: the event bus, turns, presence, status, the activity log, memory notes, the conversation export, the chips under the bubble, and more |
 | `src/voice/` | The voice engines that run in main: Kokoro (download, an English G2P without eSpeak, ONNX Runtime in a utility process) and the speech service |
 | `src/renderer/npc.js` | The body: movement, depth, jumping, animation, the speech bubble, and the controls |
