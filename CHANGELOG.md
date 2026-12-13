@@ -19,9 +19,10 @@ Notable changes to Ai-01. Each release has full notes in
   (older than an hour) or announced as if it had just arrived. When you come back to
   the desk and something was caught up on, Ai-01 says one line, once ("3 notices while
   you were away, the latest in ai-01-roadmap"), holding the envelope, with the room's
-  buttons. It is not said while a full-screen app is in front, when the missed messages
-  arrive more than 90 seconds after you are back, or after a reconnect while you were
-  at the desk: then the count on the Hub line is the sign.
+  buttons. It is not said after a restart of Ai-01, after a reconnect while you were at
+  the desk, while a full-screen app is in front, when a live notice is being told at
+  that moment, or when the missed messages arrive more than 90 seconds after you are
+  back: then the count on the Hub line is the sign.
 - Fixed: changing the hub address kept the old hub's message number, so messages from a
   hub with lower numbers would have been ignored.
 
