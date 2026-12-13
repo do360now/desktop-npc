@@ -21,7 +21,8 @@ function row(entry) {
   const tick = document.createElement('input');
   tick.type = 'checkbox';
   tick.checked = entry.on;
-  tick.title = 'Ai-01 may open this when you ask';
+  tick.disabled = Boolean(entry.problem); // as in the tray: it is not offered, ticked or not
+  tick.title = entry.problem ? 'Ai-01 will not open this' : 'Ai-01 may open this when you ask';
   tick.addEventListener('change', () => api.deskTick(entry.id, tick.checked));
 
   const what = el('div', 'what');

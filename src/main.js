@@ -1856,10 +1856,11 @@ function openDesk() {
   deskWin.on('closed', () => { deskWin = null; });
 }
 
-ipcMain.handle('desk:get', () => ({
+// Only the Desk window is told the list: it has every path.
+ipcMain.handle('desk:get', (e) => (!fromDeskWin(e) ? { max: Desk.MAX, platform: process.platform, entries: [] } : {
   max: Desk.MAX,
   platform: process.platform,
-  entries: desk.entries.map((e) => ({ ...e, target: deskShortcut(e)?.target || '', problem: deskProblems.get(e.id) || '' })),
+  entries: desk.entries.map((it) => ({ ...it, target: deskShortcut(it)?.target || '', problem: deskProblems.get(it.id) || '' })),
 }));
 
 const DESK_PICK = {
