@@ -1783,15 +1783,28 @@ function awayMenu() {
 let deskStore = null;
 let desk = { entries: [] };
 let deskWin = null;
+let deskProblems = new Map(); // id -> why an entry cannot be opened (a hand-edited desk.json); such an entry is never offered
 const deskConfirm = Desk.createConfirm(); // one open offer waiting for the user's yes
 
 function loadDesk() {
   deskStore = jsonStore(path.join(app.getPath('userData'), 'desk.json'), { entries: [] });
   desk = Desk.normalize(deskStore.load());
+  checkDesk();
+}
+
+// What the list holds is looked at when it loads and when it changes; the full check,
+// with the disk, runs again at every yes.
+function checkDesk() {
+  deskProblems = new Map();
+  for (const e of desk.entries) {
+    const verdict = Desk.allowed(e.kind, e.path, process.platform, deskShortcut(e));
+    if (!verdict.ok) deskProblems.set(e.id, verdict.why);
+  }
 }
 
 function saveDesk(next) {
   desk = Desk.normalize(next);
+  checkDesk();
   deskStore.save(desk);
   deskWin?.webContents.send('desk:changed');
   refreshTray();
@@ -1808,7 +1821,8 @@ const deskDeps = () => ({
 });
 
 function deskShortcut(entry) {
-  if (!Desk.isShortcut(entry.kind, entry.path, process.platform)) return undefined;
+  // only a shortcut on this computer is read: reading one on a share would be a network call
+  if (!Desk.isShortcut(entry.kind, entry.path, process.platform) || !Desk.isLocal(entry.path, process.platform)) return undefined;
   try { return shell.readShortcutLink(entry.path); } catch { return null; }
 }
 
@@ -1823,7 +1837,9 @@ function deskMenu() {
       { type: 'separator' },
       ...(desk.entries.length
         // && is how a menu label shows one &
-        ? desk.entries.map((e) => ({ label: e.name.replace(/&/g, '&&'), type: 'checkbox', checked: e.on, click: (item) => saveDesk(Desk.tick(desk, e.id, item.checked)) }))
+        ? desk.entries.map((e) => (deskProblems.has(e.id)
+          ? { label: `${e.name.replace(/&/g, '&&')} (cannot be opened: see Desk settings)`, enabled: false }
+          : { label: e.name.replace(/&/g, '&&'), type: 'checkbox', checked: e.on, click: (item) => saveDesk(Desk.tick(desk, e.id, item.checked)) }))
         : [{ label: 'Nothing added yet', enabled: false }]),
     ],
   };
@@ -1843,11 +1859,7 @@ function openDesk() {
 ipcMain.handle('desk:get', () => ({
   max: Desk.MAX,
   platform: process.platform,
-  entries: desk.entries.map((e) => {
-    const shortcut = deskShortcut(e);
-    const verdict = Desk.allowed(e.kind, e.path, process.platform, shortcut);
-    return { ...e, target: shortcut?.target || '', problem: verdict.ok ? '' : verdict.why };
-  }),
+  entries: desk.entries.map((e) => ({ ...e, target: deskShortcut(e)?.target || '', problem: deskProblems.get(e.id) || '' })),
 }));
 
 const DESK_PICK = {
@@ -1891,7 +1903,8 @@ ipcMain.handle('desk:tick', (e, id, on) => { if (!fromDeskWin(e)) return { ok: f
 // an offer to show; anything else gives null, and the sentence goes to the brain as usual.
 ipcMain.handle('desk:propose', (e, event) => {
   if (!fromOverlay(e)) return null;
-  const entry = Desk.match({ kind: event?.kind, text: event?.text }, desk.entries);
+  // an entry that cannot be opened is not offered: its name is an ordinary word then
+  const entry = Desk.match({ kind: event?.kind, text: event?.text }, desk.entries.filter((x) => !deskProblems.has(x.id)));
   if (!entry) return null;
   hubConfirm.cancel(); // one offer at a time, post or open
   const offer = deskConfirm.propose(entry);
