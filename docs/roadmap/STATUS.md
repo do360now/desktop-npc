@@ -1,6 +1,6 @@
 # Status
 
-**Next up:** cmc's desk check of "While I was away" (S24 and S25 are done in code and tests; see the [S25 handoff](handoffs/S25-away-catchup.md), "For cmc"), then a session plan for desk verbs (DECISIONS.md, "After M6"). 0.9.0 is commit `06be7b5` on `roadmap`, waiting for cmc's word to merge to `main` and tag `v0.9.0`; see the [S23 handoff](handoffs/S23-bugs-for-0.9.md). Desk trial of 2026-12-13 (one monitor): hub setup, build identity, courier hold, delivery and one attributed reply pass; first word, nothing-posted-before-yes and text `/clip` still open; two-monitor checks untested.
+**Next up:** cmc's desk check of "While I was away" (S24 and S25 are done in code and tests; see the [S25 handoff](handoffs/S25-away-catchup.md), "For cmc"), then a session plan for desk verbs (DECISIONS.md, "After M6"). 0.9.0 is released in git: `main` and the tag `v0.9.0` are at `06be7b5` (2026-12-13, on cmc's word); the installer upload to itch.io is cmc's. See the [S23 handoff](handoffs/S23-bugs-for-0.9.md). Desk trial of 2026-12-13 (one monitor): hub setup, build identity, courier hold, delivery and one attributed reply pass; first word, nothing-posted-before-yes and text `/clip` still open; two-monitor checks untested.
 
 **M1 Reliable daily driver: done** (v0.4.0 on `roadmap`, 2026-12-12).
 
