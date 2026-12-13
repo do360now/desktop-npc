@@ -50,7 +50,7 @@ own row and the "Next up" line when it stops.
 
 ## Waiting on cmc
 
-- Lock and unlock (reported by cmc 2026-12-13): Ai-01 on screen but deaf to the mouse. Candidate fix `04d6728` on `roadmap`, not reproduced and not tried at a lock: mouse handling is set afresh on coming back. Known leftover: if the pointer rested on Ai-01 through the lock, move it off and back on once. Needed from cmc: which version it happened on, whether tray Send away then Call restores the mouse, and a try of a build with the fix.
+- Lock and unlock (reported by cmc 2026-12-13): fixed in 0.10.1 (`a116a57`, `2621650`); measured cause and the fix are in the commit message. cmc confirmed lock and unlock at the desk. Not seen firing: the repair on a swallowed click (a UAC prompt did not break input in cmc's run). macOS 0.10.0: Ai-01 not showing at start until Send away then Call; unexplained, probably the full-screen step-out (see the room, #7557 and #7558); needs cmc's answers and a Mac.
 - 0.10.0: upload `Ai-01-Setup-0.10.0.exe`; sleep or lock, get mentioned in a watched room, come back: one line with the envelope? (the return line has not been seen in the app).
 - 0.9.0 (merged, tagged, installed and uploaded by cmc). Still by eye and ear: the tray icon with Ollama stopped, Brain settings opened from the tray, Kokoro if wanted, and the open trial steps (first word, nothing posted before the yes, text `/clip`).
 - M6: merged into `main` and pushed 2026-12-12 (`roadmap` removed). Tag `v0.8.0` if you want. v0.8.0 is installed here: start it from the Start menu.
