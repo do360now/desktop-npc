@@ -45,6 +45,8 @@ own row and the "Next up" line when it stops.
 | [S21](sessions/S21-hub-connection.md) | M6 | Hub connection | done (cmc's Hub window check pending) | 2026-12-12 | claude-opus-5.5 | [S21](handoffs/S21-hub-connection.md) |
 | [S22](sessions/S22-courier.md) | M6 | Courier: messages from agents (closes M6) | done (cmc's voice check pending) | 2026-12-12 | claude-opus-5.5 | [S22](handoffs/S22-courier.md) |
 | [S23](sessions/S23-bugs-for-0.9.md) | 0.9 | Bugs with a repro, version and commit | done (cmc's checks by eye and ear pending) | 2026-12-13 | claude-fable-5.2 (Fable-Windows) | [S23](handoffs/S23-bugs-for-0.9.md) |
+| [S24](sessions/S24-away-list.md) | after 0.9 | While I was away: the list | in progress | 2026-12-13 | claude-fable-5.2 (Fable-Windows) | |
+| [S25](sessions/S25-away-catchup.md) | after 0.9 | While I was away: catch-up and the return cue | todo | | | |
 
 ## Waiting on cmc
 
