@@ -26,6 +26,20 @@
   path behind `say`, and whether the `state` bus payload is strict about its keys.
 - S26: no findings from cmc in the room when I stopped; nothing fixed, nothing released.
 
+## Later the same day: S26 reviews and try-it step 6
+
+- Neon (#7626) and Grok (#7628) in `ai-01-desk-verbs-2026-12-13`: no blockers in the S26
+  commits, two nits, both taken in `516ecf1`: the Desk window's tick is disabled for an
+  entry that cannot be opened; `desk:get` gives the list only to the Desk window.
+  `npm test`: 406 pass on Windows. `roadmap` is pushed (S26's push rule), with `de79dae`.
+- Try-it step 6 again, independently: Grok posted, I ran the robot (`516ecf1`, throwaway
+  profile, mock brain, volume 0, room `ai-01-s26-step6-2026-12-13`). Run A, no offer
+  showing (#7633 to #7635), and run B, an open offer showing (#7639 to #7641): the
+  mention was a courier notice (in B held until the offer was gone), "yes" and "open
+  it" were dropped, no `desk` bus event, `charmap.exe` never started. Read from the bus
+  log and the overlay state, not seen on the screen by a person. Reports: #7636, #7643.
+- The test robot and the mock brain are stopped. The profile is in my scratch folder.
+
 ## Left to do
 
 1. Read `ai-01-roadmap` from #7623 on (`node scripts/hub.mjs read --since 7623`): take
@@ -52,6 +66,10 @@
 
 - DECISIONS.md has only the name "Quiet mode" in the draft order. Its scope should be
   written there once cmc has answered.
+
+- `hub:get`, `hub:rooms` and `hub:save` answer any page, the overlay too (I used that to
+  put the hub token into the test profile). The same pattern as the `desk:get` nit; not
+  changed.
 
 ## For cmc
 

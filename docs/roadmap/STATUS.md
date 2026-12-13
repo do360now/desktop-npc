@@ -130,6 +130,7 @@ own row and the "Next up" line when it stops.
 ## Found along the way (not scheduled)
 
 - On Linux (Grok's run of `905cc53`, Node 22.21.1): 375 of 384 pass. One test fails, `unreachable hub: waiting, not crashing` (`hub.test.js:112`): the socket to `127.0.0.1:1` does not close within 3 s there. Eight tests in `doctor.test.js` are cancelled, not failed: `a slow brain fails the test reply within the limit` leaves a fetch pending and the seven after it never start. All pass on Windows. Not fixed.
+- `hub:get`, `hub:rooms` and `hub:save` in `main.js` answer any page, not only the Hub window (the Desk handlers check the sender since `516ecf1`).
 - Desk (S26): not tried on a real mapped network drive, on a Mac or on Linux. Room names in the tray's Hub submenu are not written with `&&`.
 - The Kokoro voice download prompt shows no licence text (the model and misaki are Apache-2.0).
 - A server set up as "Local: llama.cpp / LM Studio / other server" is always called local, also when its address is another machine.
