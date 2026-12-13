@@ -15,6 +15,7 @@
     reply: 'Reply', // a hub notice: the text box with @room filled in
     post: 'Post', // an answer to a room, shown word for word: post it
     cancel: 'Cancel', // ...or don't
+    launch: 'Open', // an open offer (S26): the app, file or folder main holds for that offer id
   });
   const MAX = 3;
   const COPY_WORDS = 25; // answers longer than this offer Copy
@@ -35,10 +36,12 @@
 
   const forHub = (room) => row([['open', room], ['mute', room], ['reply', room]]);
   const forPost = (id) => row([['post', id], ['cancel', id]]);
+  // arg: the offer id, never a path: main looks the entry up in the desk list.
+  const forDesk = (id) => row([['launch', id], ['cancel', id]]);
 
   const words = (text) => String(text || '').trim().split(/\s+/).filter(Boolean).length;
   // A user's answer worth copying: longer than about COPY_WORDS words.
   const forReply = (say) => (words(say) > COPY_WORDS ? row([['copy', say]]) : []);
 
-  return { KINDS, MAX, COPY_WORDS, make, row, forReminder, forReply, forHub, forPost, words };
+  return { KINDS, MAX, COPY_WORDS, make, row, forReminder, forReply, forHub, forPost, forDesk, words };
 });

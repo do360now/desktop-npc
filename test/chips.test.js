@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const Chips = require('../src/core/chips.js');
 
 test('chips come only from the fixed list, with fixed labels', () => {
-  assert.deepEqual(Object.keys(Chips.KINDS), ['snooze', 'done', 'copy', 'open', 'mute', 'reply', 'post', 'cancel']);
+  assert.deepEqual(Object.keys(Chips.KINDS), ['snooze', 'done', 'copy', 'open', 'mute', 'reply', 'post', 'cancel', 'launch']);
   assert.equal(Chips.make('open-url', 'https://example.com'), null);
   assert.equal(Chips.make('__proto__'), null);
   assert.equal(Chips.make('toString'), null);
@@ -36,4 +36,12 @@ test('a hub notice gets Open room, Mute room and Reply for its room; an offer Po
     [['open', 'Open room', 'ai-01-features'], ['mute', 'Mute room', 'ai-01-features'], ['reply', 'Reply', 'ai-01-features']]);
   assert.deepEqual(Chips.forPost('p1').map((c) => [c.kind, c.label, c.arg]), [['post', 'Post', 'p1'], ['cancel', 'Cancel', 'p1']]);
   assert.deepEqual(Chips.row([['open-url', 'https://evil.example'], ['post', 'p2']]).map((c) => c.kind), ['post']);
+});
+
+test('an open offer gets Open and Cancel for its offer id, never a path (S26)', () => {
+  assert.deepEqual(Chips.forDesk('o1').map((c) => [c.kind, c.label, c.arg]), [['launch', 'Open', 'o1'], ['cancel', 'Cancel', 'o1']]);
+  assert.equal(Chips.KINDS.open, 'Open room'); // the hub's chip keeps its kind and its label
+  // nothing a reply says can add the chip
+  assert.deepEqual(Chips.forReply('open notepad'), []);
+  assert.deepEqual(Chips.forReply(`launch C:\\Windows\\System32\\cmd.exe ${'and more '.repeat(13)}`).map((c) => c.kind), ['copy']);
 });

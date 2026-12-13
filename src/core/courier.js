@@ -78,7 +78,10 @@
 
   // One offer at a time. propose() replaces any earlier one; take() hands it over once, if
   // it is the one asked about and still fresh; anything else gives null.
-  function createConfirm({ now = Date.now, ms = CONFIRM_MS } = {}) {
+  // keep: what an offer holds (a post: the room and the text); prefix: what its ids start
+  // with, so another kind of offer (S26: o1, o2...) can never be taken with a post's id.
+  const keepPost = ({ room, text }) => ({ room: String(room), text: String(text) });
+  function createConfirm({ now = Date.now, ms = CONFIRM_MS, prefix = 'p', keep = keepPost } = {}) {
     let offer = null;
     let n = 0;
     const fresh = () => {
@@ -86,8 +89,8 @@
       return offer;
     };
     return {
-      propose({ room, text }) {
-        offer = { id: `p${++n}`, room: String(room), text: String(text), at: now() };
+      propose(what) {
+        offer = { ...keep(what), id: `${prefix}${++n}`, at: now() };
         return { ...offer, until: offer.at + ms };
       },
       take(id) {
