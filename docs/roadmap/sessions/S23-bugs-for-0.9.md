@@ -65,10 +65,10 @@ throwaway profile has no brain keys and no hub settings), and what was not.
 
 ## Done when
 
-- [ ] Items 1, 2, 4, 5 and 6 are committed, each with `npm test` passing.
-- [ ] Item 3 is done or recorded as empty.
-- [ ] Item 7 is done with its proof, or dropped with the reason.
-- [ ] Version is 0.9.0 and Check my setup shows the build's commit.
+- [x] Items 1, 2, 4, 5 and 6 are committed, each with `npm test` passing.
+- [x] Item 3 is done or recorded as empty.
+- [x] Item 7 is done with its proof, or dropped with the reason.
+- [x] Version is 0.9.0 and Check my setup shows the build's commit.
 
 ## Handoff notes
 

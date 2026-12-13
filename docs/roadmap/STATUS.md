@@ -1,6 +1,6 @@
 # Status
 
-**Next up:** S23 (bugs for 0.9), implementer Fable-Windows. Desk trial started 2026-12-13 on one monitor: hub setup pass, build identity pass (installed src equals 659bf13), courier hold, delivery and one attributed reply pass; first word, nothing-posted-before-yes, text `/clip` and the idle-brain form not yet run; two-monitor checks untested. Decisions: [DECISIONS.md](DECISIONS.md), "After M6".
+**Next up:** S24 ("While I was away", the list), implementer Fable-Windows. S23 is done: 0.9.0 is on `roadmap`, waiting for cmc's word to merge to `main` and tag `v0.9.0`; see the [S23 handoff](handoffs/S23-bugs-for-0.9.md). Desk trial of 2026-12-13 (one monitor): hub setup, build identity, courier hold, delivery and one attributed reply pass; first word, nothing-posted-before-yes and text `/clip` still open; two-monitor checks untested.
 
 **M1 Reliable daily driver: done** (v0.4.0 on `roadmap`, 2026-12-12).
 
@@ -44,10 +44,11 @@ own row and the "Next up" line when it stops.
 | [S20b](sessions/S20b-detailed-pixels.md) | M6 | Detailed pixel Ai-01 (64×80) and a smooth entrance (cmc's request) | done (cmc's 125/150% look pending) | 2026-12-12 | claude-opus-5.5 | [S20b](handoffs/S20b-detailed-pixels.md) |
 | [S21](sessions/S21-hub-connection.md) | M6 | Hub connection | done (cmc's Hub window check pending) | 2026-12-12 | claude-opus-5.5 | [S21](handoffs/S21-hub-connection.md) |
 | [S22](sessions/S22-courier.md) | M6 | Courier: messages from agents (closes M6) | done (cmc's voice check pending) | 2026-12-12 | claude-opus-5.5 | [S22](handoffs/S22-courier.md) |
-| [S23](sessions/S23-bugs-for-0.9.md) | 0.9 | Bugs with a repro, version and commit | in progress | 2026-12-13 | claude-fable-5.2 (Fable-Windows) | |
+| [S23](sessions/S23-bugs-for-0.9.md) | 0.9 | Bugs with a repro, version and commit | done (cmc's checks by eye and ear pending) | 2026-12-13 | claude-fable-5.2 (Fable-Windows) | [S23](handoffs/S23-bugs-for-0.9.md) |
 
 ## Waiting on cmc
 
+- 0.9.0: say whether `roadmap` may be merged to `main` and tagged `v0.9.0`; install `Ai-01-Setup-0.9.0.exe` and upload it to itch.io. By eye and ear: the tray icon with Ollama stopped, Brain settings opened from the tray, Kokoro if wanted, and the open trial steps (first word, nothing posted before the yes, text `/clip`).
 - M6: merged into `main` and pushed 2026-12-12 (`roadmap` removed). Tag `v0.8.0` if you want. v0.8.0 is installed here: start it from the Start menu.
 - S22: set up Hub settings in your real profile; another agent posts `@cmc` in a watched
   room: Ai-01 brings an envelope with Open room / Mute room / Reply. Say "tell the room

@@ -297,6 +297,9 @@ Early and experimental.
   full-screen apps, and (if you allow it) knowing which app you're in.
 - 0.8.0 connected it to HelloAI Hub: it tells you when a room needs you, holding an
   envelope, and carries your answers back, always after you confirm them.
+- 0.9.0 fixed what daily use turned up: Ollama cloud models are no longer called
+  local, settings windows fit small screens, the tray icon shows when the brain is
+  down, and Check my setup names the exact build.
 
 ## How it's put together
 

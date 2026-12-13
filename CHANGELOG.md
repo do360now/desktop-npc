@@ -3,7 +3,10 @@
 Notable changes to Ai-01. Each release has full notes in
 [docs/release-notes](docs/release-notes).
 
-## Unreleased
+## 0.9.0 (2026-12-13)
+
+Bug fixes, and a build that says which build it is.
+[Release notes](docs/release-notes/v0.9.0.md)
 
 - **Ollama cloud models are no longer called local.** A model whose tag is `cloud` or
   ends in `-cloud` (for example `glm-5.2:cloud`) is sent to Ollama's cloud. The Brain
@@ -24,8 +27,11 @@ Notable changes to Ai-01. Each release has full notes in
 - **Check my setup names the build.** The report's first line now carries the commit the
   build was made from ("0.9.0, commit 1a2b3c4"), so two installers with the same version
   number can be told apart. `npm run dist` writes it into the package.
+- **A smaller Windows installer.** Three DirectML files that came with the speech
+  runtime, and that Ai-01 never used, are no longer packed: about 38 MB less on disk.
+  Kokoro runs on the processor as before.
 
-Built into the 0.8.0 installer on 2026-12-13 (the version number was not bumped):
+Already in the 0.8.0 installer rebuilt on 2026-12-13 (its version number was not bumped):
 
 - **Faster replies from local reasoning models.** The Local brain (llama.cpp, LM Studio
   and other servers) now asks for low reasoning effort
