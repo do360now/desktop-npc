@@ -5,9 +5,10 @@ Notable changes to Ai-01. Each release has full notes in
 
 ## Unreleased
 
-- Fixed (not yet confirmed at the desk): after locking and unlocking Windows, Ai-01
-  could stay on screen but ignore the mouse, so it could not be dragged or typed to.
-  The mouse handling is now set afresh when you come back.
+- Fixed: after locking and unlocking Windows, Ai-01 stayed on screen and followed the
+  pointer but could not be dragged or clicked until it was restarted. Windows left the
+  overlay's input window hidden; Ai-01 now brings it back when you unlock or return,
+  and also the moment it notices a click was swallowed for any other reason.
 
 ## 0.10.0 (2026-12-13)
 

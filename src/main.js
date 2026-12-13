@@ -390,6 +390,7 @@ function createOverlay() {
   overlay.loadFile(path.join(__dirname, 'renderer', 'index.html'));
   overlay.on('blur', () => send('blur'));
   overlay.on('closed', () => { overlay = null; });
+  watchSwallowedClicks();
 }
 
 // The display was rearranged or rescaled: fill its work area again (the overlay's own
@@ -722,13 +723,47 @@ function pushPrefs() {
 // The overlay ignores the mouse but still receives movement, so the page can tell
 // when the pointer is over Ai-01 and ask for clicks. Windows can drop that
 // forwarding when a window is hidden or loses its place, so it is set afresh
-// (off, then on) each time Ai-01 arrives or leaves, and when the user comes back
-// from a lock, sleep or a long idle.
+// (off, then on) each time Ai-01 arrives or leaves.
 function armClickThrough() {
   if (!overlay) return;
   overlay.setIgnoreMouseEvents(false);
   overlay.setIgnoreMouseEvents(true, { forward: true });
   overlay.setAlwaysOnTop(true, 'screen-saver');
+}
+
+// Windows, measured on 0.10.0: when the desktop is taken away (a lock; probably also
+// sleep, a UAC prompt, Ctrl+Alt+Del) Chromium's input window inside the overlay is left
+// hidden. Ai-01 still sees the pointer move, but a press then lands on the overlay's
+// outer window, which cannot take focus and so swallows it: no dragging, no clicking.
+// Showing or re-arming the overlay does not bring the input window back; a change of
+// size does. So: one pixel shorter and back.
+function wakeOverlayInput() {
+  if (MAC || !overlay) return;
+  const b = overlay.getBounds();
+  overlay.setBounds({ ...b, height: b.height - 1 });
+  overlay.setBounds(b);
+}
+
+// The desktop may not be back at the moment Windows says so: now, and twice more.
+function wakeOverlayInputSoon() {
+  wakeOverlayInput();
+  setTimeout(wakeOverlayInput, 1500);
+  setTimeout(wakeOverlayInput, 5000);
+}
+
+// For every other way the input window gets lost: while it works, the overlay's outer
+// window is never asked whether a click may activate it (WM_MOUSEACTIVATE); being asked
+// while it cannot take focus is the sign that a press was just swallowed. The next one
+// arrives.
+function watchSwallowedClicks() {
+  if (process.platform !== 'win32' || !overlay) return;
+  let last = 0;
+  overlay.hookWindowMessage(0x0021, () => {
+    if (!overlay || overlay.isFocusable() || Date.now() - last < 1000) return;
+    last = Date.now();
+    console.log('[overlay] a click was swallowed: waking the input window');
+    setImmediate(wakeOverlayInput);
+  });
 }
 
 // auto: a reminder calling it; that waits until a full-screen app ends. The user calling
@@ -936,9 +971,7 @@ function refreshTray() {
 }
 
 // ---- IPC ----
-let clickAsks = 0; // how often the page asked for clicks or gave them up: a sign the mouse reaches it
 ipcMain.on('npc:click-through', (_e, on) => {
-  clickAsks++;
   if (!overlay) return;
   if (on) overlay.setIgnoreMouseEvents(true, { forward: true });
   else overlay.setIgnoreMouseEvents(false);
@@ -1809,16 +1842,7 @@ function applyPresence(change) {
   const wasAway = lastPresence === 'away';
   lastPresence = change.state;
   if (change.state === 'away') return;
-  // After a lock or sleep Windows can leave the overlay deaf to the mouse (the forwarding
-  // armClickThrough sets is lost with the desktop): set it afresh, and once more when the
-  // desktop has had time to come back. The second time only if the page has not asked
-  // for or given up clicks in between: then the mouse is working, and arming again
-  // would take the clicks away from under a pointer that is already on Ai-01.
-  if (wasAway && present && !(ducked && !duckOverride)) {
-    armClickThrough();
-    const asked = clickAsks;
-    setTimeout(() => { if (present && lastPresence !== 'away' && !(ducked && !duckOverride) && clickAsks === asked) armClickThrough(); }, 2000);
-  }
+  if (wasAway) wakeOverlayInputSoon(); // a lock or sleep leaves the overlay deaf to clicks on Windows
   const liveDue = hubGate.held() > 0;
   pumpHub(); // what waited while the user was away
   if (wasAway) { returnedAt = Date.now(); tellReturn(liveDue); } // S25: and one line about what was caught up on
@@ -1833,7 +1857,7 @@ function screenLocked() {
 
 function watchPresence() {
   powerMonitor.on('lock-screen', () => applyPresence(presence.lock()));
-  powerMonitor.on('unlock-screen', () => applyPresence(presence.unlock()));
+  powerMonitor.on('unlock-screen', () => { applyPresence(presence.unlock()); wakeOverlayInputSoon(); });
   powerMonitor.on('suspend', () => applyPresence(presence.suspend()));
   // Windows often locks on waking: wait a moment, so Ai-01 doesn't greet a lock screen.
   powerMonitor.on('resume', () => setTimeout(() => {
