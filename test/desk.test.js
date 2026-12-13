@@ -150,7 +150,9 @@ test('allowed: no network share, no URI, no relative path, for any kind', () => 
 });
 
 test('allowed: a file is never a program, a script, a shortcut or an installer', () => {
-  const named = '.exe .lnk .url .bat .cmd .ps1 .vbs .vbe .js .jse .wsf .wsh .ws .hta .msi .msp .scr .com .pif .reg .scf .application .appref-ms .msc .cpl .py .pyw .jar .sh .command'.split(' ');
+  const named = ('.exe .lnk .url .bat .cmd .ps1 .vbs .vbe .js .jse .wsf .wsh .ws .hta .msi .msp .scr .com .pif .reg .scf .application .appref-ms .msc .cpl .py .pyw .jar .sh .command'
+    + ' .webloc .inetloc .website .desktop .settingcontent-ms .appinstaller .msix .appx .pyc .pyz .sct .wsc .gadget .jnlp .terminal .tool .workflow .scpt'
+    + ' .msixbundle .appxbundle .psm1 .diagcab .chm .pkg .appimage .bash .zsh').split(' ');
   assert.deepEqual(Desk.REFUSED, named);
   for (const ext of named) {
     for (const p of [`C:\\desk\\thing${ext}`, `C:\\desk\\thing${ext.toUpperCase()}`, `C:\\desk\\thing${ext}.`, `C:\\desk\\thing${ext} `, `C:\\desk\\thing${ext}. . `, `C:\\desk\\notes.txt${ext}`]) {
@@ -176,6 +178,11 @@ test('allowed: a shortcut only as it is, to something on this computer', () => {
   assert.equal(Desk.allowed('app', lnk, 'win32', { target: 'https://example.com', args: '' }).why, Desk.WHY.shortcutTarget);
   assert.equal(Desk.allowed('app', lnk, 'win32', { target: '\\\\server\\share\\x.exe', args: '' }).why, Desk.WHY.shortcutTarget);
   assert.equal(Desk.allowed('app', lnk, 'win32', { target: '', args: '' }).why, Desk.WHY.shortcutTarget);
+  // an app is an .exe, also at the end of a shortcut
+  assert.equal(Desk.allowed('app', lnk, 'win32', { target: 'C:\\d\\evil.bat', args: '' }).why, Desk.WHY.shortcutTarget);
+  assert.equal(Desk.allowed('app', lnk, 'win32', { target: 'C:\\d\\notes.txt', args: '' }).why, Desk.WHY.shortcutTarget);
+  assert.equal(Desk.allowed('app', lnk, 'win32', { target: 'C:\\d\\other.lnk', args: '' }).why, Desk.WHY.shortcutTarget);
+  assert.equal(Desk.allowed('app', lnk, 'win32', { target: 'C:\\d\\Tool.EXE. ', args: '' }).ok, true);
   assert.equal(Desk.allowed('app', lnk, 'win32', {}).why, Desk.WHY.shortcutTarget);
   assert.equal(Desk.allowed('app', lnk, 'win32').why, Desk.WHY.shortcut); // not read: not opened
   assert.equal(Desk.allowed('app', lnk, 'win32', null).why, Desk.WHY.shortcut);
@@ -196,7 +203,7 @@ test('stillTicked: the yes opens only what was offered', () => {
 });
 
 // What main hands to open(): a fake disk and a fake shell that note what they were asked.
-function world({ dirs = [], files = [], opens = '', shortcut = null, real = null } = {}) {
+function world({ dirs = [], files = [], opens = '', shortcut = null, real = null, mode = 0o644 } = {}) {
   const calls = { stat: [], open: [], read: [], real: [] };
   return {
     calls,
@@ -205,7 +212,7 @@ function world({ dirs = [], files = [], opens = '', shortcut = null, real = null
       stat: async (p) => {
         calls.stat.push(p);
         if (dirs.includes(p)) return { isDirectory: () => true };
-        if (files.includes(p)) return { isDirectory: () => false };
+        if (files.includes(p)) return { isDirectory: () => false, mode: 0o100000 | mode };
         throw new Error(`ENOENT: no such file or directory, stat '${p}'`);
       },
       openPath: async (...args) => {
@@ -220,6 +227,7 @@ function world({ dirs = [], files = [], opens = '', shortcut = null, real = null
       },
       realpath: async (p) => {
         calls.real.push(p);
+        if (real && typeof real === 'object') return real[p] || p;
         return real || p;
       },
     },
@@ -272,6 +280,36 @@ test('open: what cannot be opened gives a fixed sentence without the path, and o
   assert.equal((await Desk.open(null, world().deps)).ok, false);
 });
 
+test('open: without a platform nothing is local, so nothing opens', async () => {
+  for (const p of [NOTES.path, '/home/cmc/notes.txt']) {
+    for (const platform of [undefined, null, '', 'freebsd']) {
+      const w = world({ files: [p] });
+      const r = await Desk.open({ ...NOTES, path: p }, { ...w.deps, platform });
+      assert.equal(r.why, Desk.WHY.notLocal);
+      assert.deepEqual(w.calls, { stat: [], open: [], read: [], real: [] });
+    }
+  }
+  assert.equal((await Desk.open(NOTES)).ok, false);
+});
+
+test('open: off Windows, a file with no extension and an execute bit is a program', async () => {
+  const tool = { id: 'd1', name: 'Tool', kind: 'file', path: '/home/cmc/bin/tool', on: true };
+  for (const platform of ['darwin', 'linux']) {
+    const runs = world({ files: [tool.path], mode: 0o755 });
+    const r = await Desk.open(tool, { ...runs.deps, platform });
+    assert.equal(r.why, Desk.WHY.program);
+    assert.deepEqual(runs.calls.open, []);
+    for (const mode of [0o700, 0o010, 0o001]) assert.equal((await Desk.open(tool, { ...world({ files: [tool.path], mode }).deps, platform })).why, Desk.WHY.program);
+    // not a program: no execute bit, or a document that merely carries the bit (a copy from a Windows disk)
+    assert.deepEqual(await Desk.open(tool, { ...world({ files: [tool.path], mode: 0o644 }).deps, platform }), { ok: true });
+    const doc = { ...tool, path: '/home/cmc/notes.txt' };
+    assert.deepEqual(await Desk.open(doc, { ...world({ files: [doc.path], mode: 0o755 }).deps, platform }), { ok: true });
+  }
+  // on Windows the mode says nothing
+  const win = { ...tool, path: 'C:\\desk\\README' };
+  assert.deepEqual(await Desk.open(win, world({ files: [win.path], mode: 0o777 }).deps), { ok: true });
+});
+
 test('open: a network share or a URI is refused before anything touches it', async () => {
   for (const kind of Desk.KINDS) {
     for (const p of ['\\\\server\\share\\notes.txt', 'https://example.com/x', 'file://server/share/x.txt']) {
@@ -315,7 +353,13 @@ test('open: a shortcut is read again at the yes', async () => {
   assert.equal((await Desk.open(lnk, unread.deps)).why, Desk.WHY.shortcut);
   const gone = world({ shortcut: { target: 'C:\\Windows\\notepad.exe', args: '' } });
   assert.equal((await Desk.open(lnk, gone.deps)).why, Desk.WHY.gone);
-  for (const w of [changed, far, unread, gone]) assert.deepEqual(w.calls.open, []);
+  const script = world({ files: [lnk.path], shortcut: { target: 'C:\\d\\evil.bat', args: '' } });
+  assert.equal((await Desk.open(lnk, script.deps)).why, Desk.WHY.shortcutTarget);
+  // the target sits on a mapped network drive: its drive letter looks local, where it leads does not
+  const mapped = world({ files: [lnk.path], shortcut: { target: 'Z:\\tools\\tool.exe', args: '' }, real: { 'Z:\\tools\\tool.exe': '\\\\server\\share\\tools\\tool.exe' } });
+  assert.equal((await Desk.open(lnk, mapped.deps)).why, Desk.WHY.shortcutTarget);
+  assert.deepEqual(mapped.calls.real, [lnk.path, 'Z:\\tools\\tool.exe']);
+  for (const w of [changed, far, unread, gone, script, mapped]) assert.deepEqual(w.calls.open, []);
 });
 
 test('the open offer: taken once, gone after 30 s, replaced by a newer one, with what it would open', () => {

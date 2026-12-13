@@ -15,10 +15,16 @@
   const MAX = 20;
   const NAME_MAX = 40;
   const KINDS = ['app', 'file', 'folder'];
-  // What "open a file" must never start: programs, scripts, shortcuts and installers.
+  // What "open a file" must never start: programs, scripts, shortcuts, installers and
+  // files that only hold a web address. A list like this is never complete: it is there to
+  // catch a mistake in the user's own pick, not to make an unknown file safe.
   const REFUSED = ['.exe', '.lnk', '.url', '.bat', '.cmd', '.ps1', '.vbs', '.vbe', '.js', '.jse', '.wsf', '.wsh', '.ws',
     '.hta', '.msi', '.msp', '.scr', '.com', '.pif', '.reg', '.scf', '.application', '.appref-ms', '.msc', '.cpl',
-    '.py', '.pyw', '.jar', '.sh', '.command'];
+    '.py', '.pyw', '.jar', '.sh', '.command',
+    // added in review: web-address files, launchers, packages and more scripts
+    '.webloc', '.inetloc', '.website', '.desktop', '.settingcontent-ms', '.appinstaller', '.msix', '.appx',
+    '.pyc', '.pyz', '.sct', '.wsc', '.gadget', '.jnlp', '.terminal', '.tool', '.workflow', '.scpt',
+    '.msixbundle', '.appxbundle', '.psm1', '.diagcab', '.chm', '.pkg', '.appimage', '.bash', '.zsh'];
 
   const WHY = Object.freeze({
     gone: "it's not there any more",
@@ -28,7 +34,8 @@
     linuxApp: 'opening apps is not supported on Linux yet; a file or a folder works',
     shortcut: 'that shortcut could not be read',
     shortcutArgs: 'that shortcut starts its app with extra arguments, and I only open things as they are',
-    shortcutTarget: 'that shortcut does not point to something on this computer',
+    shortcutTarget: 'that shortcut does not point to an app on this computer',
+    program: 'that file is marked as a program',
     notFolder: 'that is not a folder',
     notFile: 'that is a folder, not a file',
     failed: 'the system could not open it',
@@ -176,6 +183,7 @@
     const p = typeof path === 'string' ? path : '';
     if (!p || /[\u0000-\u001f]/.test(p)) return false;
     if (platform === 'win32') return /^[A-Za-z]:[\\/]/.test(p) && !p.slice(2).includes(':'); // no second colon: no data stream
+    if (platform !== 'darwin' && platform !== 'linux') return false; // an unknown platform: nothing is known to be local
     return p[0] === '/' && p[1] !== '/';
   }
 
@@ -194,7 +202,7 @@
     if (ext !== '.lnk') return no(WHY.notApp);
     if (!shortcut || typeof shortcut !== 'object') return no(WHY.shortcut);
     if (String(shortcut.args || '').trim()) return no(WHY.shortcutArgs);
-    if (!isLocal(shortcut.target, platform)) return no(WHY.shortcutTarget);
+    if (!isLocal(shortcut.target, platform) || extension(shortcut.target) !== '.exe') return no(WHY.shortcutTarget);
     return { ok: true };
   }
 
@@ -227,10 +235,17 @@
     if (kind === 'folder' && !dir) return no(WHY.notFolder);
     if (kind === 'file' && dir) return no(WHY.notFile);
     if (kind === 'app' && dir !== (platform === 'darwin')) return no(WHY.notApp); // an .app is a folder, an .exe is not
+    // Off Windows a file with no extension and an execute bit is a program: on a Mac,
+    // opening one runs it in Terminal. (With an extension it opens in its own app.)
+    if (kind === 'file' && platform !== 'win32' && !extension(path) && (Number(info && info.mode) & 0o111)) return no(WHY.program);
     if (realpath) {
       let real;
       try { real = await realpath(path); } catch { return no(WHY.gone); }
       if (!isLocal(real, platform)) return no(WHY.notLocal);
+      if (shortcut) { // and where the shortcut really leads: its target can sit on a mapped drive
+        try { real = await realpath(shortcut.target); } catch { return no(WHY.gone); }
+        if (!isLocal(real, platform)) return no(WHY.shortcutTarget);
+      }
     }
     return { ok: true };
   }
