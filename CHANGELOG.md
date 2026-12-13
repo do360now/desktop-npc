@@ -10,6 +10,10 @@ Notable changes to Ai-01. Each release has full notes in
   menu, Brain settings, the Activity window and Check my setup now say Cloud for that
   model, and the Memory window warns that notes go to the cloud with it. Other Ollama
   models are still local.
+- **Brain settings keeps an unsaved idle brain choice.** Pressing Save and use (or removing
+  a key) reloaded the window and cleared an idle provider and model you had typed but not
+  saved. They now stay as typed, marked "Not saved yet"; they are still only applied by
+  Save idle brain.
 
 Built into the 0.8.0 installer on 2026-12-13 (the version number was not bumped):
 

@@ -51,11 +51,22 @@ function showCloud() {
 }
 $('model').addEventListener('input', showCloud);
 
-async function load(select) {
+// keepIdle: the reload follows a save in the top half of the window. What is typed in
+// the idle half and not yet saved with its own button stays as typed: it is neither
+// applied nor thrown away.
+async function load(select, keepIdle = false) {
+  const draft = keepIdle ? { id: $('idleProvider').value, model: $('idleModel').value } : null;
   const state = await api.brainGet();
   providers = state.providers;
   active = state.active;
   loadIdle(state.idle);
+  if (draft) {
+    $('idleProvider').value = draft.id;
+    $('idleModel').value = draft.model;
+    showIdle();
+    const saved = state.idle || { id: '', model: '' };
+    if (draft.id !== saved.id || (draft.id && draft.model.trim() !== saved.model)) idleStatus('Not saved yet: press Save idle brain to use this choice.');
+  }
   $('provider').replaceChildren(...Object.entries(providers).map(([id, p]) => {
     const option = document.createElement('option');
     option.value = id;
@@ -95,7 +106,7 @@ $('save').addEventListener('click', async () => {
   if (p.needsKey && !p.hasKey && !data.key && p.kind !== 'claude') return status('This provider needs an API key.', true);
   const result = await api.brainSave(data);
   if (!result.ok) return status(`Could not save: ${result.message}`, true);
-  await load(data.id);
+  await load(data.id, true);
   status('Saved. Ai-01 is now using this brain.');
 });
 
@@ -103,7 +114,7 @@ $('forget').addEventListener('click', async () => {
   const id = $('provider').value;
   const result = await api.brainSave({ id, key: '', keyOnly: true });
   if (!result.ok) return status(`Could not remove the key: ${result.message}`, true);
-  await load(id);
+  await load(id, true);
   status('Saved key removed.');
 });
 
