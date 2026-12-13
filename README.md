@@ -302,6 +302,9 @@ Early and experimental.
 - 0.9.0 fixed what daily use turned up: Ollama cloud models are no longer called
   local, settings windows fit small screens, the tray icon shows when the brain is
   down, and Check my setup names the exact build.
+- 0.10.0 added "While I was away": the tray lists the rooms that had something for
+  you, messages missed while Ai-01 was closed or asleep are caught up on silently, and
+  it says one line about them when you come back.
 
 ## How it's put together
 

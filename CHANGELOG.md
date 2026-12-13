@@ -5,6 +5,8 @@ Notable changes to Ai-01. Each release has full notes in
 
 ## Unreleased
 
+## 0.10.0 (2026-12-13)
+
 - **While I was away.** The tray's Hub menu lists each watched room that had something
   for you: who wrote last, when, and how many more. A notice is no longer gone once its
   bubble closes. Clicking a row opens the room and clears its count, as do Open room
