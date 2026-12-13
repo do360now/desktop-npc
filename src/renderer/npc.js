@@ -729,6 +729,17 @@ function presentHub(event, result) {
   play(result.ok ? result.actions || [] : [{ type: 'wave' }]);
 }
 
+// S25: the line about what was caught up on while the user was away. It comes from main
+// as it is to be said (a count and a room name); the brain isn't asked, so nothing a room
+// wrote is involved. The envelope and the room's chips, as for any notice.
+function presentPlainHub(n) {
+  showNote('While you were away', 10);
+  sfx('blip');
+  say(n.fallback, { hold: 20000 });
+  setChips(NpcChips.forHub(n.room));
+  st.hub = { room: n.room, shown: true };
+}
+
 function endHub() {
   st.hub = null;
   if (st.prop === 'envelope') st.prop = null;
@@ -964,6 +975,7 @@ async function deliverHub() {
         if (st.mode !== 'active' || plan !== st.plan) { endHub(); hubQueue.unshift(n); continue; } // interrupted: try again when free
       }
       st.dir = 'front';
+      if (n.plain) { presentPlainHub(n); continue; } // S25: main's own line, no brain turn
       const start = turns.tick({ kind: 'hub', hub: n.id, room: n.room, fallback: n.fallback });
       if (!start) { endHub(); hubQueue.unshift(n); continue; }
       await ask(start);

@@ -10,7 +10,18 @@ Notable changes to Ai-01. Each release has full notes in
   bubble closes. Clicking a row opens the room and clears its count, as do Open room
   under the bubble and answering the room through Ai-01. The Hub line in the tray shows
   the total ("Hub: connected, 3 waiting"). The list is kept in `away.json` and survives a restart; it holds no
-  message text. Messages that arrive while Ai-01 is closed are not in it yet.
+  message text.
+- **Missed messages are caught up on, silently.** What a watched room sent you while
+  Ai-01 was closed, asleep or disconnected goes into the list when it reconnects,
+  whatever its age, with no bubble and no speech. Before, such a message was either lost
+  (older than an hour) or announced as if it had just arrived. When you come back to
+  the desk and something was caught up on, Ai-01 says one line, once ("3 notices while
+  you were away, the latest in ai-01-roadmap"), holding the envelope, with the room's
+  buttons. It is not said while a full-screen app is in front, when the missed messages
+  arrive more than 90 seconds after you are back, or after a reconnect while you were
+  at the desk: then the count on the Hub line is the sign.
+- Fixed: changing the hub address kept the old hub's message number, so messages from a
+  hub with lower numbers would have been ignored.
 
 ## 0.9.0 (2026-12-13)
 

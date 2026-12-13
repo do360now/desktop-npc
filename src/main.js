@@ -1500,6 +1500,13 @@ let awayStore = null;
 let away = AwayList.create();
 const saveAway = () => awayStore?.save(away.data());
 let awayAtOffer = null; // { id, seen }: the room's row when the pending reply was offered
+// S25: the one line on coming back. caught: catch-up notices listed since the app
+// started; told: that number when the line was last said; returnedAt: when the user last
+// came back from being away (null once the line for that return is said).
+let awayCaught = 0;
+let awayTold = 0;
+let returnedAt = null;
+let lastPresence = 'here';
 
 function loadHubCfg() {
   hubStore = jsonStore(path.join(app.getPath('userData'), 'hub.json'), HUB_DEFAULTS);
@@ -1536,6 +1543,7 @@ function startHub() {
     store: { load: () => ({ seq: hubCfg.seq }), save: ({ seq }) => { hubCfg.seq = seq; saveHubCfg(); } },
     onState: setHubState,
     onMessage: onHubMessage,
+    onCaughtUp: () => tellReturn(hubGate.held() > 0),
   });
   hub.start();
 }
@@ -1564,17 +1572,49 @@ async function openHubRoom(name) {
   return ok;
 }
 
-function onHubMessage(msg, { old }) {
+// catchUp: the message happened while Ai-01 was not connected (hub.js). Those go to the
+// away list and nowhere else, whatever their age: no bubble, no speech (S25).
+function onHubMessage(msg, { old, catchUp }) {
   hubAuthors.add(msg.id, msg.from);
-  if (old) return; // from before Ai-01 was listening: not news
   const reason = HubPolicy.reason(msg, hubPolicyCfg(), hubAuthors.get);
-  if (!reason) return;
-  console.log(`[hub] #${msg.seq} in ${msg.room}: ${reason}`); // never the text
-  bus.emit('hub', { room: msg.room, seq: msg.seq, reason, held: true });
+  const where = AwayList.route({ reason, catchUp, old });
+  if (where === 'drop') return; // not for the user, or a live message that claims to be old
+  console.log(`[hub] #${msg.seq} in ${msg.room}: ${reason}${where === 'list' ? ' (catch-up)' : ''}`); // never the text
   // reason() is null for rooms that are muted or not watched, so the list has the gate's filter
-  if (away.add({ room: msg.room, from: msg.from, at: msg.created_at, seq: msg.seq, reason })) { saveAway(); refreshTray(); }
+  const added = away.add({ room: msg.room, from: msg.from, at: msg.created_at, seq: msg.seq, reason });
+  if (added) { saveAway(); refreshTray(); }
+  if (where === 'list') {
+    if (added) awayCaught++;
+    bus.emit('hub', { room: msg.room, seq: msg.seq, reason, listed: true });
+    return;
+  }
+  bus.emit('hub', { room: msg.room, seq: msg.seq, reason, held: true });
   hubGate.push({ room: msg.room, reason, from: msg.from, text: msg.text, seq: msg.seq });
   pumpHub();
+}
+
+// The one line about what was caught up on while the user was away: a count and a room,
+// made here, never by the model. Asked when a replay has just finished (hub.js
+// onCaughtUp) and when the user has just come back; the rules are AwayList.returnStep.
+// liveDue: a live notice is being told at this moment.
+// The line is never queued. Catch-up that isn't spoken of now is spoken of later only if
+// the user is away now (their return says it); otherwise the tray count is the signal:
+// a reconnect while they sat at the desk, a full-screen app, a return too long ago.
+function tellReturn(liveDue = false) {
+  const step = AwayList.returnStep({ returnedAt, caught: awayCaught, told: awayTold }, {
+    now: Date.now(), away: presence.state.state === 'away', blocked: ducked || !overlay, liveDue,
+  });
+  returnedAt = step.returnedAt;
+  awayTold = step.told;
+  const n = Math.min(step.say, away.total());
+  const row = away.rows().find((r) => r.count > 0);
+  if (!row || n < 1) return; // opened in the meantime: nothing left to say
+  console.log(`[hub] back: ${n} caught up, latest in ${row.room}`);
+  bus.emit('hub', { room: row.room, count: n, returned: true });
+  hubLast = row.room;
+  if (!present) summon({ auto: true });
+  // plain: the overlay shows the envelope and says this line as it is, without the brain
+  send('hub', { id: `r${++hubNoteId}`, room: row.room, fallback: AwayList.returnText(n, row.room), plain: true });
 }
 
 // Hand what may be told now to the overlay; wait while the user is away or a full-screen
@@ -1733,7 +1773,9 @@ ipcMain.handle('hub:rooms', (_e, form) => Hub.listRooms({
 // form: { enabled, url, token? ('' clears it, undefined keeps it), me, handoffs, rooms }
 ipcMain.handle('hub:save', (_e, form) => {
   if (form?.token !== undefined) saveKey('hub', String(form.token).trim());
-  const next = normalizeHubCfg({ ...form, seq: hubCfg.seq });
+  // the saved seq belongs to the hub it came from: another hub starts as a first connection
+  const sameHub = String(form?.url || '').trim() === hubCfg.url;
+  const next = normalizeHubCfg({ ...form, seq: sameHub ? hubCfg.seq : null });
   if (next.enabled && !Hub.wsUrl(next.url)) return { ok: false, message: 'That is not a hub address (for example http://192.168.1.71:3300).' };
   // Another hub numbers its messages differently: the list and a pending snapshot from
   // the old one mean nothing there.
@@ -1759,7 +1801,12 @@ function applyPresence(change) {
   console.warn(`[presence] ${new Date().toISOString().slice(11, 19)} ${change.state} (${change.reason}, away ${change.awaySeconds}s${change.back ? ', back' : ''})`);
   send('presence', change);
   reportState();
-  if (change.state !== 'away') pumpHub(); // what waited while the user was away
+  const wasAway = lastPresence === 'away';
+  lastPresence = change.state;
+  if (change.state === 'away') return;
+  const liveDue = hubGate.held() > 0;
+  pumpHub(); // what waited while the user was away
+  if (wasAway) { returnedAt = Date.now(); tellReturn(liveDue); } // S25: and one line about what was caught up on
 }
 
 // true when the session is locked; Windows and macOS report it, elsewhere only "locked" is trusted.

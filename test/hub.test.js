@@ -132,3 +132,83 @@ test('listRooms: names without direct messages; refused token reported', async (
   assert.equal(bad.code, 'unauthorized');
   assert.equal((await listRooms({ url: 'nonsense', token: TOKEN })).code, 'address');
 });
+
+test('S25: after a restart the replay is catch-up, what follows is live, and the end of the replay is announced once', async (t) => {
+  const log = [101, 102, 103, 104, 105].map((n) => message(n));
+  const fake = await startFakeHub((conn, f) => {
+    if (f.t !== 'hello') return;
+    conn.send({ t: 'welcome', seq: 105, addr: 'guest-ai-01@guest' });
+    for (const m of log) if (m.msg.seq > f.since_seq) conn.send(m);
+  });
+  t.after(() => fake.close());
+  const got = [];
+  const order = [];
+  const h = createHub({
+    url: fake.url, token: TOKEN, store: memStore(100),
+    onMessage: (m, info) => { got.push({ seq: m.seq, catchUp: info.catchUp }); order.push(m.seq); },
+    onCaughtUp: () => order.push('caught up'),
+  });
+  h.start();
+  await until(() => order.includes('caught up'));
+  assert.equal([...fake.conns][0].hello.since_seq, 100, 'the saved seq is asked for, never the no-replay cursor');
+  [...fake.conns][0].send(message(106));
+  await until(() => got.length === 6);
+  assert.deepEqual(got.map((g) => g.catchUp), [true, true, true, true, true, false]);
+  assert.deepEqual(order, [101, 102, 103, 104, 105, 'caught up', 106], 'announced after the last replayed message, once, before anything live');
+  h.stop();
+});
+
+test('S25: a first connection replays nothing and has nothing to catch up on', async (t) => {
+  const fake = await hub([message(98), message(99), message(100)]);
+  t.after(() => fake.close());
+  const got = [];
+  let caught = 0;
+  const h = createHub({ url: fake.url, token: TOKEN, store: memStore(null), onMessage: (m, info) => got.push(info.catchUp), onCaughtUp: () => caught++ });
+  h.start();
+  await until(() => caught === 1);
+  assert.equal([...fake.conns][0].hello.since_seq, NO_REPLAY);
+  [...fake.conns][0].send(message(101));
+  await until(() => got.length === 1);
+  assert.deepEqual(got, [false]);
+  assert.equal(caught, 1);
+  h.stop();
+});
+
+test('S25: a live message with an old timestamp is still marked old, and catch-up keeps its age', async (t) => {
+  const stale = new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString();
+  const fake = await startFakeHub((conn, f) => {
+    if (f.t !== 'hello') return;
+    conn.send({ t: 'welcome', seq: 51, addr: 'guest-ai-01@guest' });
+    conn.send(message(51, { created_at: stale }));
+  });
+  t.after(() => fake.close());
+  const got = [];
+  const h = createHub({ url: fake.url, token: TOKEN, store: memStore(50), onMessage: (m, info) => got.push({ seq: m.seq, ...info }) });
+  h.start();
+  await until(() => got.length === 1);
+  [...fake.conns][0].send(message(52, { created_at: stale })); // a skewed clock on a live message
+  await until(() => got.length === 2);
+  assert.deepEqual(got, [{ seq: 51, old: true, catchUp: true }, { seq: 52, old: true, catchUp: false }]);
+  h.stop();
+});
+
+test('S25: when the hub\'s latest seq never arrives as a message, the replay still ends', async (t) => {
+  const fake = await startFakeHub((conn, f) => {
+    if (f.t !== 'hello') return;
+    conn.send({ t: 'welcome', seq: 60, addr: 'guest-ai-01@guest' }); // 60 was some other kind of event
+    conn.send(message(58));
+  });
+  t.after(() => fake.close());
+  const order = [];
+  const timers = [];
+  const h = createHub({
+    url: fake.url, token: TOKEN, store: memStore(57),
+    onMessage: (m) => order.push(m.seq), onCaughtUp: () => order.push('caught up'),
+    setTimeout: (fn, ms) => { const tm = setTimeout(fn, Math.min(ms, 30)); timers.push(tm); return tm; },
+  });
+  h.start();
+  await until(() => order.includes('caught up'));
+  assert.deepEqual(order, [58, 'caught up']);
+  h.stop();
+  timers.forEach(clearTimeout);
+});

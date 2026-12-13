@@ -241,3 +241,83 @@ test('acknowledging is up to a seq: twice, late or out of order never clears a l
   assert.equal(none.opened('r', before), false);
   assert.equal(none.total(), 1);
 });
+
+test('S25: where a hub message goes', () => {
+  const r = Away.route;
+  assert.equal(r({ reason: null, catchUp: true, old: false }), 'drop'); // not for the user
+  assert.equal(r({ reason: null, catchUp: false, old: false }), 'drop');
+  assert.equal(r({ reason: 'mention', catchUp: true, old: false }), 'list'); // missed a minute ago: silent
+  assert.equal(r({ reason: 'mention', catchUp: true, old: true }), 'list'); // missed last week: still listed
+  assert.equal(r({ reason: 'handoff', catchUp: false, old: false }), 'tell'); // live, as before
+  assert.equal(r({ reason: 'mention', catchUp: false, old: true }), 'drop'); // live with a skewed clock
+});
+
+test('S25: the return line is said once, for catch-up only, within the window after a return', () => {
+  const say = Away.returnLine;
+  const W = Away.RETURN_WINDOW_MS;
+  assert.equal(W, 90000);
+  const back = { sinceReturn: 0, caught: 3, told: 0, blocked: false, liveDue: false };
+  assert.equal(say(back), true); // just back, three caught up
+  assert.equal(say({ ...back, sinceReturn: 12000 }), true); // woke, the hub reconnected 12 s later
+  assert.equal(say({ ...back, sinceReturn: W }), true);
+  assert.equal(say({ ...back, sinceReturn: W + 1 }), false); // after the window: the tray count is the signal
+  assert.equal(say({ ...back, sinceReturn: null }), false); // never away (a network blip at the desk), or already said
+  assert.equal(say({ ...back, told: 3 }), false); // nothing new since the last line: a second return says nothing
+  assert.equal(say({ ...back, caught: 0 }), false); // back, nothing caught up
+  assert.equal(say({ ...back, liveDue: true }), false); // a live notice is being told: not twice
+  assert.equal(say({ ...back, blocked: true }), false); // still away, or a full-screen app is up
+  assert.equal(say({ ...back, caught: 43, told: 3 }), true); // a batch of 40 on top: one line
+  assert.equal(say({ ...back, sinceReturn: 30000, windowMs: 10000 }), false);
+});
+
+test('S25: the return line is a count and a room, nothing else', () => {
+  assert.equal(Away.returnText(1, 'ai-01-roadmap'), '1 notice while you were away, in ai-01-roadmap.');
+  assert.equal(Away.returnText(3, 'ai-01-roadmap'), '3 notices while you were away, the latest in ai-01-roadmap.');
+  assert.equal(Away.returnText(40, 'r'), '40 notices while you were away, the latest in r.');
+});
+
+test('S25: the return line through a day, step by step', () => {
+  const step = Away.returnStep;
+  const at = (s, over) => step(s, { now: 0, away: false, blocked: false, liveDue: false, ...over });
+  let s = { returnedAt: null, caught: 0, told: 0 };
+  const keep = (r) => { s = { ...s, returnedAt: r.returnedAt, told: r.told }; return r.say; };
+
+  // a network blip at the desk: two caught up, the replay ends, nothing is said, now or at a later return
+  s.caught = 2;
+  assert.equal(keep(at(s, { now: 1000 })), 0);
+  s.returnedAt = 500000; // away and back much later
+  assert.equal(keep(at(s, { now: 500000 })), 0);
+
+  // sleep and wake: back at t, the hub reconnects and replays 40, the replay ends 12 s later
+  s = { returnedAt: 1000000, caught: 2, told: 2 };
+  assert.equal(keep(at(s, { now: 1000000 })), 0); // the return itself: nothing caught up yet
+  assert.equal(s.returnedAt, 1000000);
+  s.caught = 42;
+  assert.equal(keep(at(s, { now: 1012000 })), 40); // one line, for the batch
+  assert.equal(s.returnedAt, null);
+  assert.equal(keep(at(s, { now: 1013000 })), 0); // a second replay end: nothing more
+
+  // the PC stayed up while the user was away: the replay ends while away, the return says it
+  s.caught = 45;
+  assert.equal(keep(at(s, { now: 2000000, away: true })), 0);
+  assert.equal(s.told, 42, 'kept for the return');
+  s.returnedAt = 2600000;
+  assert.equal(keep(at(s, { now: 2600000 })), 3);
+
+  // a full-screen app is up when the replay ends: no line, and none later
+  s = { returnedAt: 3000000, caught: 50, told: 45 };
+  assert.equal(keep(at(s, { now: 3005000, blocked: true })), 0);
+  assert.equal(keep(at(s, { now: 3010000 })), 0);
+
+  // a live notice is being told as the user returns: no line, and the replay ending a moment later adds none
+  s = { returnedAt: 4000000, caught: 53, told: 50 };
+  assert.equal(keep(at(s, { now: 4000000, liveDue: true })), 0);
+  assert.equal(s.returnedAt, null);
+  s.caught = 55;
+  assert.equal(keep(at(s, { now: 4005000 })), 0);
+
+  // the replay ends after the window: the tray count is the signal
+  s = { returnedAt: 5000000, caught: 60, told: 55 };
+  assert.equal(keep(at(s, { now: 5000000 + Away.RETURN_WINDOW_MS + 1 })), 0);
+  assert.equal(s.told, 60);
+});

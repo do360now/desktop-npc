@@ -150,5 +150,61 @@
     return true;
   }
 
-  return { MAX_ROOMS, MAX_UNREAD, create, who, when, label, openRoom };
+  // ---- catch-up and the return line (S25) ----
+
+  // Where a hub message goes. reason: why it deserves telling (hubpolicy), or null.
+  // catchUp: it happened while Ai-01 was not connected. old: older than the hub's limit.
+  //   'drop': nowhere. 'list': the away list only, silently, whatever its age.
+  //   'tell': the away list and the gate, as a live notice.
+  // A live message that claims to be old (a skewed clock) is dropped, so yesterday can't
+  // be spoken as news.
+  function route({ reason, catchUp, old }) {
+    if (!reason) return 'drop';
+    if (catchUp) return 'list';
+    return old ? 'drop' : 'tell';
+  }
+
+  const RETURN_WINDOW_MS = 90 * 1000;
+
+  // Say the one line about what arrived while the user was away? Asked when a replay has
+  // just finished and when the user has just come back.
+  //   sinceReturn: ms since the user last came back from being away, or null (they never
+  //     did, or the line for that return was said already). On waking, presence returns a
+  //     few seconds before the hub connection does, hence a window and not an instant.
+  //   caught: catch-up notices listed so far; told: that number when the line was last said.
+  //   blocked: away, a full-screen app, or no overlay (what holds live notices too).
+  //   liveDue: a live notice is being told now; the user must not hear about the room twice.
+  function returnLine({ sinceReturn, caught, told, blocked, liveDue, windowMs = RETURN_WINDOW_MS }) {
+    if (sinceReturn == null || sinceReturn < 0 || sinceReturn > windowMs) return false;
+    if (blocked || liveDue) return false;
+    return caught > told;
+  }
+
+  // One step of the bookkeeping around returnLine, asked at the same two moments.
+  //   state: { returnedAt (ms or null), caught, told }
+  //   now (ms); away: the user is away now; blocked, liveDue: as for returnLine.
+  // Gives { say, returnedAt, told }: say is how many notices the line is about (0: no
+  // line), the rest is the state to keep. The line is never queued: catch-up that isn't
+  // spoken of now is spoken of later only if the user is away now (their return says it).
+  // Otherwise the tray count is the signal: a reconnect while they sat at the desk, a
+  // full-screen app, a return too long ago.
+  function returnStep(state, { now, away, blocked, liveDue, windowMs = RETURN_WINDOW_MS }) {
+    const { returnedAt, caught, told } = state;
+    const sinceReturn = returnedAt == null ? null : now - returnedAt;
+    if (returnLine({ sinceReturn, caught, told, blocked: blocked || away, liveDue, windowMs })) {
+      return { say: caught - told, returnedAt: null, told: caught }; // once per return
+    }
+    return {
+      say: 0,
+      returnedAt: liveDue ? null : returnedAt, // told live instead: this return has had its word
+      told: away ? told : caught,
+    };
+  }
+
+  // The line itself, from the harness: a count and a room name, never message text.
+  function returnText(n, room) {
+    return n === 1 ? `1 notice while you were away, in ${room}.` : `${n} notices while you were away, the latest in ${room}.`;
+  }
+
+  return { MAX_ROOMS, MAX_UNREAD, RETURN_WINDOW_MS, create, who, when, label, openRoom, route, returnLine, returnStep, returnText };
 });

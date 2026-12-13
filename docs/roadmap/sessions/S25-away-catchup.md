@@ -74,10 +74,11 @@ each commit and post the hash; merge and tag only on cmc's ask.
 
 ## Done when
 
-- [ ] Welcome-before-replay confirmed against the running hub.
-- [ ] Catch-up messages reach the list silently at any age; live ones behave as before.
-- [ ] One return line and one envelope, only for catch-up growth, never twice.
-- [ ] Tests as listed; README updated.
+- [x] Welcome-before-replay confirmed against the running hub.
+- [x] Catch-up messages reach the list silently at any age; live ones behave as before.
+- [x] One return line and one envelope, only for catch-up growth, never twice (unit
+      tests; not yet seen in the app, see the handoff).
+- [x] Tests as listed; README updated.
 
 ## Handoff notes
 

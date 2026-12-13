@@ -21,6 +21,7 @@ const NO_REPLAY = 1e12; // since_seq larger than any seq: nothing old is replaye
 const MAX_AGE_MS = 60 * 60 * 1000;
 const SAVE_DELAY_MS = 2000;
 const REQ_TIMEOUT_MS = 15000;
+const CAUGHT_UP_WAIT_MS = 3000; // the replay counts as over by then, if its last seq never shows
 
 // The ws:// address for an http(s):// or ws(s):// hub address, or null when it isn't one.
 function wsUrl(address) {
@@ -33,14 +34,16 @@ function wsUrl(address) {
 //   url, token, name ('Ai-01'),
 //   store: { load() -> { seq }, save({ seq }) }   where the last seen seq is kept,
 //   WebSocket,                                     the class (Node 22+ has one built in),
-//   onMessage(msg, { old }),                       every room message after the last seq,
+//   onMessage(msg, { old, catchUp }),              every room message after the last seq;
+//                                                  catchUp: it happened before this connection,
+//   onCaughtUp(),                                  once per connection, when the replay is over,
 //   onState({ state, code, addr, wait }),          state: connecting|connected|waiting|stopped|unauthorized
 //   setTimeout, clearTimeout, now, random,         injectable for tests
 //   maxAgeMs,
 // }
 function createHub(opts) {
   const {
-    url, token, name = 'Ai-01', store, onMessage = () => {}, onState = () => {},
+    url, token, name = 'Ai-01', store, onMessage = () => {}, onState = () => {}, onCaughtUp = () => {},
     WebSocket: WS = globalThis.WebSocket, maxAgeMs = MAX_AGE_MS,
     setTimeout: later = setTimeout, clearTimeout: cancel = clearTimeout, now = Date.now, random = Math.random,
   } = opts;
@@ -50,6 +53,18 @@ function createHub(opts) {
   let retryTimer = null;
   let saveTimer = null;
   let seq = Number(store.load().seq) || null; // the last seq we saw
+  // The hub's latest seq when this connection was welcomed. The hub sends welcome first
+  // and then replays what came after since_seq, so a message at or below this number is
+  // catch-up (it happened while we weren't connected) and one above it is live (S25).
+  let limit = null;
+  let catching = false; // welcomed, and the replay has not reached limit yet
+  let catchTimer = null;
+  const caughtUp = () => {
+    if (!catching) return;
+    catching = false;
+    if (catchTimer) { cancel(catchTimer); catchTimer = null; }
+    onCaughtUp();
+  };
   let state = { state: 'stopped', code: null, addr: null };
   let rid = 0;
   const pending = new Map(); // rid -> { resolve, reject, timer }
@@ -94,7 +109,14 @@ function createHub(opts) {
       if (f.t === 'welcome') {
         welcomed = true;
         breaker.reset();
+        limit = Number.isFinite(f.seq) ? f.seq : null;
         if (seq == null && Number.isFinite(f.seq)) { seq = f.seq; saveNow(); }
+        // The replay ends with the message numbered limit; nothing to replay when we are
+        // there already. The timer is for a hub whose latest seq is not a message.
+        catching = true;
+        if (catchTimer) cancel(catchTimer);
+        if (limit == null || (seq != null && seq >= limit)) caughtUp();
+        else catchTimer = later(() => { catchTimer = null; caughtUp(); }, CAUGHT_UP_WAIT_MS);
         setState({ state: 'connected', addr: typeof f.addr === 'string' ? f.addr : null });
         return;
       }
@@ -116,6 +138,8 @@ function createHub(opts) {
     socket.onclose = (event) => {
       if (ws !== socket) return;
       ws = null;
+      catching = false; // a replay cut short: the next welcome starts another
+      if (catchTimer) { cancel(catchTimer); catchTimer = null; }
       failPending('the hub connection closed');
       if (stopped) return;
       if (refused || event?.code === 4001) {
@@ -131,14 +155,16 @@ function createHub(opts) {
     if (seq != null && m.seq <= seq) return; // seen before
     seq = m.seq;
     saveSoon();
-    if (typeof m.text !== 'string') return;
-    const at = Date.parse(m.created_at);
-    const old = Number.isFinite(at) && now() - at > maxAgeMs;
-    onMessage({
-      seq: m.seq, id: String(m.id || ''), room: m.room, from: String(m.from || ''),
-      to: Array.isArray(m.to) ? m.to.map(String) : [], kind: String(m.kind || 'chat'),
-      text: m.text, created_at: m.created_at, reply_to: m.reply_to || null,
-    }, { old });
+    if (typeof m.text === 'string') {
+      const at = Date.parse(m.created_at);
+      const old = Number.isFinite(at) && now() - at > maxAgeMs;
+      onMessage({
+        seq: m.seq, id: String(m.id || ''), room: m.room, from: String(m.from || ''),
+        to: Array.isArray(m.to) ? m.to.map(String) : [], kind: String(m.kind || 'chat'),
+        text: m.text, created_at: m.created_at, reply_to: m.reply_to || null,
+      }, { old, catchUp: limit != null && m.seq <= limit });
+    }
+    if (catching && m.seq >= limit) caughtUp(); // the last replayed message has been handed on
   }
 
   function retry(code) {
@@ -156,6 +182,8 @@ function createHub(opts) {
   function stop() {
     stopped = true;
     if (retryTimer) { cancel(retryTimer); retryTimer = null; }
+    catching = false;
+    if (catchTimer) { cancel(catchTimer); catchTimer = null; }
     saveNow();
     failPending('stopped');
     const socket = ws;
