@@ -1817,7 +1817,7 @@ function applyPresence(change) {
   if (wasAway && present && !(ducked && !duckOverride)) {
     armClickThrough();
     const asked = clickAsks;
-    setTimeout(() => { if (present && !(ducked && !duckOverride) && clickAsks === asked) armClickThrough(); }, 2000);
+    setTimeout(() => { if (present && lastPresence !== 'away' && !(ducked && !duckOverride) && clickAsks === asked) armClickThrough(); }, 2000);
   }
   const liveDue = hubGate.held() > 0;
   pumpHub(); // what waited while the user was away
