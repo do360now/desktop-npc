@@ -13,6 +13,11 @@ Notable changes to Ai-01. Each release has full notes in
   many notices are new in the list at that moment, the number the tray shows; the
   timer ends it without a word. It survives a restart (`quiet.json`). While quiet, a
   reminder's system notification comes without its sound.
+- **Quiet mode by words.** Type or say "be quiet", "quiet for 30 minutes", "quiet for an
+  hour", "quiet until I wake you" (or `/quiet`, `/quiet 30`), and "wake up" (or
+  `/wake`) to end it. Ai-01 matches these sentences itself, with no brain call; anything
+  longer goes to the brain as usual, and hub messages can never start or end it. With
+  Listen on Always, a spoken start needs the name first ("Ai-01, be quiet").
 - Fixed: saving new Hub settings could carry the old Hub's held notices, its replay
   position or a waiting reply offer over to the new Hub. Each Hub keeps its own
   position (also a message taken just before the switch or before quitting), and a

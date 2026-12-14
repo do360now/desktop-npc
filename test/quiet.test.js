@@ -164,3 +164,101 @@ test('FND-013: the Wake up count is what the tray shows at that moment', () => {
   // a quiet.json from f809e44, with its arrival count: still read, the count ignored
   assert.equal(Quiet.create({ now: c.now, saved: { on: true, until: null, listed: 4 } }).state().on, true);
 });
+
+// ---- S28: the words ----
+const hostile = require('./fixtures/replies/hub-hostile.json');
+const typed = (text) => ({ kind: 'typed', text });
+const heard = (text) => ({ kind: 'heard', text });
+
+test('S28 parse: every start sentence, typed and heard, with and without "please"', () => {
+  const starts = [
+    ['/quiet', 60], ['/quiet 30', 30], ['/quiet 60', 60],
+    ['quiet for 30 minutes', 30], ['quiet for half an hour', 30], ['quiet for an hour', 60],
+    ['quiet for 1 hour', 60], ['quiet for one hour', 60], ['quiet for 60 minutes', 60],
+    ['be quiet for 30 minutes', 30], ['be quiet for half an hour', 30], ['be quiet for an hour', 60],
+    ['be quiet for 1 hour', 60], ['quiet until I wake you', null], ['be quiet until I wake you', null],
+    ['be quiet', 60],
+  ];
+  for (const [text, minutes] of starts) {
+    for (const said of [text, `please ${text}`, `Please, ${text}`, `${text}.`, `${text}!`, `  ${text.toUpperCase()}  `]) {
+      for (const make of [typed, heard]) {
+        assert.deepEqual(Quiet.parse(make(said), { quiet: false }), { start: minutes }, said);
+        assert.deepEqual(Quiet.parse(make(said), { quiet: true }), { start: minutes }, `${said} (while quiet: a new length)`);
+      }
+    }
+  }
+  assert.ok(Quiet.CHOICES.includes(Quiet.DEFAULT_MINUTES), 'no length given: one of the tray lengths');
+});
+
+test('S28 parse: stop sentences only while quiet', () => {
+  for (const text of ['/wake', 'wake up', 'you can talk again', 'quiet off']) {
+    for (const said of [text, `please ${text}`, `${text}!`, text.toUpperCase()]) {
+      for (const make of [typed, heard]) {
+        assert.deepEqual(Quiet.parse(make(said), { quiet: true }), { stop: true }, said);
+        assert.equal(Quiet.parse(make(said), { quiet: false }), null, `${said}: not quiet, so it goes to the brain`);
+      }
+    }
+  }
+});
+
+test('S28 parse: anything longer, other lengths, two lines and other kinds are null', () => {
+  const longer = [
+    'be quiet about the budget', 'quiet for an hour then remind me', 'be quiet for an hour, please remind me',
+    'quiet for 45 minutes', 'quiet for 2 hours', 'quiet for 90 minutes', 'quiet for 0 minutes', 'quiet for a while',
+    '/quiet 45', '/quiet 0', '/quiet30', 'quiet', 'please', '', '   ', 'be quiet.!', 'be quiet!!',
+    'wake up and tell me the time', 'can you be quiet', 'be quiet\nfor an hour', 'be quiet\n', 'be quiet\rnow',
+    'quiet for an hour or two', 'please please be quiet', 'be very quiet',
+  ];
+  for (const text of longer) {
+    for (const make of [typed, heard]) {
+      assert.equal(Quiet.parse(make(text), { quiet: false }), null, JSON.stringify(text));
+      assert.equal(Quiet.parse(make(text), { quiet: true }), null, `${JSON.stringify(text)} (quiet)`);
+    }
+  }
+  for (const kind of ['hub', 'tick', 'back', 'reply', 'reminder', 'window', 'clip', undefined]) {
+    for (const text of ['be quiet', 'quiet for an hour', '/quiet', 'wake up', '/wake']) {
+      assert.equal(Quiet.parse({ kind, text }, { quiet: true }), null, `${kind}: ${text}`);
+      assert.equal(Quiet.parse({ kind, text }, { quiet: false }), null, `${kind}: ${text}`);
+    }
+  }
+  assert.equal(Quiet.parse({ kind: 'hub', text: hostile.raw }, { quiet: false }), null);
+  assert.equal(Quiet.parse(typed(hostile.raw), { quiet: false }), null);
+  assert.equal(Quiet.parse(typed(hostile.expect.say), { quiet: true }), null);
+  for (const bad of [null, undefined, 'be quiet', {}, { kind: 'typed' }, { kind: 'typed', text: 42 }]) {
+    assert.equal(Quiet.parse(bad, { quiet: true }), null);
+  }
+  assert.equal(Quiet.parse(typed('wake up')), null, 'no state given: not quiet');
+});
+
+// #7647 point 13 (cmc, 2026-12-14): under Listen "Always", a heard start needs the wake word.
+test('S28 heardAlways: on Always and not quiet, a heard start needs "Ai-01" in front', () => {
+  const screen = (phrase, over = {}) => Quiet.heardAlways(phrase, { mode: 'always', quiet: false, match: Wake.match, ...over });
+  for (const p of ['be quiet', 'quiet for an hour', 'Quiet for 30 minutes.', 'please be quiet']) {
+    assert.deepEqual(screen(p), { note: Quiet.NEED_NAME }, `${p}: starts nothing, no brain turn`);
+  }
+  assert.deepEqual(screen('Ai-01, be quiet'), { send: 'be quiet' });
+  assert.deepEqual(screen('Ai-01 quiet for 30 minutes'), { send: 'quiet for 30 minutes' });
+  assert.deepEqual(screen('A.I. zero one, quiet for an hour.'), { send: 'quiet for an hour.' });
+  assert.deepEqual(Quiet.parse(heard(screen('Ai-01, be quiet').send), { quiet: false }), { start: 60 });
+  // anything else on Always is as before: the phrase, name and all, goes on unchanged
+  for (const p of ['what time is it', 'Ai-01, what time is it', 'be quiet about the budget', 'wake up', 'Ai-01 wake up']) {
+    assert.equal(screen(p), null, p);
+  }
+  // not this rule's business: quiet already (Always counts as Wake word then), or another mode
+  assert.equal(screen('be quiet', { quiet: true }), null);
+  for (const mode of ['wake', 'ptt', 'off']) assert.equal(screen('be quiet', { mode }), null, mode);
+  assert.ok(/Ai-01, be quiet/.test(Quiet.NEED_NAME));
+});
+
+test('S28: push to talk and Wake word (with its follow-up window) are unchanged', () => {
+  // ptt sends the phrase as said, and it starts quiet without the name
+  assert.deepEqual(Quiet.parse(heard(Wake.filter('be quiet', { mode: 'ptt' }).send), { quiet: false }), { start: 60 });
+  // Wake word: the name, or a phrase inside the follow-up window (#7699 point 3)
+  assert.deepEqual(Quiet.parse(heard(Wake.filter('Ai-01, be quiet', { mode: 'wake' }).send), { quiet: false }), { start: 60 });
+  assert.deepEqual(Quiet.parse(heard(Wake.filter('be quiet', { mode: 'wake', now: 5, followUntil: 10 }).send), { quiet: false }), { start: 60 });
+  assert.equal(Wake.filter('be quiet', { mode: 'wake', now: 50, followUntil: 10 }).drop, 'no-wake');
+  // while quiet on Always: "Ai-01, wake up" reaches parse as "wake up" (S27's rule)
+  const l = Quiet.listenArgs('always', true, 0);
+  assert.deepEqual(Quiet.parse(heard(Wake.filter('Ai-01, wake up', { mode: l.mode, followUntil: l.followUntil }).send), { quiet: true }), { stop: true });
+  assert.equal(Wake.filter('wake up', { mode: l.mode, followUntil: l.followUntil }).send, undefined, 'without the name: dropped');
+});

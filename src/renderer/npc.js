@@ -1,4 +1,4 @@
-/* global NpcSprite, NpcPixels, NpcTurns, NpcSpeech, NpcBreaker, NpcFrames, NpcCommands, NpcStatus, NpcAudioFx, NpcChips, NpcCourier, NpcDesk */
+/* global NpcSprite, NpcPixels, NpcTurns, NpcSpeech, NpcBreaker, NpcFrames, NpcCommands, NpcStatus, NpcAudioFx, NpcChips, NpcCourier, NpcDesk, NpcQuiet */
 // Ai-01's body: movement, depth, jumping, animation, speech, senses and controls.
 // What it does with the body is decided by the model (see brain.js); this file only
 // carries those decisions out. Depth z runs 0 (front, full size) to 1 (far
@@ -852,6 +852,19 @@ async function proposeOpen(event, otherwise) {
   showOpenOffer(o);
 }
 
+// S28: "quiet for an hour", "wake up", typed or said: main starts or ends quiet mode, and no
+// brain turn starts. Anything else (or main saying no, say quiet ended meanwhile) goes on
+// to otherwise(). Only the Enter handler and 'heard' call this.
+async function quietWords(event, otherwise) {
+  if (!NpcQuiet.parse(event, { quiet: st.quiet })) { otherwise(); return; }
+  let r = null;
+  proposing = true; // a second Enter meanwhile does nothing, as for "open <name>"
+  try { r = await api.quietAsk({ kind: event.kind, text: event.text }); } catch { r = null; }
+  proposing = false;
+  if (!r?.matched) { otherwise(); return; }
+  if (event.kind === 'typed') inputEl.value = ''; // the bubble is S27's started or ended line
+}
+
 // Something the user typed or said. Returns the turn manager's decision.
 function userTurn(event) {
   const decision = turns.user(event);
@@ -1385,12 +1398,12 @@ window.addEventListener('keydown', (e) => {
       }
       if (text && answersOffer(text)) { inputEl.value = ''; return; } // "yes" to the showing offer (S22, S26)
       if (!text) return;
-      proposeOpen({ kind: 'typed', text }, () => { // S26: "open notes" for a ticked name; else as before
+      quietWords({ kind: 'typed', text }, () => proposeOpen({ kind: 'typed', text }, () => { // S28; S26: "open notes" for a ticked name; else as before
         const command = NpcCommands.parse(text);
         if (command) runCommand(command);
         else if (/^(\/reply\b|@\S)/i.test(text)) proposeTyped(text);
         else sendTyped({ kind: 'typed', text });
-      });
+      }));
     } else if (e.key === 'Escape') {
       if (clipOffer) dropClipOffer(); // Esc cancels the preview; the box stays open
       else closeInput();
@@ -1494,7 +1507,7 @@ api.on('heard', (text) => {
   // words can arrive just after it stopped
   if (st.mode !== 'active' || isSpeaking() || now - st.spokeAt < SELF_TAIL) return;
   if (answersOffer(text)) return; // "yes" said to the showing offer (S22, S26)
-  proposeOpen({ kind: 'heard', text }, () => userTurn({ kind: 'heard', text })); // S26: "open notes" said
+  quietWords({ kind: 'heard', text }, () => proposeOpen({ kind: 'heard', text }, () => userTurn({ kind: 'heard', text }))); // S28; S26: "open notes" said
 });
 // Push to talk (S15): the microphone is open now (chirp), and it stops talking when pressed.
 api.on('cue', (name) => sfx(name, { cue: true }));

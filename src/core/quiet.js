@@ -88,5 +88,45 @@
     return { mode: mode === 'always' ? 'wake' : mode, followUntil: 0 };
   }
 
-  return { CHOICES, MAX_AHEAD_MS, create, label, started, ended, listenArgs };
+  // ---- S28: the words ----
+  // "quiet for an hour", "wake up": a strict one-line grammar the harness matches itself;
+  // a sentence that does not match goes to the brain, which cannot change quiet mode.
+  const DEFAULT_MINUTES = 60; // "be quiet", "/quiet": no length given
+  const LENGTHS = {
+    '30 minutes': 30, 'thirty minutes': 30, 'half an hour': 30,
+    '60 minutes': 60, 'sixty minutes': 60, 'an hour': 60, '1 hour': 60, 'one hour': 60,
+  };
+  const STOPS = new Set(['/wake', 'wake up', 'you can talk again', 'quiet off']);
+  const NEED_NAME = 'Say my name with it: Ai-01, be quiet.';
+
+  // event: { kind, text }. { start: 30 | 60 | null }, { stop: true } or null. Only text the
+  // user typed or said (kind typed or heard); one line; an optional leading "please" and
+  // one final "." or "!". stop only while quiet (opts.quiet), else null: it is a sentence.
+  function parse(event, { quiet = false } = {}) {
+    if (!event || (event.kind !== 'typed' && event.kind !== 'heard') || typeof event.text !== 'string') return null;
+    if (/[\r\n]/.test(event.text)) return null; // one line, as desk.js asks()
+    const t = event.text.trim().toLowerCase().replace(/\s+/g, ' ')
+      .replace(/^please,? /, '').replace(/[.!]$/, '');
+    if (STOPS.has(t)) return quiet ? { stop: true } : null;
+    if (t === '/quiet' || t === 'be quiet') return { start: DEFAULT_MINUTES };
+    const slash = /^\/quiet (\d+)$/.exec(t);
+    if (slash) return CHOICES.includes(Number(slash[1])) ? { start: Number(slash[1]) } : null;
+    const m = /^(?:be )?quiet (?:for (.+)|until i wake you)$/.exec(t);
+    if (!m) return null;
+    if (m[1] === undefined) return { start: null };
+    return Object.prototype.hasOwnProperty.call(LENGTHS, m[1]) ? { start: LENGTHS[m[1]] } : null;
+  }
+
+  // #7647 point 13 (cmc): with Listen on "Always" and quiet off, a heard phrase starts
+  // quiet only when it begins with the wake word. match: wake.js match(). { send: rest }
+  // (the name taken off, so parse sees the sentence), { note } (a start without the name:
+  // nothing starts and the brain is not asked), or null: as before, unchanged.
+  function heardAlways(phrase, { mode, quiet, match }) {
+    if (mode !== 'always' || quiet) return null;
+    const m = match(phrase);
+    if (m.wake) return parse({ kind: 'heard', text: m.rest }) ? { send: m.rest } : null;
+    return parse({ kind: 'heard', text: phrase })?.start !== undefined ? { note: NEED_NAME } : null;
+  }
+
+  return { CHOICES, MAX_AHEAD_MS, DEFAULT_MINUTES, NEED_NAME, create, label, started, ended, listenArgs, parse, heardAlways };
 });

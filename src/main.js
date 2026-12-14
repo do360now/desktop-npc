@@ -271,7 +271,11 @@ function onPhrase(text) {
   const verdict = Wake.filter(text, { mode: listen.mode, now: Date.now(), followUntil: listen.followUntil });
   if (DEBUG_SPEECH) console.log('[heard]', JSON.stringify(text), JSON.stringify(verdict)); // to add mishearings to wake.js
   if (listenMode === 'ptt') stopListening(); // one phrase per press
-  if (verdict.send) send('heard', verdict.send);
+  // S28 (#7647 point 13, cmc): on Always, a heard "be quiet" starts quiet only with the name
+  const always = verdict.send ? Quiet.heardAlways(verdict.send, { mode: listenMode, quiet: quietOn(), match: Wake.match }) : null;
+  if (always?.note) send('note', always.note); // nothing starts, and the brain is not asked
+  else if (always?.send) send('heard', always.send);
+  else if (verdict.send) send('heard', verdict.send);
   else if (verdict.wake && quietOn()) send('note', "I'm being quiet: say my name and the question together.");
   else if (verdict.wake) { followUntil = Wake.followUp(Date.now()); send('note', 'Yes?'); }
 }
@@ -1947,6 +1951,15 @@ ipcMain.handle('desk:remove', (e, id) => { if (!fromDeskWin(e)) return { ok: fal
 ipcMain.handle('desk:tick', (e, id, on) => { if (!fromDeskWin(e)) return { ok: false };
   saveDesk(Desk.tick(desk, String(id), on === true)); return { ok: true }; });
 
+// S28: "quiet for an hour", "wake up", typed or heard. Main parses it again itself, so only
+// the kinds typed and heard can change quiet mode, whatever the overlay says.
+ipcMain.handle('quiet:ask', (e, event) => {
+  if (!fromOverlay(e)) return { matched: false };
+  const words = Quiet.parse({ kind: event?.kind, text: event?.text }, { quiet: quietOn() });
+  if (!words) return { matched: false };
+  setQuiet(words.stop ? false : words.start);
+  return { matched: true };
+});
 // The overlay hands over what the user typed or said: { kind, text }. A ticked name gives
 // an offer to show; anything else gives null, and the sentence goes to the brain as usual.
 ipcMain.handle('desk:propose', (e, event) => {

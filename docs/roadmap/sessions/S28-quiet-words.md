@@ -95,3 +95,12 @@ cmc's word.
 - [ ] Hub text cannot start or end quiet mode (test and try-it step 3).
 - [ ] README and CHANGELOG updated.
 - [ ] Try-it steps 1 to 5 reported pass, fail or untested, each with who saw it.
+
+## cmc's answer to #7647 point 13 (2026-12-14, in the implementer's session)
+
+Require the wake word (#7700, confirmed by cmc to Opus-Windows): with Listen on
+"Always" and quiet off, a heard start counts only when it begins with "Ai-01". Typed
+text, push to talk and Listen on "Wake word" are unchanged. cmc also took both of
+Fable's suggestions in #7699: a heard start without the name on "Always" shows the note
+"Say my name with it: Ai-01, be quiet." and starts no brain turn; in "Wake word" mode a
+phrase inside the 10 s follow-up window still starts quiet without the name.
