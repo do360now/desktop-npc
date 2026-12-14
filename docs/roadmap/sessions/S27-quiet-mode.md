@@ -1,9 +1,6 @@
 # S27: Quiet mode: the mode
 
-**Milestone:** after 0.11.0 · **Size:** M (session 1 of 2; S28 adds the words) · **Ideas from:** Neon (#7420) and Grok (#7433) in the room `ai-01-next-2026-12-13`; plan not yet reviewed
-
-**State of this plan:** a draft. Do not start it before it has been reviewed in
-`ai-01-roadmap` and cmc has answered the open questions at the end.
+**Milestone:** after 0.11.0 · **Size:** M (session 1 of 2; S28 adds the words) · **Ideas from:** Neon (#7420) and Grok (#7433) in the room `ai-01-next-2026-12-13` · **Reviewed by:** Fable, coordinator (#7647, #7655), Mistral Large (#7654) in `ai-01-0.11-release-2026-12-13`; Neon had not posted when the session started
 
 ## Goal
 
@@ -42,8 +39,12 @@ their notices. This is the gap.
    notification.
 4. cmc's own turn (typed, or said under the Listen setting as it is) is answered as
    usual. Quiet mode changes what Ai-01 starts, not what cmc may ask.
-5. Quiet mode makes no sound of its own: no speech and no sound effects while it is on
-   (see question 2 for answers and reminders).
+5. Quiet mode makes no sound: no speech and no sound effects while it is on, also for
+   the answer to cmc's own question and for a reminder (the reminder keeps its system
+   notification). The one sound left is the push-to-talk chirp, which answers cmc's own
+   key press (cmc, 2026-12-14).
+8. While quiet, Listen on "Always" counts as "Wake word", and there is no follow-up
+   window: in a call, the call's talk is not taken as cmc's turns (review #7647, 1 and 2).
 6. It never changes Listen or See, and makes no network call.
 7. It survives a restart: Ai-01 restarted in the middle of a call is still quiet.
 
@@ -72,8 +73,13 @@ their notices. This is the gap.
    - `setQuiet(minutes | null | false, why)`: starts or stops, saves, `hubGate.clear()`
      at the start, counts messages listed while quiet (`quietListed`), sends
      `quiet` to the overlay with `{ on, until, text }`, `reportState()`, `refreshTray()`.
-   - `onHubMessage`: passes `quiet` to `route`. `pumpHub` and `tellReturn`: blocked
-     while quiet. `applyPresence`: no `tellReturn` while quiet.
+   - `onHubMessage`: `check()` first, then passes `quiet` to `route`. A message listed
+     because of quiet counts in `quietListed`, not in `awayCaught`, so a later return
+     from away does not tell it again (#7647, 5). `pumpHub` and `tellReturn`: blocked
+     while quiet. `applyPresence`: `check()` first (the timer may have slept with the
+     machine, #7647, 3); no `tellReturn` while quiet.
+   - `onPhrase`: while quiet, `always` is filtered as `wake` and `followUntil` is not
+     used; a bare "Ai-01" gets a note saying to say the name and the question together.
    - `deliverReminder`: unchanged. A reminder is the one thing that still comes.
    - The tray: a "Quiet" submenu near the top with three radio-like items (30 minutes,
      1 hour, until I wake you) and "Wake up" (enabled only while quiet); the submenu's
@@ -93,12 +99,15 @@ their notices. This is the gap.
      are while away today; it sits again afterwards.
    - Starting quiet empties `hubQueue` and ends a hub notice that is being shown
      (`endHub`); an offer cmc is answering stays.
-   - Sound: `sfx` and the speech path return early while quiet; the bubble is shown as
-     usual.
+   - Sound: `sfx` returns early while quiet except for the chirp (`cue`); speech is not
+     started while quiet (`say` and the offer's spoken question); the bubble is shown as
+     usual. Starting quiet stops a sentence being spoken, bubble kept (#7647, 4).
+   - `endReminder` sits again when `st.presence === 'away' || st.quiet` (#7647, 6).
+   - At start-up while quiet, the `started` bubble once, no sound (#7647, 9).
    - On `quiet` with `on: true`: the bubble `started(...)`. With `on: false`: stands
      up, and the bubble `ended(...)` only when cmc ended it (the tray's Wake up). When
      the timer ended it: stands up, no bubble, no sound; the tray count is the sign
-     (question 3).
+     (cmc, 2026-12-14).
 7. README (what Quiet does and does not do, the promises), CHANGELOG (Unreleased).
 
 ## Not in this session
@@ -138,7 +147,12 @@ room; never cmc's Start-menu install.
 8. Tray > Quiet > Wake up: it stands, one line with the count from step 3.
 9. Set the end one minute ahead (edit `quiet.json`, restart): it stands up by itself,
    says nothing; ticks come back.
-10. Send away, Call: seated and quiet both times.
+10. Send away, Call: seated and quiet both times. Sent away and quiet, a reminder comes:
+    it walks in, stands for it, and sits again after (#7647, 10).
+11. Quiet ends by its timer while the screen is locked; then unlock: seated until the
+    unlock, then the usual return (#7647, 11).
+12. Listen on "Always" while quiet: a two-word phrase without "Ai-01" is not answered;
+    "Ai-01, what time is it?" is.
 
 ## Stop conditions
 
@@ -152,17 +166,17 @@ needed, stop and say why). No push, merge or tag without cmc's word.
 - [ ] No tick, greeting, return line, notice or sound while quiet; reminders and cmc's
       own turns work.
 - [ ] README and CHANGELOG updated.
-- [ ] Try-it steps 1 to 10 reported pass, fail or untested, each with who saw it.
+- [ ] Try-it steps 1 to 12 reported pass, fail or untested, each with who saw it.
 
-## Open questions for cmc (answer before this session starts)
+## cmc's answers (2026-12-14, in the implementer's session)
 
-1. **Is this next?** How often does Ai-01 interrupt a windowed call or a focus block?
-   The room put quiet mode third as a question, not as a recommendation.
-2. **Sound while quiet.** The draft: no speech and no sound effects at all, also for
-   the answer to your own question and for a reminder (the reminder keeps its system
-   notification sound). The other choice: your own questions and reminders are spoken
-   as Speak aloud says.
-3. **When the timer ends.** The draft: it stands up without a word, since you may
-   still be in the call; the tray count shows what waits. The other choice: one line
-   with the count.
-4. **The lengths.** 30 minutes, 1 hour, until I wake you. Another one?
+1. **Is this next?** Yes: "start s27".
+2. **Sound while quiet.** None, also for cmc's own turns and reminders; the push-to-talk
+   chirp stays (Promise 5).
+3. **When the timer ends.** It stands up without a word; Wake up from the tray gives the
+   one line with the count.
+4. **The lengths.** 30 minutes, 1 hour, until I wake you.
+
+Also: 0.11.0 is cut later from `cf5dcd5` (S26 only), so S27 commits on `roadmap` do
+not ship in it. Review point 7 (other brain calls) closed in #7655: the only calls
+without a user turn are `tick`, `hub` and `back`. S28 points 12 to 16 are S28's.
