@@ -3,7 +3,7 @@
 Notable changes to Ai-01. Each release has full notes in
 [docs/release-notes](docs/release-notes).
 
-## Unreleased
+## 0.12.0 (2026-12-14)
 
 - **A new look.** Ai-01 is now drawn at 128x160, after the concept art `Ai-01-a.webp`:
   a machined gunmetal mecha with the red three-triangle emblem, an `Ai-01` nameplate,
