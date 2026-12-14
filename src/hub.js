@@ -51,7 +51,9 @@ function createHub(opts) {
   let stopped = true;
   let retryTimer = null;
   let saveTimer = null;
-  let seq = Number(store.load().seq) || null; // the last seq we saw
+  // the last seq we saw; 0 is a position (S27a, FND-004), only a missing one is "never"
+  const saved = store.load()?.seq;
+  let seq = Number.isFinite(saved) ? saved : null;
   // The hub's latest seq when this connection was welcomed. The hub sends welcome first
   // and then replays what came after since_seq, so a message at or below this number is
   // catch-up (it happened while we weren't connected) and one above it is live (S25).
@@ -73,7 +75,7 @@ function createHub(opts) {
   };
 
   const saveSoon = () => {
-    if (saveTimer) return;
+    if (saveTimer || stopped) return;
     saveTimer = later(() => { saveTimer = null; store.save({ seq }); }, SAVE_DELAY_MS);
   };
   const saveNow = () => {
@@ -99,8 +101,11 @@ function createHub(opts) {
     ws = socket;
     let welcomed = false;
     let refused = false;
-    socket.onopen = () => socket.send(JSON.stringify({ t: 'hello', v: 1, role: 'browser', name, token, since_seq: seq ?? NO_REPLAY }));
+    // S27a (FND-004): a stopped or replaced socket is retired. Whatever it still delivers
+    // moves no seq, saves nothing and calls no callback.
+    socket.onopen = () => { if (ws === socket) socket.send(JSON.stringify({ t: 'hello', v: 1, role: 'browser', name, token, since_seq: seq ?? NO_REPLAY })); };
     socket.onmessage = (event) => {
+      if (ws !== socket) return;
       let f;
       try { f = JSON.parse(typeof event.data === 'string' ? event.data : String(event.data)); } catch { return; }
       if (!f || typeof f !== 'object') return;
@@ -148,6 +153,7 @@ function createHub(opts) {
   }
 
   function take(m) {
+    if (stopped) return;
     if (!Number.isFinite(m.seq) || typeof m.room !== 'string') return;
     if (seq != null && m.seq <= seq) return; // seen before
     seq = m.seq;
@@ -185,7 +191,10 @@ function createHub(opts) {
     failPending('stopped');
     const socket = ws;
     ws = null;
-    if (socket) try { socket.close(); } catch { /* already closed */ }
+    if (socket) {
+      socket.onopen = socket.onmessage = null;
+      try { socket.close(); } catch { /* already closed */ }
+    }
     setState({ state: 'stopped' });
   }
 

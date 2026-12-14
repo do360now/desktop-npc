@@ -229,10 +229,52 @@ test('S25: when the hub\'s latest seq never comes as a message, the first live m
   t.after(() => fake.close());
   const order = [];
   const h = createHub({ url: fake.url, token: TOKEN, store: memStore(57), onMessage: (m, info) => order.push(`${m.seq}${info.catchUp ? ' catch-up' : ' live'}`), onCaughtUp: (info) => order.push(`caught up${info.byLive ? ', by a live message' : ''}`) });
+  t.after(() => h.stop()); // a failure must not leave it retrying: the run would never end
   h.start();
   await until(() => order.length === 1);
   [...fake.conns][0].send(message(61));
   await until(() => order.length === 3);
   assert.deepEqual(order, ['58 catch-up', 'caught up, by a live message', '61 live']); // byLive: main says no return line then
+  h.stop();
+});
+
+// S27a (FND-004): a stopped connection is retired: nothing it receives late reaches the
+// callbacks or the store, and a saved position of zero is a position, not "never".
+test('S27a: after stop, a late frame on the old socket moves nothing and calls nothing', async (t) => {
+  const fake = await hub([]);
+  t.after(() => fake.close());
+  const sockets = [];
+  class WS extends globalThis.WebSocket { constructor(u) { super(u); sockets.push(this); } }
+  const store = memStore(100);
+  const got = [], states = [];
+  const h = createHub({ url: fake.url, token: TOKEN, store, WebSocket: WS, onMessage: (m) => got.push(m.seq), onState: (s) => states.push(s.state) });
+  t.after(() => h.stop());
+  h.start();
+  await until(() => h.state().state === 'connected');
+  // the handlers as they were before the stop: a frame already on its way still reaches them
+  const { onmessage, onopen } = sockets[0];
+  h.stop();
+  const saves = store.saves;
+  const nStates = states.length;
+  onmessage({ data: JSON.stringify(message(101)) });
+  onopen();
+  await new Promise((r) => setTimeout(r, 2300)); // past the save delay
+  assert.deepEqual(got, []);
+  assert.equal(h.seq(), 100);
+  assert.equal(store.saves, saves, 'no save after stop');
+  assert.equal(store.data.seq, 100);
+  assert.equal(states.length, nStates, 'no state after stopped');
+});
+
+test('S27a: a saved position of zero asks the hub for everything after zero', async (t) => {
+  const fake = await hub([message(1), message(2)]);
+  t.after(() => fake.close());
+  const got = [];
+  const h = createHub({ url: fake.url, token: TOKEN, store: memStore(0), onMessage: (m, info) => got.push({ seq: m.seq, catchUp: info.catchUp }) });
+  t.after(() => h.stop());
+  h.start();
+  await until(() => got.length === 2);
+  assert.equal([...fake.conns][0].hello.since_seq, 0);
+  assert.deepEqual(got, [{ seq: 1, catchUp: true }, { seq: 2, catchUp: true }]);
   h.stop();
 });

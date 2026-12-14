@@ -25,6 +25,7 @@ const SpeechApi = require('./voice/speech-api.js');
 const WinCtx = require('./core/winctx.js');
 const { createWindowWatch, helperCommand } = require('./windows.js');
 const Hub = require('./hub.js');
+const HubLink = require('./hublink.js');
 const HubPolicy = require('./core/hubpolicy.js');
 const Courier = require('./core/courier.js');
 const Desk = require('./core/desk.js');
@@ -470,7 +471,7 @@ function loadMemory() {
   memory.notes = Memory.clean(data.notes);
   brain.useMemory(() => (memory.enabled ? Memory.promptBlock(memory.notes) : ''));
   // S22: the rooms a spoken "tell the room ..." may answer (user turns only; brain.js)
-  brain.useHubRooms(() => (hubConfigured() ? { rooms: hubRoomNames(), last: hubLast } : null));
+  brain.useHubRooms(() => (hubConfigured() ? { rooms: hubRoomNames(), last: hubLink.last() } : null));
 }
 
 function saveMemory() {
@@ -1076,7 +1077,7 @@ ipcMain.handle('npc:chat', async (_e, event, body, requestId) => {
     if (result.ok && result.reminder) result.reminderAt = setReminder(result.reminder);
     // likewise only from the user, and never posted from here: the overlay shows the exact
     // text and room with Post and Cancel (S22)
-    if (result.ok && result.post) result.postOffer = offerPost(result.post.room || hubLast, result.post.text);
+    if (result.ok && result.post) result.postOffer = offerPost(result.post.room || hubLink.last(), result.post.text);
     delete result.post;
     delete result.usage; // the overlay doesn't need these
     delete result.image;
@@ -1527,18 +1528,32 @@ ipcMain.handle('apps:save', (_e, form) => {
 // kept with the API keys (saveKey('hub', ...)), never logged, never in a report or export.
 // Room text is untrusted: it stays in main (hubNotes) until the brain summarises it, and
 // reply.js lets a hub turn only walk to the front, wave and hop.
-const HUB_DEFAULTS = { enabled: false, url: '', me: 'cmc', handoffs: true, rooms: {}, seq: null };
+// seqs: the replay position per hub (ws:// address -> seq), so one hub's never starts another (S27a)
+const HUB_DEFAULTS = { enabled: false, url: '', me: 'cmc', handoffs: true, rooms: {}, seqs: {} };
+const HUB_SEQS_KEPT = 20;
 let hubCfg = { ...HUB_DEFAULTS };
 let hubStore = null;
-let hub = null;
 let hubState = { state: 'stopped', code: 'unconfigured' };
 let hubTimer = null;
 const hubAuthors = HubPolicy.createAuthors();
-const hubGate = HubPolicy.createGate();
 const hubNotes = new Map(); // id -> { room, from, text, count }: waiting for the overlay to ask about it
 let hubNoteId = 0;
-let hubLast = ''; // the room of the latest notice: where /reply and "tell the room" go (S22)
-const hubConfirm = Courier.createConfirm(); // S22: one answer waiting for the user's yes
+// S27a (FND-004, FND-003): the connection and what belongs to the hub it talks to: the
+// held notices (gate), the room of the latest notice (where /reply and "tell the room" go,
+// S22) and the one answer waiting for the user's yes. hublink.js.
+const hubLink = HubLink.createLink({
+  seqs: {
+    load: (key) => (Number.isFinite(hubCfg.seqs[key]) ? hubCfg.seqs[key] : null),
+    save: (key, seq) => { hubCfg.seqs = { ...hubCfg.seqs, [key]: seq }; saveHubCfg(); },
+  },
+  onState: setHubState,
+  onMessage: onHubMessage,
+  // byLive: a live message ended the replay and is about to be told itself, so the
+  // return line gives way to it, as to any live notice (the tray count is the sign)
+  onCaughtUp: ({ byLive }) => tellReturn(byLive || hubLink.gate().held() > 0),
+  onOfferGone: hubOfferGone,
+  onSession: hubSessionChanged,
+});
 // "While I was away" (S24): per room, the latest sender and a count; never message text.
 let awayStore = null;
 let away = AwayList.create();
@@ -1567,31 +1582,48 @@ function normalizeHubCfg(c) {
   }
   return {
     enabled: Boolean(c?.enabled), url: String(c?.url || '').trim().slice(0, 300), me: String(c?.me ?? 'cmc').slice(0, 300),
-    handoffs: c?.handoffs !== false, rooms, seq: Number.isFinite(c?.seq) ? c.seq : null,
+    handoffs: c?.handoffs !== false, rooms, seqs: normalizeHubSeqs(c),
   };
+}
+
+// The replay position per hub address. Before S27a there was one seq, for the hub saved with it.
+function normalizeHubSeqs(c) {
+  const seqs = {};
+  for (const [key, seq] of Object.entries(c?.seqs && typeof c.seqs === 'object' ? c.seqs : {})) {
+    if (Hub.wsUrl(key) === key && Number.isFinite(seq)) seqs[key] = seq;
+  }
+  const key = Hub.wsUrl(String(c?.url || '').trim());
+  if (key && !(key in seqs) && Number.isFinite(c?.seq)) seqs[key] = c.seq;
+  return Object.fromEntries(Object.entries(seqs).slice(-HUB_SEQS_KEPT));
 }
 
 const saveHubCfg = () => hubStore?.save(hubCfg);
 const hubConfigured = () => Boolean(hubCfg.enabled && Hub.wsUrl(hubCfg.url) && loadKeys().hub);
 const hubPolicyCfg = () => ({ me: hubCfg.me, self: ['Ai-01', hubState.addr].filter(Boolean), handoffs: hubCfg.handoffs, rooms: hubCfg.rooms });
 
+// Connect to the hub in hubCfg, or to none. The old connection flushes into its own hub's
+// position first, and an answer waiting for a yes goes if the hub, account or room changed.
 function startHub() {
-  hub?.stop();
-  hub = null;
   if (!hubConfigured()) {
+    hubLink.use(null);
     setHubState({ state: 'stopped', code: hubCfg.enabled ? 'unconfigured' : 'off' });
     return;
   }
-  hub = Hub.createHub({
-    url: hubCfg.url, token: loadKeys().hub, name: 'Ai-01',
-    store: { load: () => ({ seq: hubCfg.seq }), save: ({ seq }) => { hubCfg.seq = seq; saveHubCfg(); } },
-    onState: setHubState,
-    onMessage: onHubMessage,
-    // byLive: a live message ended the replay and is about to be told itself, so the
-    // return line gives way to it, as to any live notice (the tray count is the sign)
-    onCaughtUp: ({ byLive }) => tellReturn(byLive || hubGate.held() > 0),
-  });
-  hub.start();
+  hubLink.use({ url: hubCfg.url, token: loadKeys().hub, me: hubCfg.me, rooms: hubRoomNames() });
+}
+
+// S27a: another hub or account. What the old one handed on and held is not told here.
+function hubSessionChanged() {
+  hubNotes.clear();
+  if (hubTimer) { clearTimeout(hubTimer); hubTimer = null; }
+}
+
+// S27a (FND-003): the answer waiting for a yes was cancelled because its hub, account or
+// room changed. The overlay takes it off the screen; a yes after this posts nothing.
+function hubOfferGone(id, why) {
+  if (awayAtOffer?.id === id) awayAtOffer = null;
+  console.log(`[hub] offer ${id} cancelled: the ${why} changed`);
+  send('offer-gone', { id, say: 'Not posted: the Hub settings changed.' });
 }
 
 function setHubState(s) {
@@ -1639,7 +1671,7 @@ function onHubMessage(msg, { old, catchUp }) {
     return;
   }
   bus.emit('hub', { room: msg.room, seq: msg.seq, reason, held: true });
-  hubGate.push({ room: msg.room, reason, from: msg.from, text: msg.text, seq: msg.seq });
+  hubLink.gate().push({ room: msg.room, reason, from: msg.from, text: msg.text, seq: msg.seq });
   pumpHub();
 }
 
@@ -1661,7 +1693,7 @@ function tellReturn(liveDue = false) {
   if (!row || n < 1) return; // opened in the meantime: nothing left to say
   console.log(`[hub] back: ${n} caught up, latest in ${row.room}`);
   bus.emit('hub', { room: row.room, count: n, returned: true });
-  hubLast = row.room;
+  hubLink.setLast(row.room);
   if (!present) summon({ auto: true });
   // plain: the overlay shows the envelope and says this line as it is, without the brain
   send('hub', { id: `r${++hubNoteId}`, room: row.room, fallback: AwayList.returnText(n, row.room), plain: true });
@@ -1672,12 +1704,13 @@ function tellReturn(liveDue = false) {
 function pumpHub() {
   if (hubTimer) { clearTimeout(hubTimer); hubTimer = null; }
   const blocked = presence.state.state === 'away' || ducked || !overlay || quietOn(); // S27: quiet holds nothing back, it lists
+  const hubGate = hubLink.gate();
   for (const { room, count, item } of hubGate.due(Date.now(), { blocked })) {
     const id = `h${++hubNoteId}`;
     hubNotes.set(id, { room, from: item.from, text: item.text, count });
     if (hubNotes.size > 10) hubNotes.delete(hubNotes.keys().next().value);
     bus.emit('hub', { id, room, count, told: true });
-    hubLast = room;
+    hubLink.setLast(room);
     if (!present) summon({ auto: true });
     // the overlay gets the room and a plain fallback line, never the message text
     const who = String(item.from).split('@')[0].replace(/^guest-/, '');
@@ -1697,33 +1730,12 @@ function offerPost(room, text) {
   const name = Courier.findRoom(room, hubRoomNames());
   if (!name) return { error: hubRoomNames().length ? "Which room? Say or type its name, for example /reply ai-01-roadmap thanks." : "I'm not watching any hub room. Choose some in Hub settings." };
   deskConfirm.cancel(); // S26: one offer at a time, post or open
-  const offer = hubConfirm.propose({ room: name, text: Courier.format(hubCfg.me, String(text).slice(0, Courier.MAX_CHARS)) });
+  // S27a: bound to this hub, account and room; checked again at the yes
+  const offer = hubLink.offer(name, text);
+  if (!offer) return { error: "I'm not connected to a hub. Set it up under Hub settings in my tray menu." };
   // what the away list held for the room now: that is what the user is answering (S24)
   awayAtOffer = { id: offer.id, seen: away.seen(name) };
   return { id: offer.id, room: offer.room, text: offer.text, until: offer.until };
-}
-
-// Post a confirmed answer as Ai-01's hub identity. The web UI posts without joining; if
-// this hub wants members, join that one room and try once more.
-async function postToHub(room, text) {
-  const started = Date.now();
-  try {
-    let res;
-    try {
-      res = await hub.request('room.post', { room, text, reply_to: null });
-    } catch (error) {
-      if (!/join|member/i.test(error.message)) throw error;
-      await hub.request('room.join', { room });
-      res = await hub.request('room.post', { room, text, reply_to: null });
-    }
-    console.log(`[hub] posted #${res?.seq ?? '?'} to ${room}`); // never the text
-    bus.emit('hub', { room, seq: Number(res?.seq) || null, posted: true, ok: true, ms: Date.now() - started });
-    return { ok: true };
-  } catch (error) {
-    console.warn(`[hub] post to ${room} failed: ${error.message}`);
-    bus.emit('hub', { room, posted: true, ok: false, code: 'post', ms: Date.now() - started });
-    return { ok: false };
-  }
 }
 
 // The overlay's courier chips and commands. Room names are checked against the settings
@@ -1739,27 +1751,34 @@ ipcMain.handle('hub:act', async (_e, what, room) => {
 });
 // Typed: /reply ..., or @room ... from the Reply chip. null: an ordinary message after all.
 ipcMain.handle('hub:propose', (_e, typed) => {
-  const parsed = Courier.parseTyped(String(typed || ''), hubRoomNames(), hubLast);
+  const parsed = Courier.parseTyped(String(typed || ''), hubRoomNames(), hubLink.last());
   if (!parsed) return null;
   if (parsed.error) return { error: parsed.error };
   return offerPost(parsed.room, parsed.text);
 });
+// The yes. Posted as Ai-01's hub identity, at most once, and only to the hub, account and
+// room it was offered for (S27a, FND-003). The web UI posts without joining; if this hub
+// wants members, hublink.js joins that one room and tries once more.
 ipcMain.handle('hub:post', async (_e, id) => {
-  const offer = hubConfirm.take(String(id));
-  if (!offer) return { ok: false, say: "That one isn't waiting any more (cancelled, replaced or 30 seconds passed), so I didn't post it." };
-  if (!hub || hubState.state !== 'connected') return { ok: false, say: "I couldn't reach the hub, so nothing was posted." };
-  const r = await postToHub(offer.room, offer.text);
+  const r = await hubLink.confirm(String(id));
+  if (r.code === 'gone') return { ok: false, say: "That one isn't waiting any more (cancelled, replaced or 30 seconds passed), so I didn't post it." };
+  if (r.code === 'moved') return { ok: false, say: 'The Hub settings changed after I asked, so nothing was posted.' };
+  if (r.code === 'offline') return { ok: false, say: "I couldn't reach the hub, so nothing was posted." };
+  const offer = r.offer;
+  if (r.ok) console.log(`[hub] posted #${r.seq ?? '?'} to ${offer.room}`); // never the text
+  else console.warn(`[hub] post to ${offer.room} failed: ${r.error}`);
+  bus.emit('hub', r.ok ? { room: offer.room, seq: r.seq, posted: true, ok: true, ms: r.ms } : { room: offer.room, posted: true, ok: false, code: 'post', ms: r.ms });
   // An answered room is a seen room, up to what was there when the reply was offered;
   // a message that came in during the 30 seconds still counts.
   if (r.ok && awayAtOffer?.id === offer.id && away.opened(offer.room, awayAtOffer.seen)) { saveAway(); refreshTray(); }
   return r.ok ? { ok: true, say: `Posted to ${offer.room}.` } : { ok: false, say: `The hub didn't take it, so nothing was posted to ${offer.room}.` };
 });
-ipcMain.handle('hub:cancel', (_e, id) => hubConfirm.cancel(String(id)));
+ipcMain.handle('hub:cancel', (_e, id) => hubLink.cancel(String(id)));
 
 function setHubRoom(room, change) {
   if (!hubCfg.rooms[room]) return;
   hubCfg.rooms[room] = { ...hubCfg.rooms[room], ...change };
-  if (change.mute) { hubGate.mute(room); pruneAway(); }
+  if (change.mute) { hubLink.gate().mute(room); pruneAway(); }
   saveHubCfg();
   refreshTray();
 }
@@ -1917,7 +1936,7 @@ ipcMain.handle('desk:propose', (e, event) => {
   // an entry that cannot be opened is not offered: its name is an ordinary word then
   const entry = Desk.match({ kind: event?.kind, text: event?.text }, desk.entries.filter((x) => !deskProblems.has(x.id)));
   if (!entry) return null;
-  hubConfirm.cancel(); // one offer at a time, post or open
+  hubLink.cancel(); // one offer at a time, post or open
   const offer = deskConfirm.propose(entry);
   return { id: offer.id, name: offer.name, kind: offer.kind, path: offer.path, until: offer.until };
 });
@@ -1945,7 +1964,7 @@ function hubMenu() {
     submenu: [
       { label: 'Hub settings...', click: openHub },
       awayMenu(),
-      ...(hubState.state === 'waiting' || hubState.state === 'unauthorized' ? [{ label: 'Try the hub again now', click: () => hub?.reconnect() }] : []),
+      ...(hubState.state === 'waiting' || hubState.state === 'unauthorized' ? [{ label: 'Try the hub again now', click: () => hubLink.client()?.reconnect() }] : []),
       { type: 'separator' },
       { label: 'Tell me about handoffs', type: 'checkbox', checked: hubCfg.handoffs, click: (item) => { hubCfg.handoffs = item.checked; saveHubCfg(); } },
       ...(rooms.length ? [{ label: 'Mute a room:', enabled: false }] : [{ label: 'No rooms watched yet', enabled: false }]),
@@ -1975,17 +1994,20 @@ ipcMain.handle('hub:rooms', (_e, form) => Hub.listRooms({
   url: String(form?.url || hubCfg.url), token: form?.token ? String(form.token).trim() : loadKeys().hub,
 }));
 // form: { enabled, url, token? ('' clears it, undefined keeps it), me, handoffs, rooms }
+// One settings transition (S27a, FND-004): the old hub is flushed and stopped while
+// hubCfg is still its own, then the new settings go in and the new hub starts from its own
+// position (hublink.js keeps the seq per hub address).
 ipcMain.handle('hub:save', (_e, form) => {
+  const enabled = Boolean(form?.enabled);
+  if (enabled && !Hub.wsUrl(String(form?.url || '').trim())) return { ok: false, message: 'That is not a hub address (for example http://192.168.1.71:3300).' };
+  hubLink.stop();
   if (form?.token !== undefined) saveKey('hub', String(form.token).trim());
-  // the saved seq belongs to the hub it came from: another hub starts as a first connection
-  const sameHub = String(form?.url || '').trim() === hubCfg.url;
-  const next = normalizeHubCfg({ ...form, seq: sameHub ? hubCfg.seq : null });
-  if (next.enabled && !Hub.wsUrl(next.url)) return { ok: false, message: 'That is not a hub address (for example http://192.168.1.71:3300).' };
+  const next = normalizeHubCfg({ ...form, seqs: hubCfg.seqs });
   // Another hub numbers its messages differently: the list and a pending snapshot from
   // the old one mean nothing there.
   if (next.url !== hubCfg.url) { away = AwayList.create(); awayAtOffer = null; saveAway(); }
   hubCfg = next;
-  for (const room of Object.keys(hubCfg.rooms)) if (hubCfg.rooms[room].mute) hubGate.mute(room);
+  for (const room of Object.keys(hubCfg.rooms)) if (hubCfg.rooms[room].mute) hubLink.gate().mute(room);
   pruneAway();
   saveHubCfg();
   startHub();
@@ -2033,7 +2055,7 @@ function setQuiet(choice) {
   const was = quietOn();
   if (!quiet.start(choice)) return;
   if (!was) quietListed = 0;
-  hubGate.clear(); // what the gate held is in the away list already: not told later
+  hubLink.gate().clear(); // what the gate held is in the away list already: not told later
   if (hubTimer) { clearTimeout(hubTimer); hubTimer = null; }
   quietChanged(null);
 }
@@ -2078,7 +2100,7 @@ function applyPresence(change) {
   lastPresence = change.state;
   if (change.state === 'away') return;
   if (wasAway) wakeOverlayInputSoon(); // a lock or sleep leaves the overlay deaf to clicks on Windows
-  const liveDue = hubGate.held() > 0;
+  const liveDue = hubLink.gate().held() > 0;
   pumpHub(); // what waited while the user was away
   if (wasAway) { returnedAt = Date.now(); tellReturn(liveDue); } // S25: and one line about what was caught up on
 }
@@ -2183,6 +2205,6 @@ if (DOCTOR_CLI) {
     }
   });
 
-  app.on('will-quit', () => { globalShortcut.unregisterAll(); stopListening(); hub?.stop(); windowWatch.stop(); reminders?.stop(); if (kokoro) kokoro.stop(); });
+  app.on('will-quit', () => { globalShortcut.unregisterAll(); stopListening(); hubLink.stop(); windowWatch.stop(); reminders?.stop(); if (kokoro) kokoro.stop(); });
   app.on('window-all-closed', () => { /* keep running in the tray */ });
 }

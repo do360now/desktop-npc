@@ -1495,6 +1495,17 @@ api.on('presence', onPresence);
 api.on('reminder', queueReminder);
 api.on('hub', queueHub);
 api.on('quiet', onQuiet);
+// S27a (FND-003): main cancelled the post offer because the Hub settings changed. Off the
+// screen, with a note if it was showing; main would refuse a yes to it anyway.
+api.on('offer-gone', (gone) => {
+  if (offer?.kind !== 'post' || offer.id !== gone?.id) return;
+  const showing = offerShowing();
+  offer = null;
+  if (!showing) return;
+  chips = [];
+  hideBubble();
+  showNote(gone.say || 'Not posted');
+});
 api.on('look', () => { // tray "Look now": the text box, with /look typed
   const open = () => {
     if (st.mode === 'entering') return setTimeout(open, 100);
