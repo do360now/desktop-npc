@@ -104,7 +104,7 @@ function landed() {
 function update(dt) {
   if (st.mode === 'hidden') return;
   const scale = scaleAt(st.z);
-  const speedX = 0.24 * window.innerHeight * scale;
+  const speedX = 1.75 * CHAR * scale; // in body heights, so the stride matches the art (look #7710)
   const speedZ = 0.5;
   let dx = 0, dz = 0, dir = null;
 

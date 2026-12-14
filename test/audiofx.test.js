@@ -92,7 +92,8 @@ test('effects only when on, never while the microphone listens, not back to back
 });
 
 test('the lens glow brightens the current health colour', () => {
-  const at = (buf) => Array.from(buf.slice((14 * S.W + 32) * 4, (14 * S.W + 32) * 4 + 4)).join(','); // the lit centre of the lens (64x80)
+  const [lx, ly] = S.ANCHORS.LENS; // a lit lens pixel at full size
+  const at = (buf) => Array.from(buf.slice((ly * S.W + lx) * 4, (ly * S.W + lx) * 4 + 4)).join(',');
   for (const health of ['ok', 'offline']) {
     const dim = at(S.draw({ status: { health }, lensGlow: 0 }));
     const mid = at(S.draw({ status: { health }, lensGlow: 0.5 }));

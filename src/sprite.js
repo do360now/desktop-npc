@@ -1,14 +1,13 @@
 // Ai-01's pixel art (a small humanoid robot), drawn procedurally into a raw RGBA buffer so the same code
 // runs in the renderer (canvas) and in Node (tray icon, installer icon).
 //
-// Drawn natively at 64x80 with 2.5D PS1-inspired proportions and faceted metallic shading:
-// taller silhouette, ribbed waist, silver knee pads, separated articulated arms, faceted boots,
-// side ear-cap, multi-slat chest grille, deeper glowing cyan lens housing, and directional
-// metallic edge outlining. draw(pose, 1) still gives the compact 32x40 art for 16-20 px icons.
+// Full size is the 128x160 machined-mecha art in src/sprite-hd.js (draw(pose) or res 4).
+// This file keeps the older art as icon art: draw(pose, 2) gives the 64x80 PS1 2.5D sprite
+// (the Mac menu bar) and draw(pose, 1) the compact 32x40 one (the 20-px tray icon).
 (function (root, factory) {
-  if (typeof module === 'object' && module.exports) module.exports = factory();
-  else root.NpcSprite = factory();
-})(typeof self !== 'undefined' ? self : this, function () {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('./sprite-hd.js'));
+  else root.NpcSprite = factory(root.NpcSpriteHD);
+})(typeof self !== 'undefined' ? self : this, function (HD) {
   const RES = 2; // hi-res pixels per legacy layout unit
   const W1 = 32, H1 = 40; // legacy 1x icon dimensions
   const W = W1 * RES; // 64
@@ -1112,8 +1111,11 @@
   //         held: dangling from the cursor, sway: -1|0|1 (feet swing, screen terms),
   //         seated: sitting down, SEAT px lower,
   //         prop: null | 'clock' | 'envelope' (S18: held in the claw, front and side views) }
-  // res: 2 (default) gives 64 x 80 PS1 2.5D art; 1 gives the compact 32 x 40 icon art.
-  function draw(pose, res = RES) {
+  // res: 4 (default) gives the 128 x 160 full-size art (src/sprite-hd.js); 2 gives the
+  // 64 x 80 PS1 2.5D art (the Mac menu bar); 1 the compact 32 x 40 icon art (the tray).
+  // The 64 x 80 and 32 x 40 renderers below are frozen as icon art.
+  function draw(pose, res = 4) {
+    if (res === 4) return HD.draw(pose);
     const p = Object.assign({ dir: 'front', frame: 0 }, pose);
     // side views are drawn facing right, then mirrored: flip screen-space directions first
     if (p.dir === 'left') { p.look = -(p.look || 0); p.sway = -(p.sway || 0); }
@@ -1135,5 +1137,9 @@
     return g.buf;
   }
 
-  return { W, H, RES, FOOT_Y, CHAR_H, STEPS, SEAT, MOODS, PROPS: Object.keys(PROPS1), draw };
+  // Sizes are the full-size art's; draw(pose, res) gives (W / RES * res) x (H / RES * res).
+  return {
+    W: HD.W, H: HD.H, RES: 4, FOOT_Y: HD.FOOT_Y, CHAR_H: HD.CHAR_H, STEPS, SEAT: HD.SEAT,
+    MOODS, PROPS: Object.keys(PROPS1), ANCHORS: HD.ANCHORS, draw,
+  };
 });

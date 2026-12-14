@@ -4,9 +4,8 @@ const S = require('../src/sprite.js');
 
 const at = (buf, x, y) => Array.from(buf.slice((y * S.W + x) * 4, (y * S.W + x) * 4 + 4)).join(',');
 const differs = (a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b)) !== 0;
-// standing still, no bob, at 64x80 (PS1 2.5D): head top body row at y = 8 (outline at y = 7)
-const LENS = [32, 14]; // a front lens pixel (lit centre of the lens, not the glint)
-const SCOPE = [42, 12]; // the front scope light (not its glint)
+// probe points come from the module (standing still, front view), so a resize moves them with the art
+const { LENS, SCOPE, LENS_BOX, HEAD_X } = S.ANCHORS;
 
 test('draw returns a W x H RGBA buffer for every status and facing', () => {
   const statuses = [undefined, {}, { sensing: true, t: 3 }, { health: 'limited' }, { health: 'offline' }, { thinking: true, t: 5 }];
@@ -52,7 +51,6 @@ test('without a status Ai-01 looks as before (plain red scope)', () => {
 });
 
 // ---- S16: moods and postures ----
-const LENS_BOX = { x: 26, y: 10, w: 12, h: 9 }; // the front lens housing, standing still
 const lensPixels = (buf) => {
   const out = [];
   for (let y = LENS_BOX.y; y < LENS_BOX.y + LENS_BOX.h; y++) for (let x = LENS_BOX.x; x < LENS_BOX.x + LENS_BOX.w; x++) out.push(at(buf, x, y));
@@ -104,7 +102,7 @@ test('held and seated poses render and differ from standing', () => {
   }
   // dangling swings its feet; sitting lowers the head by SEAT pixels
   assert.ok(differs(S.draw({ held: true, sway: -1 }), S.draw({ held: true, sway: 1 })));
-  const headTop = (buf) => { for (let y = 0; y < S.H; y++) if (at(buf, 32, y).endsWith(',255')) return y; return -1; };
+  const headTop = (buf) => { for (let y = 0; y < S.H; y++) if (at(buf, HEAD_X, y).endsWith(',255')) return y; return -1; };
   assert.equal(headTop(S.draw({ seated: true })) - headTop(S.draw({})), S.SEAT);
   // dimmed lens while resting
   assert.notEqual(at(S.draw({ seated: true, status: {} }), LENS[0], LENS[1] + S.SEAT), at(S.draw({ seated: true, dim: true, status: {} }), LENS[0], LENS[1] + S.SEAT));
@@ -112,8 +110,10 @@ test('held and seated poses render and differ from standing', () => {
 
 test('props (S18): the clock and the envelope show in the claw from the front and sides', () => {
   assert.deepEqual(S.PROPS, ['clock', 'envelope']);
-  const RED = '226,58,64,255';
-  const count = (buf, rgba) => { let n = 0; for (let i = 0; i < buf.length; i += 4) if (`${buf[i]},${buf[i + 1]},${buf[i + 2]},${buf[i + 3]}` === rgba) n++; return n; };
+  // red pixels in `buf` that are not red in `base` (from the side the holding arm covers the
+  // chest emblem's edge, so a plain count can drop)
+  const red = (b, i) => b[i + 3] && b[i] > 170 && b[i + 1] < 100 && b[i + 2] < 100;
+  const newReds = (buf, base) => { let n = 0; for (let i = 0; i < buf.length; i += 4) if (red(buf, i) && !red(base, i)) n++; return n; };
   for (const prop of S.PROPS) {
     for (const dir of ['front', 'left', 'right']) {
       for (const pose of [{}, { walking: true, frame: 1 }, { jumping: true }, { held: true }, { seated: true }]) {
@@ -121,7 +121,7 @@ test('props (S18): the clock and the envelope show in the claw from the front an
         const holding = S.draw({ dir, ...pose, prop });
         assert.equal(holding.length, S.W * S.H * 4);
         assert.ok(differs(plain, holding), `${prop} ${dir} ${JSON.stringify(pose)}`);
-        assert.ok(count(holding, RED) > count(plain, RED), `${prop} ${dir}: its red bells or seal show`);
+        assert.ok(newReds(holding, plain) >= 6, `${prop} ${dir}: its red bells or seal show`);
       }
     }
     // from behind the body hides it; the arm still bends forward to hold it
@@ -134,33 +134,47 @@ test('props (S18): the clock and the envelope show in the claw from the front an
   assert.ok(!differs(S.draw({ prop: 'sword' }), S.draw({})));
 });
 
-// ---- S20b: 64x80 ----
-test('the art is 64x80, stands on the bottom row, and CHAR_H runs from the head top to it', () => {
-  assert.equal(S.W, 64); assert.equal(S.H, 80); assert.equal(S.RES, 2);
+// ---- Look upgrade (ai-01-look-2026-12-14): 128x160 full size, older art kept for icons ----
+test('the art is 128x160, stands on the bottom row, and CHAR_H runs from the head top to it', () => {
+  assert.equal(S.W, 128); assert.equal(S.H, 160); assert.equal(S.RES, 4);
+  assert.equal(S.CHAR_H, 148); // 148 device px at basePx 1: 1080p to 1600p (cmc, #7720)
   const buf = S.draw({});
   const solidRow = (y) => { for (let x = 0; x < S.W; x++) if (buf[(y * S.W + x) * 4 + 3]) return true; return false; };
   assert.ok(solidRow(S.FOOT_Y), 'the outline under the soles is the bottom row');
   assert.equal(S.FOOT_Y, S.H - 1);
   // the head's first body row (under its 1-px outline)
-  let top = 0; while (!at(buf, 32, top).endsWith(',255')) top++;
+  let top = 0; while (!at(buf, HEAD_X, top).endsWith(',255')) top++;
   assert.equal(S.H - (top + 1), S.CHAR_H);
+  assert.ok(!differs(buf, S.draw({}, 4)), 'res 4 is the default');
+});
+
+test('the side view is drawn as a side view, not the front', () => {
+  for (const pose of [{}, { walking: true, frame: 1 }, { seated: true }]) {
+    assert.ok(differs(S.draw({ dir: 'front', ...pose }), S.draw({ dir: 'right', ...pose })), JSON.stringify(pose));
+    assert.ok(differs(S.draw({ dir: 'back', ...pose }), S.draw({ dir: 'right', ...pose })), JSON.stringify(pose));
+  }
 });
 
 test('hard pixels only: every pixel is fully on or fully off, in every pose', () => {
   for (const dir of ['front', 'back', 'left', 'right']) {
-    for (const pose of [{}, { walking: true, frame: 1 }, { jumping: true }, { waving: true, frame: 1 }, { held: true, sway: -1 }, { seated: true }, { prop: 'clock' }, { prop: 'envelope', breathe: true }, { mood: 'surprised', status: { sensing: true, thinking: true, t: 3 } }]) {
+    for (const pose of [{}, { walking: true, frame: 1 }, { jumping: true }, { waving: true, frame: 1 }, { held: true, sway: -1 }, { seated: true }, { prop: 'clock' }, { prop: 'envelope', breathe: true }, { mood: 'surprised', status: { sensing: true, thinking: true, t: 3 } }, { jolt: true, waving: true, breathe: true }]) {
       const buf = S.draw({ dir, ...pose });
       for (let i = 3; i < buf.length; i += 4) assert.ok(buf[i] === 0 || buf[i] === 255, `${dir} ${JSON.stringify(pose)}`);
     }
   }
 });
 
-test('draw(pose, 1) still gives the old 32x40 art (16-px icons)', () => {
-  const small = S.draw({ status: {} }, 1);
-  assert.equal(small.length, (S.W / 2) * (S.H / 2) * 4);
-  const at1 = (x, y) => Array.from(small.slice((y * 32 + x) * 4, (y * 32 + x) * 4 + 4)).join(',');
-  assert.equal(at1(21, 9), at(S.draw({ status: {} }), ...SCOPE)); // same scope colour
+test('draw(pose, 2) and draw(pose, 1) still give the 64x80 and 32x40 icon art', () => {
+  const two = S.draw({ status: {} }, 2), one = S.draw({ status: {} }, 1);
+  assert.equal(two.length, (S.W / 2) * (S.H / 2) * 4);
+  assert.equal(one.length, (S.W / 4) * (S.H / 4) * 4);
+  const at2 = (x, y) => Array.from(two.slice((y * 64 + x) * 4, (y * 64 + x) * 4 + 4)).join(',');
+  const at1 = (x, y) => Array.from(one.slice((y * 32 + x) * 4, (y * 32 + x) * 4 + 4)).join(',');
+  assert.equal(at1(21, 9), at2(42, 12)); // the same scope colour in both
   assert.equal(at1(21, 9 - 1).endsWith(',255'), true);
+  for (const res of [1, 2]) {
+    for (const dir of ['front', 'back', 'left', 'right']) assert.equal(S.draw({ dir, prop: 'clock' }, res).length, (S.W / S.RES) * res * (S.H / S.RES) * res * 4);
+  }
 });
 
 test('the tray icon crop shows brain health: amber lens when offline', () => {
