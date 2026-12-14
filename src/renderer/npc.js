@@ -643,6 +643,7 @@ async function ask({ id, event, after }) {
   }
   const tick = event.kind === 'tick' || event.kind === 'back'; // Ai-01's own turns: no thinking dots, quiet failures
   const hub = event.kind === 'hub'; // a hub notice (S21): no thinking dots, a plain line if the brain fails
+  const epoch = hubEpoch; // a Hub switch while the brain writes the summary: not told (#7697)
   if (!tick && !hub) {
     st.plan++;
     stopMoving();
@@ -657,8 +658,9 @@ async function ask({ id, event, after }) {
   const { play, start } = turns.settle(id, result);
   if (hub) {
     // moved: the Hub or account changed meanwhile, not told on the new one (S27a); cut short:
-    // a plain note, but none while quiet, the notice is in the away list (FND-010)
-    const outcome = NpcCourier.hubOutcome({ result, play, active: st.mode === 'active', quiet: st.quiet });
+    // a plain note, but none while quiet, the notice is in the away list (FND-010); stale: the
+    // Hub changed after main handed the notice over, so main could not say 'moved' (#7697)
+    const outcome = NpcCourier.hubOutcome({ result, play, active: st.mode === 'active', quiet: st.quiet, stale: epoch !== hubEpoch });
     if (outcome === 'present') presentHub(event, result);
     else if (outcome === 'note') showNote(event.fallback);
     if (!st.hub?.shown) endHub(); // nothing on show: put the envelope away

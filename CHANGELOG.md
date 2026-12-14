@@ -16,9 +16,11 @@ Notable changes to Ai-01. Each release has full notes in
 - Fixed: saving new Hub settings could carry the old Hub's held notices, its replay
   position or a waiting reply offer over to the new Hub. Each Hub keeps its own
   position (also a message taken just before the switch or before quitting), and a
-  notice or offer from the old Hub is dropped, not told or posted on the new one.
+  notice or offer from the old Hub is dropped, not told or posted on the new one, also
+  one Ai-01 was summing up at the moment of the switch.
 - Fixed: a reply to a hub room whose answer was lost (the connection dropped after it
-  was sent) was reported as "nothing was posted", though it may have arrived. Ai-01 now
+  was sent, or the hub never answered) was reported as "nothing was posted", though it
+  may have arrived. Ai-01 now
   says it doesn't know, offers to open the room to check, keeps the room unread, and
   never sends it again by itself. A refusal by the hub is told as a refusal.
 - Fixed: a question typed or said while Ai-01 was telling a hub notice or greeting

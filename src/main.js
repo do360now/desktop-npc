@@ -1618,7 +1618,8 @@ function startHub() {
 
 // S27a: another hub or account. What the old one handed on and held is not told here.
 // The overlay drops the notices it still queues from the old session (#7686, finding 2);
-// one it is asking the brain about already comes back 'moved' and is not told.
+// one held here for the brain comes back 'moved'; one whose summary the brain is already
+// writing has left hubNotes, and the overlay's own epoch drops it (#7697).
 function hubSessionChanged() {
   for (const id of hubNotes.keys()) hubMoved.add(id);
   while (hubMoved.size > 20) hubMoved.delete(hubMoved.values().next().value);
@@ -1771,7 +1772,11 @@ ipcMain.handle('hub:post', async (_e, id) => {
   const r = await hubLink.confirm(String(id));
   if (r.code === 'gone') return { ok: false, say: "That one isn't waiting any more (cancelled, replaced or 30 seconds passed), so I didn't post it." };
   if (r.code === 'moved') return { ok: false, say: 'The Hub settings changed after I asked, so nothing was posted.' };
-  if (r.code === 'offline' && !r.offer) return { ok: false, say: "I couldn't reach the hub, so nothing was posted." };
+  // not connected: nothing left the machine (#7698 nit 2: confirm always sends the offer back)
+  if (r.code === 'offline' && !r.error) {
+    console.warn(`[hub] not connected: nothing posted to ${r.offer.room}`);
+    return { ok: false, say: `I couldn't reach the hub, so nothing was posted to ${r.offer.room}.` };
+  }
   const offer = r.offer;
   if (r.ok) console.log(`[hub] posted #${r.seq ?? '?'} to ${offer.room}`); // never the text
   else console.warn(`[hub] post to ${offer.room} failed: ${r.error}`);
@@ -1782,7 +1787,7 @@ ipcMain.handle('hub:post', async (_e, id) => {
   // S27b (FND-011): an unanswered post may be in the room. The room stays unread, and the
   // user is offered the room to look at; nothing is sent again by itself.
   if (r.ok) return { ok: true, say: `Posted to ${offer.room}.` };
-  if (r.code === 'unknown') return { ok: false, unknown: true, room: offer.room, say: `I don't know if it reached ${offer.room}: the connection dropped before the hub answered. Open the room to check before you send it again.` };
+  if (r.code === 'unknown') return { ok: false, unknown: true, room: offer.room, say: `I don't know if it reached ${offer.room}: the hub didn't confirm it. Open the room to check before you send it again.` };
   if (r.code === 'refused') return { ok: false, say: `The hub refused it, so nothing was posted to ${offer.room}.` };
   return { ok: false, say: `I couldn't reach the hub, so nothing was posted to ${offer.room}.` };
 });

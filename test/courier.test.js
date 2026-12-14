@@ -82,3 +82,13 @@ test('hubOutcome: a hub turn cancelled while quiet shows no fallback note', () =
   assert.equal(hubOutcome({ result: { ok: false, error: { code: 'moved' } }, play: true, active: true, quiet: false }), 'none', 'another Hub (S27a)');
   assert.equal(hubOutcome({ result: undefined, play: false, active: true, quiet: false }), 'note');
 });
+
+// #7697 finding 1: a Hub switch while the brain writes the summary. Main had already taken
+// the notice, so the result does not come back 'moved'; the overlay's own epoch says it.
+test('hubOutcome: a summary from before a Hub switch is not told, not even as the note', () => {
+  const { hubOutcome } = require('../src/core/courier.js');
+  const ok = { ok: true, say: 'x' };
+  assert.equal(hubOutcome({ result: ok, play: true, active: true, quiet: false, stale: true }), 'none');
+  assert.equal(hubOutcome({ result: ok, play: false, active: true, quiet: false, stale: true }), 'none', 'no fallback note either');
+  assert.equal(hubOutcome({ result: ok, play: true, active: true, quiet: false, stale: false }), 'present');
+});

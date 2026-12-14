@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { createHub, listRooms, wsUrl, NO_REPLAY } = require('../src/hub.js');
+const { createHub, listRooms, wsUrl, NO_REPLAY, CONNECT_TIMEOUT_MS } = require('../src/hub.js');
 const { startFakeHub } = require('./fakehub.js');
 
 const TOKEN = 'secret-token';
@@ -85,9 +85,12 @@ test('reconnects with backoff after the connection drops, without replaying', as
   const got = [];
   const h = createHub({
     url: fake.url, token: TOKEN, store, onMessage: (m) => got.push(m.seq), random: () => 0.5,
-    // retries run at once, but we record the wait asked for
-    setTimeout: (fn, ms) => { timers.push(ms); return setTimeout(fn, ms >= 1000 ? 0 : ms); },
+    // retries run at once, but we record the wait asked for. The connect deadline keeps its
+    // real 15 s: shortened, it fires before the welcome and every retry gives up again
+    // (#7698 finding 1, seen on Linux).
+    setTimeout: (fn, ms) => { timers.push(ms); return setTimeout(fn, ms >= 1000 && ms !== CONNECT_TIMEOUT_MS ? 0 : ms); },
   });
+  t.after(() => h.stop()); // a failed wait must not leave it reconnecting
   h.start();
   await until(() => h.state().state === 'connected');
   [...fake.conns][0].send(message(105));
@@ -109,8 +112,9 @@ test('a refused token stops retrying and says so', async (t) => {
   h.stop();
 });
 
-test('unreachable hub: waiting, not crashing', async () => {
+test('unreachable hub: waiting, not crashing', async (t) => {
   const h = createHub({ url: 'http://127.0.0.1:1', token: TOKEN, store: memStore(), setTimeout: (fn, ms) => setTimeout(fn, ms >= 1000 ? 1e6 : ms) });
+  t.after(() => h.stop());
   h.start();
   await until(() => h.state().state === 'waiting');
   assert.equal(h.state().code, 'unreachable');

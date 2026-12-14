@@ -110,9 +110,10 @@
   // What the overlay does with a hub turn's result: 'present' the summary, a fallback
   // 'note' (the turn was cut short, but there was something), or 'none'. 'moved': the Hub
   // or account changed meanwhile (S27a). While quiet a cut-short turn says nothing: the
-  // notice is in the away list (FND-010).
-  function hubOutcome({ result, play, active, quiet }) {
-    if (result?.error?.code === 'moved') return 'none';
+  // notice is in the away list (FND-010). stale: the overlay saw a Hub switch after the
+  // turn started, which main cannot report for a notice it already handed over (#7697).
+  function hubOutcome({ result, play, active, quiet, stale = false }) {
+    if (stale || result?.error?.code === 'moved') return 'none';
     if (play) return 'present';
     return active && !quiet ? 'note' : 'none';
   }
