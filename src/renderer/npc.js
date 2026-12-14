@@ -656,9 +656,11 @@ async function ask({ id, event, after }) {
   }
   const { play, start } = turns.settle(id, result);
   if (hub) {
-    if (result.error?.code === 'moved') { /* S27a: the Hub or account changed meanwhile: not told on the new one */ }
-    else if (play) presentHub(event, result);
-    else if (st.mode === 'active') showNote(event.fallback); // cut short by the user: still say there was something
+    // moved: the Hub or account changed meanwhile, not told on the new one (S27a); cut short:
+    // a plain note, but none while quiet, the notice is in the away list (FND-010)
+    const outcome = NpcCourier.hubOutcome({ result, play, active: st.mode === 'active', quiet: st.quiet });
+    if (outcome === 'present') presentHub(event, result);
+    else if (outcome === 'note') showNote(event.fallback);
     if (!st.hub?.shown) endHub(); // nothing on show: put the envelope away
     api.hubDone();
   } else if (play) present(tick, result);
@@ -1160,9 +1162,10 @@ function onPresence(change) {
   st.presence = change.state;
   console.log('[presence]', JSON.stringify(change));
   if (change.state === 'away') {
-    const { cancel } = turns.cancelTick(); // a user turn keeps going; a tick has no one to talk to
+    const { cancel, start } = turns.cancelTick(); // a user turn keeps going; a tick has no one to talk to
     if (cancel) api.cancel(cancel);
     setResting(true);
+    if (start) ask(start); // FND-010: the question that waited behind it goes now, before any later one
     return;
   }
   if (was !== 'away') return;
@@ -1179,9 +1182,10 @@ function onPresence(change) {
 // Main sends { on, until, text, startup } when quiet starts or ends, and once at start-up
 // while it is on. text is main's own fixed sentence (quiet.js), never the model's.
 // The start and end lines: in the bubble, or as a note when a reminder or an offer is in
-// the bubble (a new bubble would end the offer the user is answering).
+// the bubble (a new bubble would end the offer the user is answering), or while the user's
+// question is out (its thinking dots stay until the answer, FND-010).
 function quietLine(text) {
-  if (offerShowing() || st.reminder?.shown) showNote(text, 10);
+  if (offerShowing() || st.reminder?.shown || turns.busy()) showNote(text, 10);
   else say(text);
 }
 
@@ -1190,12 +1194,13 @@ async function onQuiet(q) {
   const was = st.quiet;
   st.quiet = q.on;
   if (q.on) {
-    const { cancel } = turns.cancelTick(); // a tick, a hub summary or a [back]; never the user's turn
+    const { cancel, start } = turns.cancelTick(); // a tick, a hub summary or a [back]; never the user's turn
     if (cancel) api.cancel(cancel);
     speaker.stop(); // a sentence being spoken stops; the bubble stays
     hubQueue.length = 0; // what waited is in the away list
     if (st.hub) endHub();
     if (!st.reminder) setResting(true); // a reminder showing: it sits when that ends
+    if (start) ask(start); // FND-010: the user's question that waited behind it goes now
     if (typeof q.text !== 'string' || !q.text) return;
     if (q.startup) for (let i = 0; i < 60 && st.mode !== 'active' && st.quiet; i++) await sleep(250); // walking in
     if (st.mode === 'active' && st.quiet) quietLine(q.text);

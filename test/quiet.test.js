@@ -109,28 +109,58 @@ test('listening while quiet: Always counts as Wake word, and no follow-up window
   assert.deepEqual(Quiet.listenArgs('always', false, 42), { mode: 'always', followUntil: 42 });
 });
 
-// #7685, finding 3: the count for the Wake up line is kept with quiet itself, so a restart
-// in the middle of quiet still says how many notices went to the list.
-test('the listed count: counted while on, kept across a restart, reset by the next start', () => {
+// FND-013: the Wake up line says what is unread in the tray now, the same number the tray
+// shows (its "While I was away (n)" line), not how many arrived during quiet.
+test('FND-013: the Wake up count is what the tray shows at that moment', () => {
+  const AwayList = require('../src/core/awaylist.js');
   const c = clock();
+  const note = (room, seq) => ({ room, from: 'fable@ws', at: '2026-12-14T12:00:00Z', seq, reason: 'mention' });
+  // the line and the tray, read at the same instant
+  const line = (list) => Quiet.ended('woken', list.total(), list.more());
+  const tray = (list) => (list.total() ? `Quiet time is over. ${list.totalText() === '1' ? '1 notice is' : `${list.totalText()} notices are`} in my tray list.` : 'Quiet time is over.');
+
+  let list = AwayList.create();
+  list.add(note('older', 4)); // unread from before quiet: in the tray, so in the line
   const q = Quiet.create({ now: c.now });
-  q.list();
-  assert.equal(q.listed(), 0, 'nothing is counted while quiet is off');
   q.start(60);
-  q.list(); q.list();
-  assert.equal(q.listed(), 2);
-  const again = Quiet.create({ now: c.now, saved: JSON.parse(JSON.stringify(q.data())) });
-  assert.equal(again.listed(), 2, 'after a restart in the middle of quiet');
-  again.list();
-  assert.equal(again.stop(), true);
-  assert.equal(again.listed(), 3, 'still there for the Wake up line after it ends');
-  again.start(30);
-  assert.equal(again.listed(), 0, 'a new quiet starts from nothing');
-  again.list();
-  again.start(null);
-  assert.equal(again.listed(), 1, 'changing the length keeps the count');
-  for (const saved of [{ on: false, until: null, listed: 4 }, { on: true, until: null, listed: -1 }, { on: true, until: null, listed: 'x' }]) {
-    assert.equal(Quiet.create({ now: c.now, saved }).listed(), 0, JSON.stringify(saved));
-  }
-  assert.equal(Quiet.create({ now: c.now, saved: { on: true, until: null } }).listed(), 0, 'a quiet.json from before');
+  list.add(note('a', 10));
+  list.add(note('b', 20));
+  assert.equal(line(list), 'Quiet time is over. 3 notices are in my tray list.');
+  assert.equal(line(list), tray(list));
+
+  list.opened('a', list.seen('a')); // opened while quiet
+  assert.equal(line(list), 'Quiet time is over. 2 notices are in my tray list.');
+  list.prune(['older', 'a']); // b muted while quiet
+  assert.equal(line(list), 'Quiet time is over. 1 notice is in my tray list.', 'the review case: listed, then muted');
+  assert.equal(line(list), tray(list));
+
+  assert.equal(list.add(note('older', 4)), false, 'a replay adds nothing');
+  assert.equal(line(list), tray(list));
+
+  // a restart in the middle of quiet: both come back from their files
+  const saved = JSON.parse(JSON.stringify(q.data()));
+  assert.deepEqual(Object.keys(saved).sort(), ['on', 'until'], 'quiet.json keeps no count of its own');
+  const again = Quiet.create({ now: c.now, saved });
+  list = AwayList.create(JSON.parse(JSON.stringify(list.data())));
+  assert.equal(again.state().on, true);
+  assert.equal(line(list), 'Quiet time is over. 1 notice is in my tray list.');
+
+  again.start(null); // extended: still quiet, the count is still the tray's
+  list.add(note('a', 11));
+  assert.equal(line(list), 'Quiet time is over. 2 notices are in my tray list.');
+  assert.equal(line(list), tray(list));
+
+  list.opened('older'); list.opened('a');
+  assert.equal(line(list), 'Quiet time is over.', 'everything seen: no count');
+  assert.equal(Quiet.ended('timer', list.total(), list.more()), '', 'the timer still ends it without a word');
+
+  // more than a room remembers: the tray says "n+", so does the line
+  const many = AwayList.create();
+  for (let s = 1; s <= 101; s++) many.add(note('busy', s));
+  assert.equal(many.totalText(), '100+');
+  assert.equal(line(many), 'Quiet time is over. 100+ notices are in my tray list.');
+  assert.equal(line(many), tray(many));
+
+  // a quiet.json from f809e44, with its arrival count: still read, the count ignored
+  assert.equal(Quiet.create({ now: c.now, saved: { on: true, until: null, listed: 4 } }).state().on, true);
 });

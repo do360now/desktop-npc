@@ -65,13 +65,17 @@
         return { play, start: next ? begin(next, true) : null };
       },
 
-      // The user went away: drop an in-flight tick (or [back]), never a user turn.
-      // Returns { cancel }: the id to abort, or null.
+      // The user went away or quiet started: drop an in-flight tick, hub summary or
+      // [back], never a user turn. A user turn waiting behind it starts now (FND-010), so
+      // it is neither stranded nor overtaken by the next one.
+      // Returns { cancel, start }: the id to abort, and a request to send now; each or null.
       cancelTick() {
-        if (!inflight || inflight.kind === 'typed' || inflight.kind === 'heard') return { cancel: null };
+        if (!inflight || inflight.kind === 'typed' || inflight.kind === 'heard') return { cancel: null, start: null };
         const cancel = inflight.id;
         inflight = null;
-        return { cancel };
+        const next = pending;
+        pending = null;
+        return { cancel, start: next ? begin(next, false) : null };
       },
 
       // Reset, brain change or leaving: forget both. Returns { cancel }: the id to abort.

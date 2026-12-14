@@ -1672,10 +1672,9 @@ function onHubMessage(msg, { old, catchUp }) {
   const added = away.add({ room: msg.room, from: msg.from, at: msg.created_at, seq: msg.seq, reason });
   if (added) { saveAway(); refreshTray(); }
   if (where === 'list') {
-    // S27: listed because of quiet counts for the Wake up line, not for the return line,
-    // so it is not told a second time when the user later comes back from away
+    // S27: listed because of quiet is not counted for the return line, so it is not told
+    // a second time when the user later comes back from away; Wake up reads the list itself
     if (added && catchUp) awayCaught++;
-    else if (added) { quiet.list(); quietStore?.save(quiet.data()); } // kept across a restart (#7685)
     bus.emit('hub', { room: msg.room, seq: msg.seq, reason, listed: true });
     return;
   }
@@ -2076,7 +2075,7 @@ function quietChanged(why) {
   armQuietTimer();
   const s = quiet.state();
   console.log(`[quiet] ${s.on ? `on, ${s.until === null ? 'until woken' : `until ${new Date(s.until).toISOString().slice(11, 16)}Z`}` : `off (${why})`}`);
-  const text = s.on ? Quiet.started(s) : Quiet.ended(why, quiet.listed());
+  const text = s.on ? Quiet.started(s) : Quiet.ended(why, away.total(), away.more()); // what the tray shows now (FND-013)
   send('quiet', { on: s.on, until: s.until, text });
   refreshTray();
 }

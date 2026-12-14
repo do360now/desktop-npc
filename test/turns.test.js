@@ -124,12 +124,54 @@ test('abort racing completion: whichever lands first, it plays at most once', ()
 
 test('cancelTick (S08, user went away) drops a tick but never a user turn', () => {
   const t = create();
-  assert.deepEqual(t.cancelTick(), { cancel: null });
+  assert.deepEqual(t.cancelTick(), { cancel: null, start: null });
   const slowTick = t.tick(tick);
-  assert.deepEqual(t.cancelTick(), { cancel: slowTick.id });
+  assert.deepEqual(t.cancelTick(), { cancel: slowTick.id, start: null });
   assert.equal(t.busy(), false);
   assert.equal(t.settle(slowTick.id, answer('late')).play, false);
   const d = t.user(typed('hi'));
-  assert.deepEqual(t.cancelTick(), { cancel: null });
+  assert.deepEqual(t.cancelTick(), { cancel: null, start: null });
   assert.equal(t.settle(d.start.id, answer('Hello')).play, true);
+});
+
+// FND-010: a hub summary or a [back] greeting is not replaced by a user turn, so the
+// user turn waits behind it. Cancelling it (quiet starts, or the user goes away) must
+// start that waiting turn at once, and a late result of the cancelled request changes
+// nothing: A runs exactly once, before B.
+for (const kind of ['hub', 'back']) {
+  for (const make of [typed, heard]) {
+    test(`FND-010: ${make('').kind} A waiting behind a ${kind} turn starts when it is cancelled, once, before B`, () => {
+      const t = create();
+      const bg = t.tick({ kind, text: 'x' });
+      const a = t.user(make('A'));
+      assert.equal(a.queued, true, 'A waits behind the background turn');
+      const c = t.cancelTick();
+      assert.equal(c.cancel, bg.id);
+      assert.ok(c.start, 'A is handed back to be sent now');
+      assert.equal(c.start.event.text, 'A');
+      assert.equal(c.start.after, false, 'no reply plays before it');
+      assert.equal(t.pending, null);
+      assert.deepEqual(t.inflight, { id: c.start.id, kind: make('').kind });
+      // the cancelled request completes late: ignored, starts nothing
+      assert.deepEqual(t.settle(bg.id, answer('late summary')), { play: false, start: null });
+      // B comes after A
+      const b = t.user(make('B'));
+      assert.equal(b.start, undefined, 'B does not start ahead of A');
+      assert.equal(b.queued, true);
+      const doneA = t.settle(c.start.id, answer('answer to A'));
+      assert.equal(doneA.play, true);
+      assert.equal(doneA.start.event.text, 'B');
+      assert.equal(t.settle(doneA.start.id, answer('answer to B')).play, true);
+      assert.equal(t.busy(), false);
+      // A was sent once: a second cancel finds nothing
+      assert.deepEqual(t.cancelTick(), { cancel: null, start: null });
+    });
+  }
+}
+
+test('FND-010: cancelling a background turn with nothing waiting starts nothing', () => {
+  const t = create();
+  const bg = t.tick({ kind: 'hub', text: 'x' });
+  assert.deepEqual(t.cancelTick(), { cancel: bg.id, start: null });
+  assert.equal(t.busy(), false);
 });

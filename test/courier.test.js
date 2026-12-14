@@ -69,3 +69,16 @@ test('confirm: nothing goes without the offer it was asked about, in time, once'
   assert.equal(c.cancel(e.id), true);
   assert.equal(c.take(e.id), null); // cancelled
 });
+
+// FND-010: what the overlay does with a hub turn's result.
+test('hubOutcome: a hub turn cancelled while quiet shows no fallback note', () => {
+  const { hubOutcome } = require('../src/core/courier.js');
+  const ok = { ok: true, say: 'x' };
+  assert.equal(hubOutcome({ result: ok, play: true, active: true, quiet: false }), 'present');
+  assert.equal(hubOutcome({ result: ok, play: false, active: true, quiet: false }), 'note', 'cut short by the user: still say there was something');
+  assert.equal(hubOutcome({ result: ok, play: false, active: true, quiet: true }), 'none', 'quiet: it is in the list, no note');
+  assert.equal(hubOutcome({ result: { aborted: true }, play: false, active: true, quiet: true }), 'none', 'the late, aborted result while quiet');
+  assert.equal(hubOutcome({ result: ok, play: false, active: false, quiet: false }), 'none', 'not on screen');
+  assert.equal(hubOutcome({ result: { ok: false, error: { code: 'moved' } }, play: true, active: true, quiet: false }), 'none', 'another Hub (S27a)');
+  assert.equal(hubOutcome({ result: undefined, play: false, active: true, quiet: false }), 'note');
+});

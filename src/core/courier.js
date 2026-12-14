@@ -107,5 +107,15 @@
     };
   }
 
-  return { CONFIRM_MS, MAX_CHARS, findRoom, roomUrl, parseTyped, format, isYes, isNo, createConfirm };
+  // What the overlay does with a hub turn's result: 'present' the summary, a fallback
+  // 'note' (the turn was cut short, but there was something), or 'none'. 'moved': the Hub
+  // or account changed meanwhile (S27a). While quiet a cut-short turn says nothing: the
+  // notice is in the away list (FND-010).
+  function hubOutcome({ result, play, active, quiet }) {
+    if (result?.error?.code === 'moved') return 'none';
+    if (play) return 'present';
+    return active && !quiet ? 'note' : 'none';
+  }
+
+  return { CONFIRM_MS, MAX_CHARS, findRoom, roomUrl, parseTyped, format, isYes, isNo, createConfirm, hubOutcome };
 });

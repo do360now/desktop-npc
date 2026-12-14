@@ -106,11 +106,12 @@
     }
 
     const total = () => [...rooms.values()].reduce((n, r) => n + r.unread.length, 0);
+    const more = () => [...rooms.values()].some((r) => r.more); // some room has more than it remembers
     // "3", or "103+" when some room has more than it remembers
-    const totalText = () => `${total()}${[...rooms.values()].some((r) => r.more) ? '+' : ''}`;
+    const totalText = () => `${total()}${more() ? '+' : ''}`;
     const data = () => ({ rooms: Object.fromEntries([...rooms.entries()].map(([room, r]) => [room, { ...r, unread: [...r.unread] }])) });
 
-    return { add, seen, opened, drop, prune, rows, total, totalText, data };
+    return { add, seen, opened, drop, prune, rows, total, more, totalText, data };
   }
 
   // 'guest-fable@guest' -> 'fable'

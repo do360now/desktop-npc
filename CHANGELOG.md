@@ -10,8 +10,8 @@ Notable changes to Ai-01. Each release has full notes in
   (no thoughts of its own, no welcome back), makes no sound, and hub notices go
   silently to the "While I was away" list. Reminders still come, and you can still type
   or talk to it; with Listen on Always it needs its name while quiet. Wake up says how
-  many notices went to the list; the timer ends it without a word. It survives a
-  restart (`quiet.json`), and so does the count Wake up gives. While quiet, a
+  many notices are new in the list at that moment, the number the tray shows; the
+  timer ends it without a word. It survives a restart (`quiet.json`). While quiet, a
   reminder's system notification comes without its sound.
 - Fixed: saving new Hub settings could carry the old Hub's held notices, its replay
   position or a waiting reply offer over to the new Hub. Each Hub keeps its own
@@ -21,6 +21,10 @@ Notable changes to Ai-01. Each release has full notes in
   was sent) was reported as "nothing was posted", though it may have arrived. Ai-01 now
   says it doesn't know, offers to open the room to check, keeps the room unread, and
   never sends it again by itself. A refusal by the hub is told as a refusal.
+- Fixed: a question typed or said while Ai-01 was telling a hub notice or greeting
+  you back could be left unanswered, or answered after a later one, when quiet started
+  or you went away just then. It is now answered at once, before anything asked after
+  it, and a notice cut short by quiet adds no note on the screen.
 - Fixed: the hub connection could stay "connecting" for good when the socket reported
   an error and never closed, or opened and never answered. Connecting now has a
   15-second limit, and every failure leads to exactly one retry.
