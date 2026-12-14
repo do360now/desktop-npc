@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Ai-01 Visual Upgrade: Current vs Option A (Modular Rig) vs Option B (128x160 Procedural)</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 20px 24px 48px; background: #0f131c; color: #e6eef7; font: 14px/1.45 system-ui, sans-serif; }
+  h1 { font-size: 22px; margin: 0 0 6px; color: #f2f7fc; }
+  h2 { font-size: 16px; margin: 26px 0 8px; color: #7af3ff; }
+  p.lead { margin: 0 0 16px; color: #9fb0c5; max-width: 980px; }
+  .controls { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; padding: 12px 14px; background: #181e2c; border: 1px solid #2b354a; border-radius: 8px; margin-bottom: 20px; }
+  .controls label { display: flex; align-items: center; gap: 6px; font-size: 13px; color: #cdd9e6; }
+  .controls select, .controls button { background: #232b3b; color: #eef5fc; border: 1px solid #42506b; border-radius: 5px; padding: 5px 10px; font: inherit; cursor: pointer; }
+  .controls button.active { background: #1a6d7d; border-color: #6ef3ff; }
+  .hero { display: grid; grid-template-columns: repeat(3, minmax(260px, 1fr)); gap: 16px; }
+  .card { background: #161b26; border: 1px solid #2b354a; border-radius: 10px; padding: 14px; display: flex; flex-direction: column; align-items: center; gap: 10px; }
+  .card h3 { margin: 0; font-size: 15px; color: #eaf2fb; }
+  .card .meta { font-size: 12px; color: #8fa3ba; text-align: center; }
+  .stage { display: flex; align-items: flex-end; justify-content: center; gap: 16px; padding: 14px; border-radius: 8px; width: 100%; background: #1c2332; transition: background 0.15s; }
+  .stage.light { background: #dde3ea; }
+  canvas { image-rendering: pixelated; display: block; }
+  .grid { display: flex; flex-wrap: wrap; gap: 12px; }
+  .cell { background: #161b26; border: 1px solid #263044; border-radius: 8px; padding: 10px; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+  .cell .pair { display: flex; gap: 10px; align-items: flex-end; padding: 6px; border-radius: 6px; background: #1c2332; }
+  .cell .pair.light { background: #dde3ea; }
+  .cell span { font-size: 11px; color: #9ab0c7; }
+  .badge { font-size: 11px; padding: 2px 7px; border-radius: 99px; background: #232e42; color: #9ad8f0; }
+</style>
+</head>
+<body>
+  <h1>Ai-01 Visual Upgrade Comparison</h1>
+  <p class="lead">Live side-by-side comparison of <b>Current (64&times;80)</b>, <b>Option A: Hybrid Modular Pixel Rig (128&times;160 extracted from Ai-01-a.webp + live CRT/scope)</b>, and <b>Option B: 128&times;160 Pure-Procedural Mecha</b>. Both A and B render at the exact same on-screen height as Current on 1080p (144 px tall at 1&times; native device pixels).</p>
+
+  <div class="controls">
+    <label>Pose:
+      <select id="pose">
+        <option value="idle">Idle (breathing)</option>
+        <option value="walk">Walking (animated)</option>
+        <option value="wave">Waving (animated)</option>
+        <option value="jump">Jumping</option>
+        <option value="held">Held (swaying)</option>
+        <option value="seated">Seated (dim)</option>
+        <option value="clock">Holding clock</option>
+        <option value="envelope">Holding envelope</option>
+      </select>
+    </label>
+    <label>Facing:
+      <select id="dir">
+        <option value="front">front</option>
+        <option value="back">back</option>
+        <option value="right">right</option>
+        <option value="left">left</option>
+      </select>
+    </label>
+    <label>Mood:
+      <select id="mood">
+        <option value="neutral">neutral</option>
+        <option value="happy">happy</option>
+        <option value="curious">curious</option>
+        <option value="sleepy">sleepy</option>
+        <option value="surprised">surprised</option>
+        <option value="concerned">concerned</option>
+      </select>
+    </label>
+    <label>Status:
+      <select id="status">
+        <option value="ok">ok</option>
+        <option value="sensing">sensing (mic/cam)</option>
+        <option value="thinking">thinking (scan)</option>
+        <option value="talking">talking (voice glow)</option>
+        <option value="limited">limited</option>
+        <option value="offline">offline (amber)</option>
+      </select>
+    </label>
+    <button id="bgToggle">Background: Dark</button>
+  </div>
+
+  <div class="hero">
+    <div class="card">
+      <h3>Current <span class="badge">64&times;80 procedural</span></h3>
+      <div class="stage" id="stCur">
+        <canvas id="curZoom"></canvas>
+        <canvas id="curNative"></canvas>
+      </div>
+      <div class="meta">Left: 3&times; closeup (384&times;480) &middot; Right: 1080p native (128&times;160)</div>
+    </div>
+    <div class="card">
+      <h3>Option A: Modular Rig <span class="badge">128&times;160 hybrid</span></h3>
+      <div class="stage" id="stA">
+        <canvas id="aZoom"></canvas>
+        <canvas id="aNative"></canvas>
+      </div>
+      <div class="meta">Extracted parts (7.1 KB RLE) + live CRT/scope &middot; Side views need matching side sheet</div>
+    </div>
+    <div class="card">
+      <h3>Option B: Procedural <span class="badge">128&times;160 pure code</span></h3>
+      <div class="stage" id="stB">
+        <canvas id="bZoom"></canvas>
+        <canvas id="bNative"></canvas>
+      </div>
+      <div class="meta">100% pure JS (~21 KB) &middot; All 4 directions, poses, moods &amp; props live</div>
+    </div>
+  </div>
+
+  <h2>Static Matrix: Option A (left) vs Option B (right) at 2&times;</h2>
+  <div class="grid" id="matrix"></div>
+
+  <script src="../../../src/sprite.js"></script>
+  <script src="./option-a-rig.js"></script>
+  <script src="./option-b-proc.js"></script>
+  <script>
+    const Cur = NpcSprite, OptA = OptionARig, OptB = OptionBProc;
+    let lightBg = false;
+
+    function drawTo(canvas, mod, pose, scale) {
+      const src = document.createElement('canvas');
+      src.width = mod.W; src.height = mod.H;
+      src.getContext('2d').putImageData(new ImageData(mod.draw(pose), mod.W, mod.H), 0, 0);
+      canvas.width = mod.W * scale; canvas.height = mod.H * scale;
+      const ctx = canvas.getContext('2d');
+      ctx.imageSmoothingEnabled = false;
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(src, 0, 0, canvas.width, canvas.height);
+    }
+
+    const $ = (id) => document.getElementById(id);
+    $('bgToggle').onclick = () => {
+      lightBg = !lightBg;
+      $('bgToggle').textContent = lightBg ? 'Background: Light' : 'Background: Dark';
+      document.querySelectorAll('.stage, .pair').forEach((el) => el.classList.toggle('light', lightBg));
+    };
+
+    // Build static matrix
+    const cases = [
+      ['Neutral', { status: {} }],
+      ['Happy', { mood: 'happy', status: {} }],
+      ['Curious', { mood: 'curious', status: {} }],
+      ['Sleepy', { mood: 'sleepy', status: {} }],
+      ['Surprised', { mood: 'surprised', status: {} }],
+      ['Concerned', { mood: 'concerned', status: {} }],
+      ['Sensing', { status: { sensing: true, t: 4 } }],
+      ['Thinking', { status: { thinking: true, t: 2 } }],
+      ['Offline', { status: { health: 'offline' } }],
+      ['Talking glow', { lensGlow: 0.9, status: {} }],
+      ['Wave', { waving: true, frame: 1, status: {} }],
+      ['Walk 0', { walking: true, frame: 0, status: {} }],
+      ['Clock prop', { prop: 'clock', status: {} }],
+      ['Envelope prop', { prop: 'envelope', status: {} }],
+      ['Seated', { seated: true, dim: true, status: {} }],
+      ['Back (sensing)', { dir: 'back', status: { sensing: true, t: 4 } }],
+    ];
+    const matrix = $('matrix');
+    for (const [label, pose] of cases) {
+      const cell = document.createElement('div'); cell.className = 'cell';
+      const pair = document.createElement('div'); pair.className = 'pair';
+      const ca = document.createElement('canvas'), cb = document.createElement('canvas');
+      drawTo(ca, OptA, pose, 2);
+      drawTo(cb, OptB, pose, 2);
+      pair.append(ca, cb);
+      const sp = document.createElement('span'); sp.textContent = label;
+      cell.append(pair, sp);
+      matrix.append(cell);
+    }
+
+    // Live animation loop for the hero stage
+    function tick(t) {
+      const sec = t / 1000;
+      const mode = $('pose').value;
+      const dir = $('dir').value;
+      const mood = $('mood').value;
+      const stMode = $('status').value;
+      const status = {
+        sensing: stMode === 'sensing',
+        thinking: stMode === 'thinking',
+        health: stMode === 'offline' ? 'offline' : stMode === 'limited' ? 'limited' : 'ok',
+        t: Math.floor(sec / 0.25) % 8,
+      };
+      const pose = {
+        dir, mood, status,
+        breathe: mode === 'idle' && Math.floor(sec / 0.7) % 2 === 1,
+        walking: mode === 'walk',
+        waving: mode === 'wave',
+        jumping: mode === 'jump',
+        held: mode === 'held',
+        sway: mode === 'held' ? Math.round(Math.sin(sec * 5)) : 0,
+        seated: mode === 'seated',
+        dim: mode === 'seated',
+        prop: mode === 'clock' ? 'clock' : mode === 'envelope' ? 'envelope' : null,
+        frame: mode === 'walk' ? Math.floor(sec * 6) % 4 : mode === 'wave' ? Math.floor(sec * 5) % 2 : 0,
+        blink: (sec % 4.2) > 4.05,
+        lensGlow: stMode === 'talking' ? (Math.sin(sec * 16) + 1) / 2 : undefined,
+      };
+
+      drawTo($('curZoom'), Cur, pose, 6);
+      drawTo($('curNative'), Cur, pose, 2);
+      drawTo($('aZoom'), OptA, pose, 3);
+      drawTo($('aNative'), OptA, pose, 1);
+      drawTo($('bZoom'), OptB, pose, 3);
+      drawTo($('bNative'), OptB, pose, 1);
+      requestAnimationFrame(tick);
+    }
+    requestAnimationFrame(tick);
+  </script>
+</body>
+</html>
