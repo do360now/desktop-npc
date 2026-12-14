@@ -3,7 +3,7 @@
 Notable changes to Ai-01. Each release has full notes in
 [docs/release-notes](docs/release-notes).
 
-## Unreleased
+## 0.11.0 (2026-12-14)
 
 - **Desk: "open notes".** Add apps, files and folders under Desk in the tray (20 at
   most), name them and tick the ones in use. Type or say "open" and the name: Ai-01
