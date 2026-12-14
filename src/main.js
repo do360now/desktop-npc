@@ -1957,7 +1957,8 @@ ipcMain.handle('quiet:ask', (e, event) => {
   if (!fromOverlay(e)) return { matched: false };
   const words = Quiet.parse({ kind: event?.kind, text: event?.text }, { quiet: quietOn() });
   if (!words) return { matched: false };
-  setQuiet(words.stop ? false : words.start);
+  if (words.keep) quietChanged(null); // already quiet, no length named: the end stays; say it again
+  else setQuiet(words.stop ? false : words.start);
   return { matched: true };
 });
 // The overlay hands over what the user typed or said: { kind, text }. A ticked name gives

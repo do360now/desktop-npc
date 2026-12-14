@@ -99,16 +99,18 @@
   const STOPS = new Set(['/wake', 'wake up', 'you can talk again', 'quiet off']);
   const NEED_NAME = 'Say my name with it: Ai-01, be quiet.';
 
-  // event: { kind, text }. { start: 30 | 60 | null }, { stop: true } or null. Only text the
-  // user typed or said (kind typed or heard); one line; an optional leading "please" and
-  // one final "." or "!". stop only while quiet (opts.quiet), else null: it is a sentence.
+  // event: { kind, text }. { start: 30 | 60 | null }, { stop: true }, { keep: true } or null.
+  // Only text the user typed or said (kind typed or heard); one line; an optional leading
+  // "please" and one final "." or "!". stop only while quiet (opts.quiet), else null: it is a
+  // sentence. keep: "be quiet" or "/quiet" while already quiet names no length, so the end
+  // stays as it is (#7705 finding 2, cmc); a named length still sets it.
   function parse(event, { quiet = false } = {}) {
     if (!event || (event.kind !== 'typed' && event.kind !== 'heard') || typeof event.text !== 'string') return null;
     if (/[\r\n]/.test(event.text)) return null; // one line, as desk.js asks()
     const t = event.text.trim().toLowerCase().replace(/\s+/g, ' ')
       .replace(/^please,? /, '').replace(/[.!]$/, '');
     if (STOPS.has(t)) return quiet ? { stop: true } : null;
-    if (t === '/quiet' || t === 'be quiet') return { start: DEFAULT_MINUTES };
+    if (t === '/quiet' || t === 'be quiet') return quiet ? { keep: true } : { start: DEFAULT_MINUTES };
     const slash = /^\/quiet (\d+)$/.exec(t);
     if (slash) return CHOICES.includes(Number(slash[1])) ? { start: Number(slash[1]) } : null;
     const m = /^(?:be )?quiet (?:for (.+)|until i wake you)$/.exec(t);

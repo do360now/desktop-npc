@@ -18,6 +18,8 @@ Notable changes to Ai-01. Each release has full notes in
   `/wake`) to end it. Ai-01 matches these sentences itself, with no brain call; anything
   longer goes to the brain as usual, and hub messages can never start or end it. With
   Listen on Always, a spoken start needs the name first ("Ai-01, be quiet").
+  While already quiet, "be quiet" keeps the time it ends; a sentence with a length
+  sets the new one. While Ai-01 speaks aloud it does not hear you: type `/quiet` then.
 - Fixed: saving new Hub settings could carry the old Hub's held notices, its replay
   position or a waiting reply offer over to the new Hub. Each Hub keeps its own
   position (also a message taken just before the switch or before quitting), and a

@@ -183,7 +183,9 @@ test('S28 parse: every start sentence, typed and heard, with and without "please
     for (const said of [text, `please ${text}`, `Please, ${text}`, `${text}.`, `${text}!`, `  ${text.toUpperCase()}  `]) {
       for (const make of [typed, heard]) {
         assert.deepEqual(Quiet.parse(make(said), { quiet: false }), { start: minutes }, said);
-        assert.deepEqual(Quiet.parse(make(said), { quiet: true }), { start: minutes }, `${said} (while quiet: a new length)`);
+        const bare = text === '/quiet' || text === 'be quiet';
+        assert.deepEqual(Quiet.parse(make(said), { quiet: true }), bare ? { keep: true } : { start: minutes },
+          `${said} (while quiet: ${bare ? 'no length named, the end stays (#7705 finding 2, cmc)' : 'a new length'})`);
       }
     }
   }
