@@ -47,6 +47,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const st = {
   mode: 'hidden', // hidden | entering | active | leaving
+  quiet: false, // S27: quiet mode, from main: seated, nothing started by itself, no sound
   x: window.innerWidth / 2, z: FAR, air: 0, vy: 0,
   dir: 'front', walking: false, walkPhase: 0, idleFor: 0,
   target: null, // { x, z, done }
@@ -169,8 +170,8 @@ function update(dt) {
   // Its own life: when a tick comes due, ask the model what it does next. While
   // the brain is failing it ambles about on its own, and the breaker decides when
   // to ask the brain again (never, for a bad key or model, until Retry).
-  // Nobody there (away): no ticks and no strolls. Idle a while (slow): ticks 3x slower.
-  if (st.mode === 'active' && st.alive && st.presence !== 'away' && !st.controlled && !st.typing && !turns.busy() && !st.target && !st.held) {
+  // Nobody there (away), or quiet mode (S27): no ticks and no strolls. Idle a while (slow): ticks 3x slower.
+  if (st.mode === 'active' && st.alive && st.presence !== 'away' && !st.quiet && !st.controlled && !st.typing && !turns.busy() && !st.target && !st.held) {
     st.nextTick -= st.presence === 'slow' ? dt / 3 : dt;
     if (!breaker.state().ok) {
       st.nextWander -= dt;
@@ -514,6 +515,7 @@ let lastSfxAt = -Infinity, sfxUntil = 0;
 function sfx(name, { cue = false } = {}) {
   const cfg = NpcVoices.normalize(st.voiceCfg);
   if (st.mode === 'hidden') return;
+  if (st.quiet && !cue) return; // S27: no sound while quiet; the chirp answers the user's own key press
   if (!NpcAudioFx.effectAllowed({ enabled: cfg.sfx, listening: st.listen, userSpeaking: false, now, lastAt: lastSfxAt, cue })) return;
   lastSfxAt = now;
   sfxUntil = now + 0.5;
@@ -580,7 +582,7 @@ function say(text, { hold } = {}) {
       if (id === speech) bubbleEl.hidden = true;
     });
   };
-  if (st.voice) {
+  if (st.voice && !st.quiet) { // S27: quiet mode speaks nothing, the bubble shows it all
     speaker.say(text, { onstart: startTyping });
     setTimeout(startTyping, 800); // in case onstart never fires
   } else {
@@ -771,7 +773,7 @@ function showOffer(next, words, aloud, chipRow, expired) {
   speech++; // the confirmation replaces whatever was in the bubble, and isn't spoken word for word
   offer = { ...next, speech };
   speaker.stop();
-  if (st.voice) speaker.say(aloud);
+  if (st.voice && !st.quiet) speaker.say(aloud);
   bubbleEl.hidden = false;
   bubbleEl.textContent = words;
   setChips(chipRow);
@@ -992,7 +994,7 @@ function endReminder() {
   const { satDown } = st.reminder;
   st.reminder = null;
   st.prop = null;
-  if (satDown && st.presence === 'away') setResting(true);
+  if (st.quiet || (satDown && st.presence === 'away')) setResting(true); // S27: quiet sits again too
 }
 
 // ---------- hub notices (S21) ----------
@@ -1009,7 +1011,7 @@ function queueHub(n) {
   deliverHub();
 }
 
-const hubFree = () => st.mode === 'active' && st.presence !== 'away' && !turns.busy() && !st.reminder && !st.hub && !offer && !proposing
+const hubFree = () => st.mode === 'active' && st.presence !== 'away' && !st.quiet && !turns.busy() && !st.reminder && !st.hub && !offer && !proposing
   && !st.typing && !st.held && !isSpeaking() && bubbleEl.hidden;
 
 async function deliverHub() {
@@ -1024,12 +1026,13 @@ async function deliverHub() {
       st.hub = { room: n.room, shown: false };
       if (!st.controlled) {
         await moveTo(clamp(st.x, 0.08 * window.innerWidth, 0.92 * window.innerWidth), 0);
-        if (st.mode !== 'active' || plan !== st.plan) { endHub(); hubQueue.unshift(n); continue; } // interrupted: try again when free
+        // interrupted: try again when free; quiet started meanwhile: it is in the away list, not told later (S27)
+        if (st.mode !== 'active' || plan !== st.plan) { endHub(); if (!st.quiet) hubQueue.unshift(n); continue; }
       }
       st.dir = 'front';
       if (n.plain) { presentPlainHub(n); continue; } // S25: main's own line, no brain turn
       const start = turns.tick({ kind: 'hub', hub: n.id, room: n.room, fallback: n.fallback });
-      if (!start) { endHub(); hubQueue.unshift(n); continue; }
+      if (!start) { endHub(); if (!st.quiet) hubQueue.unshift(n); continue; }
       await ask(start);
     }
   } finally {
@@ -1154,12 +1157,44 @@ function onPresence(change) {
     return;
   }
   if (was !== 'away') return;
+  if (st.quiet) return; // S27: still seated, and no [back] turn
   setResting(false);
   // back after more than 5 minutes: tell the brain, so it may greet them
   if (change.back && st.alive && st.mode === 'active') {
     const start = turns.tick({ kind: 'back', text: String(Math.round(change.awaySeconds / 60)), reason: change.reason });
     if (start) { console.log('[presence] sending [back]'); ask(start); }
   }
+}
+
+// ---------- quiet mode (S27) ----------
+// Main sends { on, until, text, startup } when quiet starts or ends, and once at start-up
+// while it is on. text is main's own fixed sentence (quiet.js), never the model's.
+// The start and end lines: in the bubble, or as a note when a reminder or an offer is in
+// the bubble (a new bubble would end the offer the user is answering).
+function quietLine(text) {
+  if (offerShowing() || st.reminder?.shown) showNote(text, 10);
+  else say(text);
+}
+
+async function onQuiet(q) {
+  if (!q || typeof q.on !== 'boolean') return;
+  const was = st.quiet;
+  st.quiet = q.on;
+  if (q.on) {
+    const { cancel } = turns.cancelTick(); // a tick, a hub summary or a [back]; never the user's turn
+    if (cancel) api.cancel(cancel);
+    speaker.stop(); // a sentence being spoken stops; the bubble stays
+    hubQueue.length = 0; // what waited is in the away list
+    if (st.hub) endHub();
+    if (!st.reminder) setResting(true); // a reminder showing: it sits when that ends
+    if (typeof q.text !== 'string' || !q.text) return;
+    if (q.startup) for (let i = 0; i < 60 && st.mode !== 'active' && st.quiet; i++) await sleep(250); // walking in
+    if (st.mode === 'active' && st.quiet) quietLine(q.text);
+    return;
+  }
+  if (!was) return;
+  if (st.presence !== 'away' && !st.reminder) setResting(false);
+  if (typeof q.text === 'string' && q.text && st.mode === 'active') quietLine(q.text); // the timer's end has none
 }
 
 // ---------- arriving and leaving ----------
@@ -1459,6 +1494,7 @@ api.on('reset', () => {
 api.on('presence', onPresence);
 api.on('reminder', queueReminder);
 api.on('hub', queueHub);
+api.on('quiet', onQuiet);
 api.on('look', () => { // tray "Look now": the text box, with /look typed
   const open = () => {
     if (st.mode === 'entering') return setTimeout(open, 100);

@@ -28,6 +28,7 @@ const Hub = require('./hub.js');
 const HubPolicy = require('./core/hubpolicy.js');
 const Courier = require('./core/courier.js');
 const Desk = require('./core/desk.js');
+const Quiet = require('./core/quiet.js');
 
 const HOTKEY_SUMMON = 'Control+Alt+N';
 const HOTKEY_TALK = 'Control+Alt+T';
@@ -264,10 +265,13 @@ function noLanguageNote(lang) {
 
 // A recognised phrase, through the listen mode's filter (S15).
 function onPhrase(text) {
-  const verdict = Wake.filter(text, { mode: listenMode, now: Date.now(), followUntil });
+  // S27: while quiet, Always counts as Wake word and there is no follow-up window
+  const listen = Quiet.listenArgs(listenMode, quietOn(), followUntil);
+  const verdict = Wake.filter(text, { mode: listen.mode, now: Date.now(), followUntil: listen.followUntil });
   if (DEBUG_SPEECH) console.log('[heard]', JSON.stringify(text), JSON.stringify(verdict)); // to add mishearings to wake.js
   if (listenMode === 'ptt') stopListening(); // one phrase per press
   if (verdict.send) send('heard', verdict.send);
+  else if (verdict.wake && quietOn()) send('note', "I'm being quiet: say my name and the question together.");
   else if (verdict.wake) { followUntil = Wake.followUp(Date.now()); send('note', 'Yes?'); }
 }
 
@@ -921,7 +925,7 @@ function reportState() {
   emitState({
     presence: presence.state.state,
     brain: brainHealth.ok ? 'ok' : brainHealth.code || 'error',
-    listen: listenMode, listening: Boolean(listener), camera: prefs.camera, present,
+    listen: listenMode, listening: Boolean(listener), camera: prefs.camera, present, quiet: quietOn(),
   });
 }
 
@@ -933,11 +937,13 @@ function refreshTray() {
     trayHealth = brainHealth.health;
     tray.setImage(trayIcon(traySensing, trayHealth));
   }
+  tray.setToolTip(quietOn() ? `Ai-01 - ${Quiet.label(quiet.state())}` : 'Ai-01');
   const flag = (name) => (item) => { prefs[name] = item.checked; pushPrefs(); };
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: present ? 'Send Ai-01 away' : 'Call Ai-01', accelerator: HOTKEY_SUMMON, click: toggle },
     { label: 'Type to Ai-01', accelerator: HOTKEY_TALK, click: talk },
     { label: 'Look now (one picture)', click: lookNow },
+    quietMenu(),
     { type: 'separator' },
     { label: 'Alive (the model decides what it does)', type: 'checkbox', checked: prefs.alive, click: flag('alive') },
     { label: 'Speak aloud', type: 'checkbox', checked: prefs.voice, click: flag('voice') },
@@ -1616,15 +1622,19 @@ async function openHubRoom(name) {
 // away list and nowhere else, whatever their age: no bubble, no speech (S25).
 function onHubMessage(msg, { old, catchUp }) {
   hubAuthors.add(msg.id, msg.from);
+  checkQuiet(); // S27: the end timer may have slept with the machine
   const reason = HubPolicy.reason(msg, hubPolicyCfg(), hubAuthors.get);
-  const where = AwayList.route({ reason, catchUp, old });
+  const where = AwayList.route({ reason, catchUp, old, quiet: quietOn() });
   if (where === 'drop') return; // not for the user, or a live message that claims to be old
-  console.log(`[hub] #${msg.seq} in ${msg.room}: ${reason}${where === 'list' ? ' (catch-up)' : ''}`); // never the text
+  console.log(`[hub] #${msg.seq} in ${msg.room}: ${reason}${where === 'list' ? (catchUp ? ' (catch-up)' : ' (quiet)') : ''}`); // never the text
   // reason() is null for rooms that are muted or not watched, so the list has the gate's filter
   const added = away.add({ room: msg.room, from: msg.from, at: msg.created_at, seq: msg.seq, reason });
   if (added) { saveAway(); refreshTray(); }
   if (where === 'list') {
-    if (added) awayCaught++;
+    // S27: listed because of quiet counts for the Wake up line, not for the return line,
+    // so it is not told a second time when the user later comes back from away
+    if (added && catchUp) awayCaught++;
+    else if (added) quietListed++;
     bus.emit('hub', { room: msg.room, seq: msg.seq, reason, listed: true });
     return;
   }
@@ -1642,7 +1652,7 @@ function onHubMessage(msg, { old, catchUp }) {
 // a reconnect while they sat at the desk, a full-screen app, a return too long ago.
 function tellReturn(liveDue = false) {
   const step = AwayList.returnStep({ returnedAt, caught: awayCaught, told: awayTold }, {
-    now: Date.now(), away: presence.state.state === 'away', blocked: ducked || !overlay, liveDue,
+    now: Date.now(), away: presence.state.state === 'away', blocked: ducked || !overlay || quietOn(), liveDue,
   });
   returnedAt = step.returnedAt;
   awayTold = step.told;
@@ -1661,7 +1671,7 @@ function tellReturn(liveDue = false) {
 // app is up. A room told about less than 10 minutes ago waits its turn (hubpolicy.js).
 function pumpHub() {
   if (hubTimer) { clearTimeout(hubTimer); hubTimer = null; }
-  const blocked = presence.state.state === 'away' || ducked || !overlay;
+  const blocked = presence.state.state === 'away' || ducked || !overlay || quietOn(); // S27: quiet holds nothing back, it lists
   for (const { room, count, item } of hubGate.due(Date.now(), { blocked })) {
     const id = `h${++hubNoteId}`;
     hubNotes.set(id, { room, from: item.from, text: item.text, count });
@@ -1985,12 +1995,81 @@ ipcMain.handle('hub:save', (_e, form) => {
 
 ipcMain.on('npc:hub-done', () => pumpHub());
 
+// ---- quiet mode (S27) ----
+// For a windowed call or a focus block: Ai-01 sits, starts nothing by itself, makes no
+// sound, and hub notices go to the away list. Reminders and the user's own turns still
+// work. Kept in quiet.json so a restart in the middle of a call stays quiet.
+let quietStore = null;
+let quiet = Quiet.create();
+let quietTimer = null;
+let quietListed = 0; // live notices listed because of quiet since it started: the Wake up line's count
+const quietOn = () => quiet.state().on;
+
+function loadQuiet() {
+  quietStore = jsonStore(path.join(app.getPath('userData'), 'quiet.json'), { on: false, until: null });
+  quiet = Quiet.create({ saved: quietStore.load() });
+  if (quietOn()) console.log('[quiet] still on from before the restart');
+  armQuietTimer();
+}
+
+function armQuietTimer() {
+  clearTimeout(quietTimer);
+  quietTimer = null;
+  const at = quiet.nextAt();
+  if (at !== null) quietTimer = setTimeout(checkQuiet, Math.max(1000, at - Date.now())); // at most 24 h: fits a timer
+}
+
+function checkQuiet() {
+  if (quiet.check()) quietChanged('timer');
+  else if (quietOn()) armQuietTimer();
+}
+
+// choice: one of Quiet.CHOICES to start (or change the length), false to stop.
+function setQuiet(choice) {
+  if (choice === false) {
+    if (quiet.stop()) quietChanged('woken');
+    return;
+  }
+  const was = quietOn();
+  if (!quiet.start(choice)) return;
+  if (!was) quietListed = 0;
+  hubGate.clear(); // what the gate held is in the away list already: not told later
+  if (hubTimer) { clearTimeout(hubTimer); hubTimer = null; }
+  quietChanged(null);
+}
+
+function quietChanged(why) {
+  quietStore?.save(quiet.data());
+  armQuietTimer();
+  const s = quiet.state();
+  console.log(`[quiet] ${s.on ? `on, ${s.until === null ? 'until woken' : `until ${new Date(s.until).toISOString().slice(11, 16)}Z`}` : `off (${why})`}`);
+  const text = s.on ? Quiet.started(s) : Quiet.ended(why, quietListed);
+  if (!s.on) quietListed = 0;
+  send('quiet', { on: s.on, until: s.until, text });
+  refreshTray();
+}
+
+function quietMenu() {
+  const s = quiet.state();
+  return {
+    label: Quiet.label(s),
+    submenu: [
+      { label: 'For 30 minutes', click: () => setQuiet(30) },
+      { label: 'For 1 hour', click: () => setQuiet(60) },
+      { label: 'Until I wake you', click: () => setQuiet(null) },
+      { type: 'separator' },
+      { label: 'Wake up', enabled: s.on, click: () => setQuiet(false) },
+    ],
+  };
+}
+
 // ---- presence: pause when nobody's there (S08) ----
 // Locked, asleep or idle 20 minutes: away, and the overlay stops thinking; idle 10
 // minutes: slow. Idle time counts only keyboard and mouse, so a long video looks idle.
 const presence = Presence.create();
 
 function applyPresence(change) {
+  checkQuiet(); // S27: also on the 30-second poll, unlock and resume: a sleeping machine delays the timer
   if (!change) return;
   console.warn(`[presence] ${new Date().toISOString().slice(11, 19)} ${change.state} (${change.reason}, away ${change.awaySeconds}s${change.back ? ', back' : ''})`);
   send('presence', change);
@@ -2065,6 +2144,7 @@ if (DOCTOR_CLI) {
     loadScreensCfg();
     loadHubCfg();
     loadDesk();
+    loadQuiet();
     warmUpBrains();
     createOverlay();
     watchPresence();
@@ -2083,6 +2163,8 @@ if (DOCTOR_CLI) {
     updateWindowWatch();
     overlay.webContents.once('did-finish-load', () => {
       pushPrefs();
+      // S27: still quiet from before the restart: seated before it walks in, and says so once
+      if (quietOn()) send('quiet', { ...quiet.state(), text: Quiet.started(quiet.state()), startup: true });
       summon();
       loadReminders(); // after the overlay is up: overdue ones are delivered now
       startHub();

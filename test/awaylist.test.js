@@ -252,6 +252,16 @@ test('S25: where a hub message goes', () => {
   assert.equal(r({ reason: 'mention', catchUp: false, old: true }), 'drop'); // live with a skewed clock
 });
 
+test('S27: quiet lists what would be told; nothing else changes', () => {
+  const r = Away.route;
+  assert.equal(r({ reason: 'mention', catchUp: false, old: false, quiet: true }), 'list');
+  assert.equal(r({ reason: 'handoff', catchUp: false, old: false, quiet: true }), 'list');
+  assert.equal(r({ reason: null, catchUp: false, old: false, quiet: true }), 'drop');
+  assert.equal(r({ reason: 'mention', catchUp: false, old: true, quiet: true }), 'drop');
+  assert.equal(r({ reason: 'mention', catchUp: true, old: true, quiet: true }), 'list');
+  assert.equal(r({ reason: 'mention', catchUp: false, old: false, quiet: false }), 'tell');
+});
+
 test('S25: the return line is said once, for catch-up only, within the window after a return', () => {
   const say = Away.returnLine;
   const W = Away.RETURN_WINDOW_MS;
