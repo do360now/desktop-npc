@@ -1772,15 +1772,20 @@ ipcMain.handle('hub:post', async (_e, id) => {
   const r = await hubLink.confirm(String(id));
   if (r.code === 'gone') return { ok: false, say: "That one isn't waiting any more (cancelled, replaced or 30 seconds passed), so I didn't post it." };
   if (r.code === 'moved') return { ok: false, say: 'The Hub settings changed after I asked, so nothing was posted.' };
-  if (r.code === 'offline') return { ok: false, say: "I couldn't reach the hub, so nothing was posted." };
+  if (r.code === 'offline' && !r.offer) return { ok: false, say: "I couldn't reach the hub, so nothing was posted." };
   const offer = r.offer;
   if (r.ok) console.log(`[hub] posted #${r.seq ?? '?'} to ${offer.room}`); // never the text
   else console.warn(`[hub] post to ${offer.room} failed: ${r.error}`);
-  bus.emit('hub', r.ok ? { room: offer.room, seq: r.seq, posted: true, ok: true, ms: r.ms } : { room: offer.room, posted: true, ok: false, code: 'post', ms: r.ms });
+  bus.emit('hub', r.ok ? { room: offer.room, seq: r.seq, posted: true, ok: true, ms: r.ms } : { room: offer.room, posted: true, ok: false, code: r.code, ms: r.ms });
   // An answered room is a seen room, up to what was there when the reply was offered;
   // a message that came in during the 30 seconds still counts.
   if (r.ok && awayAtOffer?.id === offer.id && away.opened(offer.room, awayAtOffer.seen)) { saveAway(); refreshTray(); }
-  return r.ok ? { ok: true, say: `Posted to ${offer.room}.` } : { ok: false, say: `The hub didn't take it, so nothing was posted to ${offer.room}.` };
+  // S27b (FND-011): an unanswered post may be in the room. The room stays unread, and the
+  // user is offered the room to look at; nothing is sent again by itself.
+  if (r.ok) return { ok: true, say: `Posted to ${offer.room}.` };
+  if (r.code === 'unknown') return { ok: false, unknown: true, room: offer.room, say: `I don't know if it reached ${offer.room}: the connection dropped before the hub answered. Open the room to check before you send it again.` };
+  if (r.code === 'refused') return { ok: false, say: `The hub refused it, so nothing was posted to ${offer.room}.` };
+  return { ok: false, say: `I couldn't reach the hub, so nothing was posted to ${offer.room}.` };
 });
 ipcMain.handle('hub:cancel', (_e, id) => hubLink.cancel(String(id)));
 

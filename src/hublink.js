@@ -111,8 +111,14 @@ function createLink(opts) {
   const stillHere = (o) => Boolean(dest) && o.hub === hubOf(dest) && o.account === accountOf(dest)
     && o.hub === session.hub && o.account === session.account && dest.rooms.includes(o.room);
 
-  // The user's yes. { ok, code: gone | moved | offline | post, offer, seq, ms }. The offer
-  // is taken before anything is awaited, so a second yes finds nothing.
+  // The user's yes. { ok, code, offer, seq, ms }. The offer is taken before anything is
+  // awaited, so a second yes finds nothing. code (S27b, FND-011), when not ok:
+  // - gone, moved: no offer to post (expired, or the Hub, account or room changed);
+  // - offline: never sent (not connected);
+  // - refused: the Hub answered no;
+  // - unknown: sent, and no answer came (the connection dropped or the Hub was silent).
+  //   It may be in the room. Nothing is sent again by itself: the user looks first.
+  const outcome = (error) => ({ lost: 'unknown', refused: 'refused' }[error?.code] || 'offline');
   async function confirmPost(id) {
     const o = confirm.take(String(id));
     if (!o) return { ok: false, code: 'gone' };
@@ -121,19 +127,27 @@ function createLink(opts) {
     const c = client;
     if (!c || c.state().state !== 'connected') return { ok: false, code: 'offline', offer: offerOut };
     const started = now();
+    const post = () => c.request('room.post', { room: o.room, text: o.text, reply_to: null });
+    const failed = (error, code = outcome(error)) => ({ ok: false, code, offer: offerOut, error: error.message, ms: now() - started });
+    let res;
     try {
-      let res;
-      try {
-        res = await c.request('room.post', { room: o.room, text: o.text, reply_to: null });
-      } catch (error) {
-        if (!/join|member/i.test(error.message)) throw error;
-        await c.request('room.join', { room: o.room });
-        res = await c.request('room.post', { room: o.room, text: o.text, reply_to: null });
-      }
-      return { ok: true, offer: offerOut, seq: Number(res?.seq) || null, ms: now() - started };
+      res = await post();
     } catch (error) {
-      return { ok: false, code: 'post', offer: offerOut, error: error.message, ms: now() - started };
+      // only a refusal for not being a member is answered by joining and posting once more
+      if (error.code !== 'refused' || !/join|member/i.test(error.message)) return failed(error);
+      try {
+        await c.request('room.join', { room: o.room });
+      } catch (joinError) {
+        // the join failed or went unanswered: the post itself was refused, so it is not in the room
+        return failed(joinError, joinError.code === 'refused' ? 'refused' : 'offline');
+      }
+      try {
+        res = await post();
+      } catch (again) {
+        return failed(again);
+      }
     }
+    return { ok: true, offer: offerOut, seq: Number(res?.seq) || null, ms: now() - started };
   }
 
   return {

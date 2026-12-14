@@ -195,3 +195,55 @@ for (const [label, leave] of [['switching to B', (link, B) => link.use(dest(B))]
     assert.equal(seqs.data[wsUrl(A.url)], 501, "A's position includes the message it handed on");
   });
 }
+
+// S27b (FND-011): what the user is told after a yes. Never sent, refused, confirmed and
+// unknown stay apart; a lost acknowledgement is unknown whether or not the Hub kept the
+// post, and nothing is posted again by itself.
+async function postHub(t, onPost) {
+  const posts = [];
+  const fake = await startFakeHub((conn, f) => {
+    if (f.t === 'hello') conn.send({ t: 'welcome', seq: 10, addr: 'guest-ai-01@guest' });
+    if (f.t === 'req' && f.op === 'room.post') onPost(conn, f, posts);
+  });
+  t.after(() => fake.close());
+  const s = setup(t);
+  s.link.use(dest(fake));
+  await s.connected();
+  const o = s.link.offer(ROOM, 'hello');
+  return { ...s, fake, posts, o };
+}
+
+test('FND-011: the Hub saved the post and the connection dropped before its answer: unknown', async (t) => {
+  const { link, posts, o } = await postHub(t, (conn, f, posts) => { posts.push(f.args); conn.close(1011); });
+  const r = await link.confirm(o.id);
+  assert.deepEqual([r.ok, r.code, r.offer.room], [false, 'unknown', ROOM]);
+  await pause(150);
+  assert.equal(posts.length, 1, 'not posted again by itself');
+});
+
+test('FND-011: the Hub never kept the post and the connection dropped: unknown as well', async (t) => {
+  const { link, posts, o } = await postHub(t, (conn) => conn.close(1011));
+  const r = await link.confirm(o.id);
+  assert.deepEqual([r.ok, r.code], [false, 'unknown']);
+  assert.equal(posts.length, 0);
+});
+
+test('FND-011: an explicit refusal is refused, not unknown', async (t) => {
+  const { link, o } = await postHub(t, (conn, f) => conn.send({ t: 'res', rid: f.rid, ok: false, error: { code: 'too_long', message: 'text too long' } }));
+  const r = await link.confirm(o.id);
+  assert.deepEqual([r.ok, r.code], [false, 'refused']);
+});
+
+test('FND-011: a confirmed post is ok, with its seq', async (t) => {
+  const { link, posts, o } = await postHub(t, (conn, f, posts) => { posts.push(f.args); conn.send({ t: 'res', rid: f.rid, ok: true, data: { seq: 11 } }); });
+  const r = await link.confirm(o.id);
+  assert.deepEqual([r.ok, r.seq, posts.length], [true, 11, 1]);
+});
+
+test('FND-011: not connected at the yes: never sent', async (t) => {
+  const { link, o, fake, posts } = await postHub(t, (conn, f, posts) => posts.push(f.args));
+  link.client().stop();
+  const r = await link.confirm(o.id);
+  assert.deepEqual([r.ok, r.code, posts.length], [false, 'offline', 0]);
+  void fake;
+});

@@ -817,6 +817,8 @@ async function answerOffer(yes) {
   const r = open ? await api.deskOpen(o.id) : await api.hubPost(o.id);
   say(r?.say || (open ? 'Something went wrong, so nothing was opened.' : 'Something went wrong, so nothing was posted.'));
   if (r?.ok && !open) setMood('happy');
+  // S27b (FND-011): delivery unknown: the room to look at, never a resend
+  if (!open && r?.unknown && typeof r.room === 'string') setChips(NpcChips.row([['open', r.room]]));
   return true;
 }
 
