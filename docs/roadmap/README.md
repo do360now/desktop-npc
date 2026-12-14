@@ -66,7 +66,7 @@ plan. Write handoffs the same way: short, and only what the next session needs.
    doesn't exist yet: `git switch roadmap 2>/dev/null || git switch -c roadmap`. Make
    small commits with clear messages. Don't push, merge or tag unless cmc asks you to.
    Never commit `.env`.
-   **One implementer.** Only the implementer (named by cmc; Fable-Windows since 2026-12-13) writes
+   **One implementer.** Only the implementer (named by cmc; Opus-Windows, a Claude Opus 5.5 session on cmc's Windows machine, since 2026-12-14; before it Fable-Windows) writes
    to the repo: edits files, creates branches or worktrees, commits, merges and edits
    STATUS. One session runs at a time. Every other agent writes nothing to the repo
    (no worktrees, no branches) unless the implementer asks it to in `ai-01-roadmap`;

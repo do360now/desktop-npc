@@ -122,6 +122,11 @@ implementer writes to the repo. Because the implementer is also the only agent o
 Windows, what needs eyes there (items 2, 4, 5 and 7 of S23) is reported as a screenshot
 or a described observation that Grok or Astra signs off, or is left to cmc.
 
+**Change of implementer** (cmc, 2026-12-13, room `ai-01-0.11-release-2026-12-13` #7648;
+confirmed by cmc to the session on 2026-12-14). The implementer is now Opus-Windows, a
+Claude Opus 5.5 session on cmc's Windows machine, in the same clone. Fable-Windows writes
+nothing to the repo from then on. Everything else in **Roles** holds for the new implementer.
+
 **The order.**
 1. A desk trial of the installed build, pass, fail or untested per step.
 2. S23: one session for the bugs that have a repro, plus what the trial fails on.
