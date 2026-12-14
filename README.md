@@ -266,11 +266,12 @@ Needs [Node.js](https://nodejs.org) 20 or later and git.
 
 To build a package into `dist/`:
 
-    npm run dist       # on Windows: the installer (.exe)
-    npm run dist:mac   # on a Mac: the .dmg and .zip
+    npm run dist         # on Windows: the installer (.exe)
+    npm run dist:mac     # on a Mac: the .dmg and .zip
+    npm run dist:linux   # on Linux: the Debian/Ubuntu package (.deb)
 
 A package can only be built on its own system: the Windows installer on Windows, the
-Mac app on a Mac.
+Mac app on a Mac, the `.deb` on Linux.
 
 To try Ai-01 without a real model, run the mock brain: `npm run mock-brain` starts a
 small server on `127.0.0.1:8089` (this computer only) that answers with canned replies.
@@ -279,6 +280,22 @@ In Brain settings choose **Local: llama.cpp / LM Studio / other server**, addres
 `http://127.0.0.1:8089/slow/v1` (or `error`, `garbage`, `ratelimit`, `auth`) as the
 address. `AI01_DEBUG_BUS=1 npm start` prints every internal event (metadata only) to the
 terminal. See [docs/architecture.md](docs/architecture.md).
+
+### Extra steps on Linux
+
+Experimental: see [Status](#status) for what doesn't work yet.
+
+- Build on x64 Linux (for example Ubuntu 24.04). The package is
+  `dist/Ai-01-<version>-linux-amd64.deb`, about 116 MB.
+- Install, start and remove it:
+
+      sudo apt install ./dist/Ai-01-<version>-linux-amd64.deb
+      ai-01            # or Ai-01 from the app menu
+      sudo apt remove ai-01
+
+- Your settings stay in `~/.config/Ai-01` after `apt remove`. Delete that folder to
+  remove them as well.
+- API keys are stored through the desktop keyring (GNOME Keyring or KWallet).
 
 ### Extra steps on a Mac
 
@@ -299,7 +316,9 @@ Early and experimental.
 - **Windows** is where it has been developed and run.
 - **macOS** support is new and has had little testing. If the build or first run
   fails, please open an issue with the output it prints.
-- **Linux** isn't supported yet.
+- **Linux** isn't supported yet. `npm run dist:linux` builds a `.deb` to try, but on
+  Linux Ai-01 may not be clickable (clicks pass through it), may not stay on top
+  under Wayland, and can't listen yet.
 - Listening on Windows uses the built-in offline speech recognition, which is rough.
   It writes "Ai-01" in odd ways; the ones Ai-01 knows are in `src/core/wake.js`.
 - Small local models sometimes repeat your words back instead of answering. A larger

@@ -3,6 +3,8 @@
   "version": "0.12.0",
   "description": "Ai-01 - a little robot who lives on your desktop, driven by Claude",
   "author": "helloai",
+  "homepage": "https://helloai.com/ai-01",
+  "desktopName": "ai-01.desktop",
   "license": "MIT",
   "private": true,
   "main": "src/main.js",
@@ -14,7 +16,8 @@
     "icon": "node scripts/make-icon.js",
     "stamp": "node scripts/stamp-build.mjs",
     "dist": "node scripts/make-icon.js && node scripts/stamp-build.mjs && electron-builder --win nsis --publish never",
-    "dist:mac": "node scripts/make-icon.js && node scripts/stamp-build.mjs && node scripts/build-mac-helper.js && electron-builder --mac --publish never"
+    "dist:mac": "node scripts/make-icon.js && node scripts/stamp-build.mjs && node scripts/build-mac-helper.js && electron-builder --mac --publish never",
+    "dist:linux": "node scripts/make-icon.js && node scripts/stamp-build.mjs && electron-builder --linux deb --x64 --publish never"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.20.0",
@@ -86,6 +89,24 @@
       "files": [
         "!**/node_modules/onnxruntime-node/bin/napi-v6/{win32,linux}/**"
       ]
+    },
+    "linux": {
+      "target": "deb",
+      "icon": "build/icon.png",
+      "category": "Utility",
+      "executableName": "ai-01",
+      "maintainer": "helloai",
+      "synopsis": "A little robot who lives on your desktop",
+      "description": "Ai-01 walks along the bottom of your screen, talks, and decides what to do on its own, driven by the model you choose.",
+      "artifactName": "Ai-01-${version}-linux-${arch}.${ext}",
+      "files": [
+        "!**/node_modules/onnxruntime-node/bin/napi-v6/{win32,darwin}/**",
+        "!**/node_modules/onnxruntime-node/bin/napi-v6/linux/arm64/**",
+        "!**/node_modules/onnxruntime-node/bin/napi-v6/linux/x64/libonnxruntime_providers_{cuda,tensorrt}.so"
+      ]
+    },
+    "deb": {
+      "packageName": "ai-01"
     },
     "asarUnpack": [
       "**/node_modules/onnxruntime-node/**"
