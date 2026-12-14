@@ -12,6 +12,9 @@ Notable changes to Ai-01. Each release has full notes in
   or talk to it; with Listen on Always it needs its name while quiet. Wake up says how
   many notices went to the list; the timer ends it without a word. It survives a
   restart (`quiet.json`).
+
+## 0.11.0 (2026-12-14)
+
 - **Desk: "open notes".** Add apps, files and folders under Desk in the tray (20 at
   most), name them and tick the ones in use. Type or say "open" and the name: Ai-01
   asks "Open Notes?" with the path in the bubble, and opens it on your click or a yes
