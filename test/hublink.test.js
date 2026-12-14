@@ -178,3 +178,20 @@ test('FND-003: saving the same destination again keeps the offer', async (t) => 
   assert.equal((await link.confirm(o.id)).ok, true);
   assert.equal(A.posts.length, 1);
 });
+
+// S27a verification (#7686, finding 1): the flush on stop lands in the old Hub's position.
+// A live message less than SAVE_DELAY_MS before a switch or a quit is not replayed later.
+for (const [label, leave] of [['switching to B', (link, B) => link.use(dest(B))], ['stopping (quit)', (link) => link.stop()]]) {
+  test(`FND-004: a message A took just before ${label} is in A's saved position`, async (t) => {
+    const A = await fakeHub({ welcome: 500 });
+    const B = await fakeHub({ welcome: 5 });
+    t.after(() => Promise.all([A.close(), B.close()]));
+    const { link, seqs, got, connected } = setup(t);
+    link.use(dest(A));
+    await connected();
+    A.live().send(message(501));
+    await until(() => got.length === 1);
+    leave(link, B);
+    assert.equal(seqs.data[wsUrl(A.url)], 501, "A's position includes the message it handed on");
+  });
+}

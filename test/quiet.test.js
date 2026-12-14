@@ -108,3 +108,29 @@ test('listening while quiet: Always counts as Wake word, and no follow-up window
   assert.deepEqual(heard('hello there', 'off', true), { drop: 'off' });
   assert.deepEqual(Quiet.listenArgs('always', false, 42), { mode: 'always', followUntil: 42 });
 });
+
+// #7685, finding 3: the count for the Wake up line is kept with quiet itself, so a restart
+// in the middle of quiet still says how many notices went to the list.
+test('the listed count: counted while on, kept across a restart, reset by the next start', () => {
+  const c = clock();
+  const q = Quiet.create({ now: c.now });
+  q.list();
+  assert.equal(q.listed(), 0, 'nothing is counted while quiet is off');
+  q.start(60);
+  q.list(); q.list();
+  assert.equal(q.listed(), 2);
+  const again = Quiet.create({ now: c.now, saved: JSON.parse(JSON.stringify(q.data())) });
+  assert.equal(again.listed(), 2, 'after a restart in the middle of quiet');
+  again.list();
+  assert.equal(again.stop(), true);
+  assert.equal(again.listed(), 3, 'still there for the Wake up line after it ends');
+  again.start(30);
+  assert.equal(again.listed(), 0, 'a new quiet starts from nothing');
+  again.list();
+  again.start(null);
+  assert.equal(again.listed(), 1, 'changing the length keeps the count');
+  for (const saved of [{ on: false, until: null, listed: 4 }, { on: true, until: null, listed: -1 }, { on: true, until: null, listed: 'x' }]) {
+    assert.equal(Quiet.create({ now: c.now, saved }).listed(), 0, JSON.stringify(saved));
+  }
+  assert.equal(Quiet.create({ now: c.now, saved: { on: true, until: null } }).listed(), 0, 'a quiet.json from before');
+});

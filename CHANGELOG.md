@@ -11,7 +11,12 @@ Notable changes to Ai-01. Each release has full notes in
   silently to the "While I was away" list. Reminders still come, and you can still type
   or talk to it; with Listen on Always it needs its name while quiet. Wake up says how
   many notices went to the list; the timer ends it without a word. It survives a
-  restart (`quiet.json`).
+  restart (`quiet.json`), and so does the count Wake up gives. While quiet, a
+  reminder's system notification comes without its sound.
+- Fixed: saving new Hub settings could carry the old Hub's held notices, its replay
+  position or a waiting reply offer over to the new Hub. Each Hub keeps its own
+  position (also a message taken just before the switch or before quitting), and a
+  notice or offer from the old Hub is dropped, not told or posted on the new one.
 
 ## 0.11.0 (2026-12-14)
 

@@ -64,7 +64,10 @@ function createLink(opts) {
     const live = () => gen === generation;
     const c = Hub.createHub({
       ...hubOpts, url: d.url, token: d.token, name: 'Ai-01',
-      store: { load: () => ({ seq: seqs.load(hub) }), save: ({ seq }) => { if (live()) seqs.save(hub, seq); } },
+      // Not guarded by live(): the store writes only to its own Hub's position, and the
+      // flush that hub.js stop() does comes after the generation moved on (#7686). A stopped
+      // hub.js saves nothing more: no take, no saveSoon, its timer cancelled.
+      store: { load: () => ({ seq: seqs.load(hub) }), save: ({ seq }) => seqs.save(hub, seq) },
       onState: (s) => { if (live()) onState(s); },
       onMessage: (m, info) => { if (live()) onMessage(m, info); },
       onCaughtUp: (info) => { if (live()) onCaughtUp(info); },

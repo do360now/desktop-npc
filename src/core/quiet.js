@@ -13,6 +13,7 @@
   function create({ now = Date.now, saved } = {}) {
     let on = false;
     let until = null; // ms, or null while on: until woken
+    let listed = 0; // notices listed because of quiet since it started: the Wake up line's count (#7685)
 
     if (saved && typeof saved === 'object' && saved.on === true) {
       if (saved.until === null) on = true;
@@ -20,11 +21,13 @@
         on = true;
         until = saved.until;
       }
+      if (on && Number.isInteger(saved.listed) && saved.listed > 0) listed = saved.listed;
     }
 
     // minutes: one of CHOICES. False for anything else, and nothing changes.
     function start(minutes) {
       if (!CHOICES.includes(minutes)) return false;
+      if (!on) listed = 0; // a new quiet; changing the length keeps the count
       on = true;
       until = minutes === null ? null : now() + minutes * 60 * 1000;
       return true;
@@ -47,8 +50,12 @@
     }
 
     const state = () => ({ on, until });
+    const data = () => ({ on, until, listed }); // quiet.json
     const nextAt = () => (on ? until : null); // when main's timer should call check()
-    return { start, stop, check, state, data: state, nextAt };
+    // A notice went to the list because of quiet. The count stays after quiet ends, for
+    // the Wake up line, until the next start.
+    const list = () => { if (on) listed++; };
+    return { start, stop, check, state, data, nextAt, list, listed: () => listed };
   }
 
   const hhmm = (ms) => {

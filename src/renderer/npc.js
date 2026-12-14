@@ -656,7 +656,8 @@ async function ask({ id, event, after }) {
   }
   const { play, start } = turns.settle(id, result);
   if (hub) {
-    if (play) presentHub(event, result);
+    if (result.error?.code === 'moved') { /* S27a: the Hub or account changed meanwhile: not told on the new one */ }
+    else if (play) presentHub(event, result);
     else if (st.mode === 'active') showNote(event.fallback); // cut short by the user: still say there was something
     if (!st.hub?.shown) endHub(); // nothing on show: put the envelope away
     api.hubDone();
@@ -1003,10 +1004,13 @@ function endReminder() {
 // front, and asks the brain for a one-sentence summary.
 const hubQueue = [];
 let hubbing = false;
+// S27a (#7686, finding 2): bumped when main moves to another Hub or account. A notice from
+// before is not told, not even as the plain fallback line, and its Reply chip goes.
+let hubEpoch = 0;
 
 function queueHub(n) {
   if (!n || typeof n.id !== 'string' || typeof n.room !== 'string' || typeof n.fallback !== 'string') return;
-  hubQueue.push(n);
+  hubQueue.push({ ...n, epoch: hubEpoch });
   if (hubQueue.length > 5) hubQueue.shift();
   deliverHub();
 }
@@ -1020,19 +1024,22 @@ async function deliverHub() {
   try {
     while (hubQueue.length) {
       while (!hubFree()) await sleep(400);
+      // the queue can be emptied while waiting (quiet started, or another Hub): nothing to tell (#7685, finding 1)
       const n = hubQueue.shift();
+      if (!n || n.epoch !== hubEpoch) continue;
       const plan = ++st.plan;
       st.prop = 'envelope'; // S22: it comes holding the message
       st.hub = { room: n.room, shown: false };
       if (!st.controlled) {
         await moveTo(clamp(st.x, 0.08 * window.innerWidth, 0.92 * window.innerWidth), 0);
         // interrupted: try again when free; quiet started meanwhile: it is in the away list, not told later (S27)
-        if (st.mode !== 'active' || plan !== st.plan) { endHub(); if (!st.quiet) hubQueue.unshift(n); continue; }
+        if (st.mode !== 'active' || plan !== st.plan) { endHub(); if (!st.quiet && n.epoch === hubEpoch) hubQueue.unshift(n); continue; }
+        if (n.epoch !== hubEpoch) { endHub(); continue; } // another Hub while walking
       }
       st.dir = 'front';
       if (n.plain) { presentPlainHub(n); continue; } // S25: main's own line, no brain turn
       const start = turns.tick({ kind: 'hub', hub: n.id, room: n.room, fallback: n.fallback });
-      if (!start) { endHub(); if (!st.quiet) hubQueue.unshift(n); continue; }
+      if (!start) { endHub(); if (!st.quiet && n.epoch === hubEpoch) hubQueue.unshift(n); continue; }
       await ask(start);
     }
   } finally {
@@ -1497,6 +1504,17 @@ api.on('hub', queueHub);
 api.on('quiet', onQuiet);
 // S27a (FND-003): main cancelled the post offer because the Hub settings changed. Off the
 // screen, with a note if it was showing; main would refuse a yes to it anyway.
+// S27a (#7686, finding 2): main moved to another Hub or account. The notices still queued
+// were about the old one: dropped. One on show loses its chips (a Reply would go to the new
+// Hub's room of the same name); the words stay until they fade.
+api.on('hub-reset', () => {
+  hubEpoch++;
+  hubQueue.length = 0;
+  if (st.hub?.shown) {
+    if (chipSpeech === speech) setChips([]);
+    endHub();
+  }
+});
 api.on('offer-gone', (gone) => {
   if (offer?.kind !== 'post' || offer.id !== gone?.id) return;
   const showing = offerShowing();

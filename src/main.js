@@ -530,7 +530,7 @@ function deliverReminder(r) {
   if (!present) summon({ auto: true });
   send('reminder', { id: r.id, text: r.text, missed: r.missed });
   if (Notification.isSupported()) {
-    new Notification({ title: r.missed ? 'Ai-01 reminder (while it was switched off)' : 'Ai-01 reminder', body: r.text, silent: false }).show();
+    new Notification({ title: r.missed ? 'Ai-01 reminder (while it was switched off)' : 'Ai-01 reminder', body: r.text, silent: quietOn() }).show(); // quiet: the toast without its sound (#7685; README promise)
   }
 }
 
@@ -1056,7 +1056,7 @@ ipcMain.handle('npc:chat', async (_e, event, body, requestId) => {
   // Nothing else from the page goes with it (no picture, no clipboard).
   if (event?.kind === 'hub') {
     const n = hubNotes.get(String(event.hub));
-    if (!n) return { ok: false, say: '', actions: [], next: 0, error: { code: 'gone' } };
+    if (!n) return { ok: false, say: '', actions: [], next: 0, error: { code: hubMoved.has(String(event.hub)) ? 'moved' : 'gone' } };
     hubNotes.delete(String(event.hub));
     event = { kind: 'hub', room: n.room, from: n.from, text: n.text, count: n.count };
   }
@@ -1537,6 +1537,7 @@ let hubState = { state: 'stopped', code: 'unconfigured' };
 let hubTimer = null;
 const hubAuthors = HubPolicy.createAuthors();
 const hubNotes = new Map(); // id -> { room, from, text, count }: waiting for the overlay to ask about it
+const hubMoved = new Set(); // ids dropped by a Hub or account switch (S27a): not told on the new Hub
 let hubNoteId = 0;
 // S27a (FND-004, FND-003): the connection and what belongs to the hub it talks to: the
 // held notices (gate), the room of the latest notice (where /reply and "tell the room" go,
@@ -1544,7 +1545,8 @@ let hubNoteId = 0;
 const hubLink = HubLink.createLink({
   seqs: {
     load: (key) => (Number.isFinite(hubCfg.seqs[key]) ? hubCfg.seqs[key] : null),
-    save: (key, seq) => { hubCfg.seqs = { ...hubCfg.seqs, [key]: seq }; saveHubCfg(); },
+    // the Hub just saved goes last: the HUB_SEQS_KEPT kept are the ones used most recently (#7686)
+    save: (key, seq) => { const { [key]: _, ...rest } = hubCfg.seqs; hubCfg.seqs = { ...rest, [key]: seq }; saveHubCfg(); },
   },
   onState: setHubState,
   onMessage: onHubMessage,
@@ -1594,6 +1596,8 @@ function normalizeHubSeqs(c) {
   }
   const key = Hub.wsUrl(String(c?.url || '').trim());
   if (key && !(key in seqs) && Number.isFinite(c?.seq)) seqs[key] = c.seq;
+  // the saved Hub's position is never the one dropped: it goes last (#7686)
+  if (key && key in seqs) { const seq = seqs[key]; delete seqs[key]; seqs[key] = seq; }
   return Object.fromEntries(Object.entries(seqs).slice(-HUB_SEQS_KEPT));
 }
 
@@ -1613,9 +1617,14 @@ function startHub() {
 }
 
 // S27a: another hub or account. What the old one handed on and held is not told here.
+// The overlay drops the notices it still queues from the old session (#7686, finding 2);
+// one it is asking the brain about already comes back 'moved' and is not told.
 function hubSessionChanged() {
+  for (const id of hubNotes.keys()) hubMoved.add(id);
+  while (hubMoved.size > 20) hubMoved.delete(hubMoved.values().next().value);
   hubNotes.clear();
   if (hubTimer) { clearTimeout(hubTimer); hubTimer = null; }
+  send('hub-reset');
 }
 
 // S27a (FND-003): the answer waiting for a yes was cancelled because its hub, account or
@@ -1666,7 +1675,7 @@ function onHubMessage(msg, { old, catchUp }) {
     // S27: listed because of quiet counts for the Wake up line, not for the return line,
     // so it is not told a second time when the user later comes back from away
     if (added && catchUp) awayCaught++;
-    else if (added) quietListed++;
+    else if (added) { quiet.list(); quietStore?.save(quiet.data()); } // kept across a restart (#7685)
     bus.emit('hub', { room: msg.room, seq: msg.seq, reason, listed: true });
     return;
   }
@@ -2024,7 +2033,6 @@ ipcMain.on('npc:hub-done', () => pumpHub());
 let quietStore = null;
 let quiet = Quiet.create();
 let quietTimer = null;
-let quietListed = 0; // live notices listed because of quiet since it started: the Wake up line's count
 const quietOn = () => quiet.state().on;
 
 function loadQuiet() {
@@ -2052,9 +2060,7 @@ function setQuiet(choice) {
     if (quiet.stop()) quietChanged('woken');
     return;
   }
-  const was = quietOn();
   if (!quiet.start(choice)) return;
-  if (!was) quietListed = 0;
   hubLink.gate().clear(); // what the gate held is in the away list already: not told later
   if (hubTimer) { clearTimeout(hubTimer); hubTimer = null; }
   quietChanged(null);
@@ -2065,8 +2071,7 @@ function quietChanged(why) {
   armQuietTimer();
   const s = quiet.state();
   console.log(`[quiet] ${s.on ? `on, ${s.until === null ? 'until woken' : `until ${new Date(s.until).toISOString().slice(11, 16)}Z`}` : `off (${why})`}`);
-  const text = s.on ? Quiet.started(s) : Quiet.ended(why, quietListed);
-  if (!s.on) quietListed = 0;
+  const text = s.on ? Quiet.started(s) : Quiet.ended(why, quiet.listed());
   send('quiet', { on: s.on, until: s.until, text });
   refreshTray();
 }
