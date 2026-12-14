@@ -6,9 +6,11 @@
   else root.NpcPixels = factory();
 })(typeof self !== 'undefined' ? self : this, function () {
   // Device pixels per art pixel at full size: Ai-01 is about 1/8 of the monitor
-  // height, and never less than 2 device pixels per art pixel.
+  // height, in whole device pixels per art pixel (at least 1). With the 128x160 art
+  // that is 148 device px up to 1440p/1600p and 296 px from 1800p (cmc, look #7720:
+  // sharp whole steps, no in-between size).
   function basePx(screenHeightDevice, charH) {
-    return Math.max(2, Math.round(screenHeightDevice / 8 / charH));
+    return Math.max(1, Math.round(screenHeightDevice / 8 / charH));
   }
 
   // The drawn scale nearest to `scale` whose art pixel is a whole number of device

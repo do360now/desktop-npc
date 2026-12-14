@@ -342,7 +342,8 @@ Ai-01 is an [Electron](https://www.electronjs.org) app.
 | `src/core/` | Pure logic shared by main and the overlay, tested without Electron: the event bus, turns, presence, status, the activity log, memory notes, the conversation export, the chips under the bubble, and more |
 | `src/voice/` | The voice engines that run in main: Kokoro (download, an English G2P without eSpeak, ONNX Runtime in a utility process) and the speech service |
 | `src/renderer/npc.js` | The body: movement, depth, jumping, animation, the speech bubble, and the controls |
-| `src/sprite.js` | The pixel art, drawn in code |
+| `src/sprite-hd.js` | The full-size 128x160 pixel art, drawn in code |
+| `src/sprite.js` | The sprite API, and the smaller art kept for the tray and menu-bar icons |
 | `mac/listen.swift` | Speech recognition on the Mac |
 | `scripts/mock-brain.mjs` | A pretend brain for tests and demos (`npm run mock-brain`) |
 

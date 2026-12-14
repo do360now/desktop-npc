@@ -3,6 +3,17 @@
 Notable changes to Ai-01. Each release has full notes in
 [docs/release-notes](docs/release-notes).
 
+## Unreleased
+
+- **A new look.** Ai-01 is now drawn at 128x160, after the concept art `Ai-01-a.webp`:
+  a machined gunmetal mecha with the red three-triangle emblem, an `Ai-01` nameplate,
+  bolted silver rails, a CRT visor and a camera scope. It's lit from the upper left,
+  with a rim light so it shows on dark wallpapers. On screen it is 148 device pixels
+  tall from 1080p to 1600p and 296 from 1800p, one art pixel to one (or two) device
+  pixels, so it stays sharp. On 1440p and 1600p monitors that is smaller than before
+  (216 px). It walks at the same pace for its size. The tray and menu-bar icons keep
+  the older, simpler art.
+
 ## 0.11.0 (2026-12-14)
 
 - **Desk: "open notes".** Add apps, files and folders under Desk in the tray (20 at

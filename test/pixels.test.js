@@ -5,17 +5,17 @@ const { CHAR_H } = require('../src/sprite.js');
 
 const whole = (v) => Math.abs(v - Math.round(v)) < 1e-9;
 
-test('basePx is a whole number of at least 2 for common monitors and scales', () => {
+test('basePx is a whole number of at least 1 for common monitors and scales', () => {
   // screen.height is in CSS pixels: the device height is screen.height * dpr
-  for (const h of [900, 1080, 1440, 2160]) {
+  for (const h of [600, 768, 900, 1080, 1200, 1440, 1600, 1800, 2160]) {
     for (const dpr of [1, 1.25, 1.5, 1.75, 2]) {
       const px = P.basePx(Math.round(h / dpr) * dpr, CHAR_H);
-      assert.ok(Number.isInteger(px) && px >= 2, `${h}p @${dpr}: ${px}`);
+      assert.ok(Number.isInteger(px) && px >= 1, `${h}p @${dpr}: ${px}`);
     }
   }
-  assert.equal(P.basePx(1080, CHAR_H), 2); // S20b: 64x80 art, same size on screen as the old 32x40 at 4
-  assert.equal(P.basePx(2160, CHAR_H), 4);
-  assert.equal(P.basePx(600, CHAR_H), 2);
+  // look upgrade (#7720): 128x160 art, sharp whole steps only: 148 px up to 1600p, 296 px from 1800p
+  for (const h of [600, 768, 1080, 1200, 1440, 1600]) assert.equal(P.basePx(h, CHAR_H), 1, `${h}p`);
+  for (const h of [1800, 2160]) assert.equal(P.basePx(h, CHAR_H), 2, `${h}p`);
 });
 
 test('snapScale gives whole device pixels per art pixel at every depth', () => {
