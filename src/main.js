@@ -31,6 +31,7 @@ const Courier = require('./core/courier.js');
 const Desk = require('./core/desk.js');
 const Contacts = require('./core/contacts.js');
 const Mail = require('./mail.js');
+const Email = require('./core/email.js');
 const Quiet = require('./core/quiet.js');
 
 const HOTKEY_SUMMON = 'Control+Alt+N';
@@ -2157,6 +2158,43 @@ ipcMain.handle('mail:test-send', async (e, id) => {
   return { ok: r.ok, say: r.say, state: mailState() };
 });
 ipcMain.handle('mail:test-cancel', (e, id) => fromMailWin(e) && mailTest.cancel(String(id)));
+
+// ---- Drafting an email (E3) ----
+// "email Ann that the build is up", typed or said: the contact is found before any model
+// is called, and the brain that is set writes { subject, body } from her name and the
+// request, addresses removed. The draft is held here, never in the conversation, memory or
+// an export; the overlay hears only "Draft ready for Ann." E4 shows it on a card and binds
+// the approval to it.
+let emailDraft = null; // { contactId, address, subject, body, createdAt }
+let drafting = null; // the AbortController of the draft being written
+
+ipcMain.handle('email:propose', async (e, event) => {
+  if (!fromOverlay(e)) return null;
+  const m = Email.match({ kind: event?.kind, text: event?.text }, contactList.contacts);
+  if (!m) return null; // an ordinary sentence: it goes to the brain as usual
+  if (m.unknown !== undefined) return { say: Email.unknownSay(m.unknown) };
+  if (!mailReady()) return { say: Email.SAY.off };
+  if (!m.what) return { say: Email.SAY.what(m.contact.name) };
+  drafting?.abort(); // one draft at a time: a new request replaces the one being written
+  const controller = new AbortController();
+  drafting = controller;
+  let r;
+  const rt = runtime('main');
+  const started = Date.now();
+  try {
+    r = await brain.draft({ name: m.contact.name, what: m.what }, rt, controller.signal);
+  } catch {
+    r = { ok: false, say: 'Something went wrong, so there is no draft.' };
+  } finally {
+    if (drafting === controller) drafting = null;
+  }
+  emitReply(`draft-${started}`, { kind: 'draft' }, 'main', rt, started, r); // in Activity: which brain, how long; never the text
+  if (r.aborted) return { say: '' };
+  if (!r.ok) return { say: r.say || 'Something went wrong, so there is no draft.' };
+  emailDraft = { contactId: m.contact.id, address: m.contact.address, ...Email.finish(r, mailCfg.fromName), createdAt: Date.now() };
+  console.log(`[email] draft ${m.contact.id}`); // never the text or the address
+  return { say: Email.SAY.ready(m.contact.name) };
+});
 
 // The overlay hands over what the user typed or said: { kind, text }. Main parses it again
 // itself. A contact line gives an echo to show ({ id, op, name, address, to, until }) or

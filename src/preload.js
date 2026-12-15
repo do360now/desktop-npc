@@ -27,6 +27,7 @@ contextBridge.exposeInMainWorld('npc', {
   contactsPropose: (event) => ipcRenderer.invoke('contacts:propose', event), // E1: "add Test, test@example.com" -> an echo, { error } or null
   contactsAnswer: (id) => ipcRenderer.invoke('contacts:answer', id), // E1: the user said yes; an offer id only
   contactsCancel: (id) => ipcRenderer.invoke('contacts:cancel', id),
+  emailPropose: (event) => ipcRenderer.invoke('email:propose', event), // E3: "email Ann that ..." -> { say } or null
   // main -> overlay
   on: (channel, handler) => {
     if (!['summon', 'dismiss', 'talk', 'prefs', 'heard', 'note', 'controls', 'blur', 'reset', 'retry', 'presence', 'look', 'voice-progress', 'voice-status', 'cue', 'stop-talking', 'reminder', 'step-out', 'hub', 'quiet', 'offer-gone', 'hub-reset'].includes(channel)) return;

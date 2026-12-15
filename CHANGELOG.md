@@ -14,6 +14,11 @@ Notable changes to Ai-01. Each release has full notes in
   SSL/TLS or STARTTLS only, certificates always checked; the password encrypted by the
   system in `mail.bin` (refused on Linux without a keyring). A test email to a contact,
   after a confirmation, turns email on. New dependency: nodemailer (MIT-0).
+- **Drafting an email** (no sending yet): "email Clement that the build is up", typed or
+  said. The contact is looked up first; the brain you set writes a subject and a body
+  from the name and your words, with every address removed, no memory notes and no
+  conversation, and the draft stays out of the conversation, memory and exports. The
+  Activity window lists the call as kind "draft".
 - **"Send it" no longer posts to a hub room.** It is kept for approving an email. A
   reply offer still takes "post it", "yes" or a click on Post; "send it" gets "Say 'post
   it' to post that." and the offer stays.

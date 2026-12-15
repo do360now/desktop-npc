@@ -1,4 +1,4 @@
-/* global NpcSprite, NpcPixels, NpcTurns, NpcSpeech, NpcBreaker, NpcFrames, NpcCommands, NpcStatus, NpcAudioFx, NpcChips, NpcCourier, NpcDesk, NpcContacts, NpcQuiet */
+/* global NpcSprite, NpcPixels, NpcTurns, NpcSpeech, NpcBreaker, NpcFrames, NpcCommands, NpcStatus, NpcAudioFx, NpcChips, NpcCourier, NpcDesk, NpcContacts, NpcEmail, NpcQuiet */
 // Ai-01's body: movement, depth, jumping, animation, speech, senses and controls.
 // What it does with the body is decided by the model (see brain.js); this file only
 // carries those decisions out. Depth z runs 0 (front, full size) to 1 (far
@@ -896,6 +896,21 @@ async function proposeContact(event, otherwise) {
   showContactOffer(o);
 }
 
+// E3: "email Ann that the build is up", typed or said: main finds Ann among the contacts and
+// has the brain write the draft; no brain turn starts, and nothing of it enters the
+// conversation. null from main: an ordinary sentence after all, which goes on to otherwise().
+async function proposeEmail(event, otherwise) {
+  if (!NpcEmail.asks(event.text)) { otherwise(); return; }
+  proposing = true;
+  if (event.kind === 'typed') showChip('Writing the email...');
+  let r = null;
+  try { r = await api.emailPropose({ kind: event.kind, text: event.text }); } catch { r = { say: 'Something went wrong, so there is no draft.' }; }
+  proposing = false;
+  if (!r) { otherwise(); return; }
+  if (event.kind === 'typed') inputEl.value = '';
+  if (r.say) say(r.say);
+}
+
 // S28: "quiet for an hour", "wake up", typed or said: main starts or ends quiet mode, and no
 // brain turn starts. Anything else (or main saying no, say quiet ended meanwhile) goes on
 // to otherwise(). Only the Enter handler and 'heard' call this.
@@ -1442,12 +1457,12 @@ window.addEventListener('keydown', (e) => {
       }
       if (text && answersOffer(text)) { inputEl.value = ''; return; } // "yes" to the showing offer (S22, S26)
       if (!text) return;
-      quietWords({ kind: 'typed', text }, () => proposeContact({ kind: 'typed', text }, () => proposeOpen({ kind: 'typed', text }, () => { // S28; E1 contacts; S26: "open notes" for a ticked name; else as before
+      quietWords({ kind: 'typed', text }, () => proposeContact({ kind: 'typed', text }, () => proposeEmail({ kind: 'typed', text }, () => proposeOpen({ kind: 'typed', text }, () => { // S28; E1 contacts; E3 email; S26: "open notes" for a ticked name; else as before
         const command = NpcCommands.parse(text);
         if (command) runCommand(command);
         else if (/^(\/reply\b|@\S)/i.test(text)) proposeTyped(text);
         else sendTyped({ kind: 'typed', text });
-      })));
+      }))));
     } else if (e.key === 'Escape') {
       if (clipOffer) dropClipOffer(); // Esc cancels the preview; the box stays open
       else closeInput();
@@ -1551,7 +1566,7 @@ api.on('heard', (text) => {
   // words can arrive just after it stopped
   if (st.mode !== 'active' || isSpeaking() || now - st.spokeAt < SELF_TAIL) return;
   if (answersOffer(text)) return; // "yes" said to the showing offer (S22, S26)
-  quietWords({ kind: 'heard', text }, () => proposeContact({ kind: 'heard', text }, () => proposeOpen({ kind: 'heard', text }, () => userTurn({ kind: 'heard', text })))); // S28; E1 contacts; S26: "open notes" said
+  quietWords({ kind: 'heard', text }, () => proposeContact({ kind: 'heard', text }, () => proposeEmail({ kind: 'heard', text }, () => proposeOpen({ kind: 'heard', text }, () => userTurn({ kind: 'heard', text }))))); // S28; E1 contacts; E3 email; S26: "open notes" said
 });
 // Push to talk (S15): the microphone is open now (chirp), and it stops talking when pressed.
 api.on('cue', (name) => sfx(name, { cue: true }));
