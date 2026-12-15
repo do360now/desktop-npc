@@ -30,6 +30,7 @@ const HubPolicy = require('./core/hubpolicy.js');
 const Courier = require('./core/courier.js');
 const Desk = require('./core/desk.js');
 const Contacts = require('./core/contacts.js');
+const Mail = require('./mail.js');
 const Quiet = require('./core/quiet.js');
 
 const HOTKEY_SUMMON = 'Control+Alt+N';
@@ -2015,6 +2016,7 @@ function saveContacts(next, what, id) {
   contactStore.save(contactList);
   if (what) console.log(`[contacts] ${what} ${id || ''}`.trim());
   contactsWin?.webContents.send('contacts:changed');
+  mailWin?.webContents.send('mail:changed');
   refreshTray();
 }
 const fromContactsWin = (e) => Boolean(contactsWin) && e.sender === contactsWin.webContents;
@@ -2032,12 +2034,129 @@ function openContacts() {
 
 function emailMenu() {
   return {
-    label: 'Email',
+    label: `Email: ${mailReady() ? 'on' : 'off'}`,
     submenu: [
+      { label: 'Email settings...', click: openMail },
       { label: `Contacts... (${contactList.contacts.length})`, click: openContacts },
     ],
   };
 }
+
+// ---- Email settings and sending (E2) ----
+// The mailbox is the user's own, entered in the Email settings window: mail.json holds the
+// server, login and From (never a password); mail.bin holds the password, encrypted with
+// safeStorage, and only where the system really encrypts it (Mail.passwordStorable).
+// Email is on once every field is filled and a test send passed with those settings.
+let mailCfg = Mail.normalizeSettings({});
+let mailStore = null;
+let mailWin = null;
+const mailPassFile = () => path.join(app.getPath('userData'), 'mail.bin');
+const fromMailWin = (e) => Boolean(mailWin) && e.sender === mailWin.webContents;
+const mailTest = Courier.createConfirm({ prefix: 't', ms: 2 * 60 * 1000, keep: (o) => ({ contactId: String(o.contactId), address: String(o.address), fp: String(o.fp) }) });
+
+function loadMail() {
+  mailStore = jsonStore(path.join(app.getPath('userData'), 'mail.json'), {});
+  mailCfg = Mail.normalizeSettings(mailStore.load());
+}
+function canKeepMailPassword() {
+  let backend;
+  try { backend = process.platform === 'linux' ? safeStorage.getSelectedStorageBackend() : undefined; } catch { backend = undefined; }
+  let available = false;
+  try { available = safeStorage.isEncryptionAvailable(); } catch { available = false; }
+  return Mail.passwordStorable({ available, backend, platform: process.platform });
+}
+function loadMailPassword() {
+  try {
+    if (!canKeepMailPassword() || !fs.existsSync(mailPassFile())) return '';
+    return safeStorage.decryptString(fs.readFileSync(mailPassFile()));
+  } catch {
+    return '';
+  }
+}
+const mailReady = () => Mail.ready(mailCfg, Boolean(loadMailPassword()));
+function saveMail(next) {
+  mailCfg = Mail.normalizeSettings(next);
+  mailStore.save(mailCfg);
+  refreshTray();
+}
+
+// The one way to send: by contact id. The approval rule is the caller's (E4's draft card,
+// the test send below).
+const mailer = Mail.createSender({
+  createTransport: (options) => require('nodemailer').createTransport(options),
+  getSettings: () => mailCfg,
+  getPassword: loadMailPassword,
+  getContacts: () => contactList.contacts,
+  log: (line) => console.log(line), // the class and the contact id only
+});
+
+function openMail() {
+  if (mailWin) return mailWin.focus();
+  mailWin = new BrowserWindow({
+    ...fitted(560, 700), minimizable: false, maximizable: false,
+    title: 'Ai-01 - Email settings', autoHideMenuBar: true,
+    webPreferences: { preload: path.join(__dirname, 'preload.js') },
+  });
+  mailWin.loadFile(path.join(__dirname, 'renderer', 'mail.html'));
+  mailWin.on('closed', () => { mailWin = null; mailTest.cancel(); });
+}
+
+// What the window shows: the settings without any password, whether one is saved, and the
+// contacts to pick a test recipient from.
+function mailState() {
+  const { host, port, mode, login, from, fromName } = mailCfg;
+  return {
+    settings: { host, port, mode, login, from, fromName },
+    hasPassword: Boolean(loadMailPassword()),
+    canKeepPassword: canKeepMailPassword(),
+    ready: mailReady(),
+    contacts: contactList.contacts.map(({ id, name, address }) => ({ id, name, address })),
+  };
+}
+ipcMain.handle('mail:get', (e) => (fromMailWin(e) ? mailState() : null));
+// form: { host, port, mode, login, from, fromName, password ('' keeps the saved one), clearPassword }
+ipcMain.handle('mail:save', (e, form) => {
+  if (!fromMailWin(e) || !form || typeof form !== 'object') return { ok: false, why: 'That cannot be changed from here.' };
+  const next = Mail.normalizeSettings({ ...form, stamp: mailCfg.stamp, verified: mailCfg.verified });
+  if (String(form.host || '').trim() && !next.host) return { ok: false, why: "That server name isn't one I can use (for example smtp.example.com)." };
+  if (String(form.from || '').trim() && !next.from) return { ok: false, why: "That From address isn't one I can use: write it as name@example.com." };
+  if (!['ssl', 'starttls'].includes(form.mode)) return { ok: false, why: 'Choose SSL/TLS or STARTTLS.' };
+  const password = typeof form.password === 'string' ? form.password : '';
+  if (password || form.clearPassword) {
+    if (password && !canKeepMailPassword()) return { ok: false, why: Mail.SAY.noSafeStorage };
+    try {
+      if (password) fs.writeFileSync(mailPassFile(), safeStorage.encryptString(password));
+      else fs.rmSync(mailPassFile(), { force: true });
+    } catch {
+      return { ok: false, why: "I couldn't save the password." };
+    }
+    next.stamp = password ? require('crypto').randomUUID() : ''; // a new password needs a new test send
+  }
+  saveMail(next);
+  console.log('[mail] settings saved'); // nothing more: no server, login or address
+  return { ok: true, state: mailState() };
+});
+// The test send, step 1: what would go where. Nothing is sent yet.
+ipcMain.handle('mail:test-propose', (e, contactId) => {
+  if (!fromMailWin(e)) return { ok: false, why: 'That cannot be done from here.' };
+  if (!Mail.complete(mailCfg) || !loadMailPassword()) return { ok: false, why: 'Fill in every field and save a password first.' };
+  const c = contactList.contacts.find((x) => x.id === String(contactId));
+  if (!c) return { ok: false, why: 'Pick a contact first (add one under Contacts).' };
+  const o = mailTest.propose({ contactId: c.id, address: c.address, fp: Mail.fingerprint(mailCfg) });
+  return { ok: true, id: o.id, name: c.name, address: c.address, subject: Mail.TEST.subject, text: Mail.TEST.text, until: o.until };
+});
+// Step 2: only a click on Send test in that confirmation sends it, through the one send path.
+ipcMain.handle('mail:test-send', async (e, id) => {
+  const o = fromMailWin(e) ? mailTest.take(String(id)) : null;
+  if (!o) return { ok: false, say: "That test isn't waiting any more (cancelled or 2 minutes passed), so nothing was sent." };
+  const c = contactList.contacts.find((x) => x.id === o.contactId);
+  if (!c || c.address !== o.address) return { ok: false, say: 'That contact changed after you asked, so nothing was sent.' };
+  if (Mail.fingerprint(mailCfg) !== o.fp) return { ok: false, say: 'The settings changed after you asked, so nothing was sent.' };
+  const r = await mailer.send({ to: c.id, subject: Mail.TEST.subject, text: Mail.TEST.text });
+  if (r.ok && Mail.fingerprint(mailCfg) === o.fp) saveMail({ ...mailCfg, verified: o.fp }); // email is on with these settings
+  return { ok: r.ok, say: r.say, state: mailState() };
+});
+ipcMain.handle('mail:test-cancel', (e, id) => fromMailWin(e) && mailTest.cancel(String(id)));
 
 // The overlay hands over what the user typed or said: { kind, text }. Main parses it again
 // itself. A contact line gives an echo to show ({ id, op, name, address, to, until }) or
@@ -2308,6 +2427,7 @@ if (DOCTOR_CLI) {
     loadHubCfg();
     loadDesk();
     loadContacts();
+    loadMail();
     loadQuiet();
     warmUpBrains();
     createOverlay();

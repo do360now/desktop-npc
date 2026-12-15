@@ -21,6 +21,7 @@
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.20.0",
+    "nodemailer": "^7.0.13",
     "onnxruntime-node": "1.23.2"
   },
   "devDependencies": {

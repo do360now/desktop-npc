@@ -81,6 +81,13 @@ contextBridge.exposeInMainWorld('npc', {
   contactsRename: (id, name) => ipcRenderer.invoke('contacts:rename', id, name),
   contactsRemove: (id) => ipcRenderer.invoke('contacts:remove', id),
   onContactsChanged: (handler) => ipcRenderer.on('contacts:changed', () => handler()),
+  // the Email settings window (E2): a password goes in, never comes back out
+  mailGet: () => ipcRenderer.invoke('mail:get'),
+  mailSave: (form) => ipcRenderer.invoke('mail:save', form),
+  mailTestPropose: (contactId) => ipcRenderer.invoke('mail:test-propose', contactId),
+  mailTestSend: (id) => ipcRenderer.invoke('mail:test-send', id),
+  mailTestCancel: (id) => ipcRenderer.invoke('mail:test-cancel', id),
+  onMailChanged: (handler) => ipcRenderer.on('mail:changed', () => handler()),
   // Activity window
   activityGet: () => ipcRenderer.invoke('activity:get'),
   // Setup check window

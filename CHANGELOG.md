@@ -10,6 +10,10 @@ Notable changes to Ai-01. Each release has full notes in
   Or tell it: "add Clement, name@example.com", "rename Clement to Clem", "remove Clem
   from contacts": it shows the name and the address and changes the list only on your
   yes. The address is spelled aloud only with a voice on this computer.
+- **Email settings** (tray > Email > Email settings...): your own mailbox over SMTP,
+  SSL/TLS or STARTTLS only, certificates always checked; the password encrypted by the
+  system in `mail.bin` (refused on Linux without a keyring). A test email to a contact,
+  after a confirmation, turns email on. New dependency: nodemailer (MIT-0).
 - **"Send it" no longer posts to a hub room.** It is kept for approving an email. A
   reply offer still takes "post it", "yes" or a click on Post; "send it" gets "Say 'post
   it' to post that." and the offer stays.

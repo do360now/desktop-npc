@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'">
+  <title>Ai-01 - Email settings</title>
+  <style>
+    body { margin: 0; padding: 18px 22px; font: 14px/1.45 "Segoe UI", sans-serif; background: #1b1326; color: #fdf6e3; }
+    h1 { margin: 0 0 4px; font-size: 17px; color: #ffd24a; }
+    p { margin: 0 0 10px; color: #cfc6e6; }
+    ul { list-style: none; margin: 0 0 12px; padding: 0; }
+    li { display: flex; align-items: flex-start; gap: 10px; padding: 8px 0; border-bottom: 1px solid #2b2140; }
+    li input[type=checkbox] { margin-top: 4px; }
+    li .what { flex: 1; min-width: 0; }
+    li .name { font-weight: 600; }
+    li .kind { color: #a79fc0; font-size: 12px; margin-left: 6px; }
+    li .path, li .target { font: 12px Consolas, monospace; color: #9fe7f5; overflow-wrap: anywhere; }
+    li .target { color: #a79fc0; }
+    li .problem { color: #ffb37a; font-size: 12px; }
+    li input[type=text] { box-sizing: border-box; width: 100%; font: inherit; background: #120c1b; color: #fdf6e3; border: 1px solid #4b4570; padding: 2px 6px; }
+    button { font: inherit; font-size: 13px; padding: 3px 10px; background: #3a3358; color: #fdf6e3; border: 1px solid #4b4570; border-radius: 3px; cursor: pointer; }
+    button:hover { background: #4b4570; }
+    .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+    #empty { color: #a79fc0; padding: 6px 0 14px; }
+    #note { color: #ffb37a; min-height: 1.45em; margin-top: 10px; }
+    #count { color: #a79fc0; font-size: 12px; }
+    [hidden] { display: none !important; }
+      label { display: block; margin: 8px 0 2px; color: #cfc6e6; font-size: 13px; }
+    .field { box-sizing: border-box; width: 100%; font: inherit; background: #120c1b; color: #fdf6e3; border: 1px solid #4b4570; padding: 3px 6px; }
+    .modes label { display: inline; margin-right: 14px; color: #fdf6e3; }
+    .short { width: 110px; }
+    .box { border: 1px solid #4b4570; border-radius: 4px; padding: 10px 12px; margin-top: 12px; }
+    #state { font-weight: 600; }
+    #state.on { color: #8fe39a; }
+    #confirm dt { color: #a79fc0; font-size: 12px; }
+    #confirm dd { margin: 0 0 6px; }
+    #confirm .addr { font: 12px Consolas, monospace; color: #9fe7f5; }
+    h2 { font-size: 14px; margin: 0 0 6px; color: #ffd24a; }
+  </style>
+</head>
+<body>
+  <h1>Email settings</h1>
+  <p>Ai-01 sends email from your own mailbox, over an encrypted connection, only to people on your Contacts list, and only after you approve each email. Email is <span id="state">off</span>.</p>
+  <form id="form" autocomplete="off">
+    <label for="host">Outgoing mail server (SMTP)</label>
+    <input class="field" id="host" placeholder="smtp.example.com" spellcheck="false">
+    <label for="port">Port</label>
+    <input class="field short" id="port" type="number" min="1" max="65535">
+    <label>Security</label>
+    <div class="modes">
+      <label><input type="radio" name="mode" value="ssl"> SSL/TLS (usually port 465)</label>
+      <label><input type="radio" name="mode" value="starttls"> STARTTLS (usually port 587)</label>
+    </div>
+    <label for="login">Login (user name)</label>
+    <input class="field" id="login" spellcheck="false">
+    <label for="password">Password</label>
+    <input class="field" id="password" type="password" placeholder="">
+    <div class="row" style="margin-top:4px"><span id="pw-state"></span> <button type="button" id="clear-pw" hidden>Remove the saved password</button></div>
+    <label for="from">From address</label>
+    <input class="field" id="from" placeholder="name@example.com" spellcheck="false">
+    <label for="from-name">From name</label>
+    <input class="field" id="from-name" maxlength="60" spellcheck="false">
+    <div class="row" style="margin-top:12px"><button type="submit">Save</button></div>
+  </form>
+  <div class="box">
+    <h2>Send a test email</h2>
+    <p>Email turns on after a test email goes out with these settings. Pick a contact (add one under Contacts in the tray first).</p>
+    <div class="row"><select id="contact" class="field" style="width:auto;min-width:200px"></select> <button id="test">Send test email...</button></div>
+    <div id="confirm" hidden>
+      <dl>
+        <dt>To</dt><dd><span id="c-name"></span> <span class="addr" id="c-address"></span></dd>
+        <dt>Subject</dt><dd id="c-subject"></dd>
+        <dt>Message</dt><dd id="c-text"></dd>
+      </dl>
+      <div class="row"><button id="send-test">Send test</button> <button id="cancel-test">Cancel</button></div>
+    </div>
+  </div>
+  <p style="margin-top:12px">The settings are kept in <code>mail.json</code> on this computer; the password in <code>mail.bin</code>, encrypted by the system. Neither is sent to Ai-01's brain or to the hub.</p>
+  <div id="note"></div>
+  <script src="mail.js"></script>
+</body>
+</html>
