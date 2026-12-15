@@ -14,7 +14,11 @@ Notable changes to Ai-01. Each release has full notes in
   SSL/TLS or STARTTLS only, certificates always checked; the password encrypted by the
   system in `mail.bin` (refused on Linux without a keyring). A test email to a contact,
   after a confirmation, turns email on. New dependency: nodemailer (MIT-0).
-- **Drafting an email** (no sending yet): "email Clement that the build is up", typed or
+- **Sending an email.** The draft opens on a card beside Ai-01 (to, subject, text) with
+  Send, Don't send and Edit. Only Send, "send it" or "send the email" sends it, once, to
+  the contact it was written for; a plain "yes" never does. An edit writes a new draft
+  that needs its own Send. The card lasts five minutes and goes when Ai-01 is sent away.
+- **Drafting an email**: "email Clement that the build is up", typed or
   said. The contact is looked up first; the brain you set writes a subject and a body
   from the name and your words, with every address removed, no memory notes and no
   conversation, and the draft stays out of the conversation, memory and exports. The

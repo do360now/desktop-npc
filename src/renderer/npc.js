@@ -1,4 +1,4 @@
-/* global NpcSprite, NpcPixels, NpcTurns, NpcSpeech, NpcBreaker, NpcFrames, NpcCommands, NpcStatus, NpcAudioFx, NpcChips, NpcCourier, NpcDesk, NpcContacts, NpcEmail, NpcQuiet */
+/* global NpcSprite, NpcPixels, NpcTurns, NpcSpeech, NpcBreaker, NpcFrames, NpcCommands, NpcStatus, NpcAudioFx, NpcChips, NpcCourier, NpcDesk, NpcContacts, NpcEmail, NpcDrafts, NpcQuiet */
 // Ai-01's body: movement, depth, jumping, animation, speech, senses and controls.
 // What it does with the body is decided by the model (see brain.js); this file only
 // carries those decisions out. Depth z runs 0 (front, full size) to 1 (far
@@ -13,6 +13,7 @@ const $ = (id) => document.getElementById(id);
 const npcEl = $('npc'), canvas = $('sprite'), shadowEl = $('shadow'), talkEl = $('talk');
 const bubbleEl = $('bubble'), askEl = $('ask'), inputEl = $('ask-input'), hintEl = $('hint');
 const askNoteEl = $('ask-note'), statusEl = $('status'), chipsEl = $('chips'), noteEl = $('note');
+const cardEl = $('card'), cardEditEl = $('card-edit'), cardInputEl = $('card-edit-input'), cardSendEl = $('card-send'), cardStateEl = $('card-state');
 const ctx = canvas.getContext('2d');
 
 // Full size: about 1/8 of the monitor height. Sizes are worked out in device pixels
@@ -163,6 +164,7 @@ function update(dt) {
   } else if (st.mode === 'leaving' && !st.target) {
     st.mode = 'hidden';
     hideBubble();
+    closeCard('Not sent (I went away)'); // E4: hiding drops the draft; main drops it too
     if (audioCtx && audioCtx.state === 'running') audioCtx.suspend(); // let the output device sleep while Ai-01 is away
     if (stepping) { stepping = false; api.steppedOut(); } else api.gone();
   }
@@ -308,6 +310,7 @@ function render() {
   const w = talkEl.offsetWidth, h = talkEl.offsetHeight;
   const talkLeft = clamp(st.x - w / 2, 8, Math.max(8, window.innerWidth - w - 8));
   talkEl.style.transform = `translate(${talkLeft}px, ${Math.max(8, top - h)}px)`;
+  if (card) placeCard(ground, top);
   syncChips();
   hintEl.hidden = now > st.hintUntil;
   askNoteEl.hidden = now > st.askNoteUntil;
@@ -901,15 +904,168 @@ async function proposeContact(event, otherwise) {
 // conversation. null from main: an ordinary sentence after all, which goes on to otherwise().
 async function proposeEmail(event, otherwise) {
   if (!NpcEmail.asks(event.text)) { otherwise(); return; }
-  proposing = true;
-  if (event.kind === 'typed') showChip('Writing the email...');
+  proposing = true; // only while main looks the name up; the writing itself holds nothing back
   let r = null;
   try { r = await api.emailPropose({ kind: event.kind, text: event.text }); } catch { r = { say: 'Something went wrong, so there is no draft.' }; }
   proposing = false;
   if (!r) { otherwise(); return; }
   if (event.kind === 'typed') inputEl.value = '';
-  if (r.say) say(r.say);
+  if (r.writing) {
+    closeCard(); // a new request replaces the card; main has dropped that draft already
+    emailNote(`Writing the email to ${r.name}...`);
+  } else if (r.say) say(r.say);
 }
+
+// ---------- E4: the email draft card ----------
+// main holds the draft; the card shows it. Send passes { draftId, revision } and nothing
+// else. The card lives beside the bubble: replies, notices and offers come and go without
+// closing it, and it holds nothing back (hubFree does not look at it).
+let card = null; // { draftId, revision, name, address, subject, body, state, until }
+let cardBusy = false; // a send or a rewrite is under way: the buttons wait
+let cardTimer = 0;
+
+// A line about the email: in the bubble, or as a note when an offer is showing (a new
+// bubble would end it).
+function emailNote(text) {
+  if (!text) return;
+  if (offerShowing()) showNote(text, 8);
+  else say(text);
+}
+
+function showCard(next) {
+  if (!next) { closeCard(); return; }
+  card = next;
+  $('card-name').textContent = next.name;
+  $('card-address').textContent = `<${next.address}>`;
+  $('card-subject').textContent = next.subject;
+  $('card-body').textContent = next.body;
+  cardEl.hidden = st.mode !== 'active';
+  refreshCard();
+  clearTimeout(cardTimer);
+  const id = next.draftId;
+  cardTimer = setTimeout(() => {
+    if (card?.draftId !== id) return;
+    closeCard();
+    showNote('Not sent (no answer in 5 minutes)', 10);
+  }, Math.max(0, next.until - Date.now()));
+}
+
+function refreshCard() {
+  if (!card) return;
+  const writing = card.state === 'writing';
+  cardSendEl.disabled = writing || cardBusy || card.state !== 'open';
+  $('card-drop').disabled = cardBusy && !writing;
+  $('card-edit-btn').disabled = writing || cardBusy;
+  cardStateEl.textContent = writing ? 'Rewriting...' : cardBusy ? 'Sending...' : '';
+}
+
+// The card goes: main is told to drop the draft (unless it is gone already), and a note
+// says why when there is one.
+function closeCard(why, { tellMain = true } = {}) {
+  if (!card) return;
+  const id = card.draftId;
+  card = null;
+  cardBusy = false;
+  clearTimeout(cardTimer);
+  cardEl.hidden = true;
+  cardEditEl.hidden = true;
+  cardInputEl.value = '';
+  if (document.activeElement === cardInputEl) cardInputEl.blur();
+  if (tellMain) api.emailDrop(id);
+  if (why) showNote(why, 8);
+}
+
+// Beside Ai-01: to its right when there is room, else to its left; never off the screen.
+function placeCard(ground, top) {
+  const w = cardEl.offsetWidth || 320, h = cardEl.offsetHeight || 200;
+  const half = CHAR * scaleAt(st.z) * 0.4 + 16; // about half the drawn width, and a gap
+  let x = st.x + half;
+  if (x + w > window.innerWidth - 8) x = st.x - half - w;
+  x = clamp(x, 8, Math.max(8, window.innerWidth - w - 8));
+  const y = clamp(Math.min(ground - h, top), 8, Math.max(8, window.innerHeight - h - 8));
+  cardEl.style.transform = `translate(${x}px, ${y}px)`;
+  cardEl.hidden = st.mode !== 'active';
+}
+
+async function sendCard() {
+  if (!card || cardBusy || card.state !== 'open') return;
+  const { draftId, revision } = card;
+  cardBusy = true;
+  refreshCard();
+  let r;
+  try { r = await api.emailSend({ draftId, revision }); } catch { r = { ok: false, say: 'Something went wrong, so nothing was sent.', gone: true }; }
+  if (card?.draftId !== draftId) return; // replaced meanwhile
+  cardBusy = false;
+  if (r?.gone) closeCard('', { tellMain: false });
+  else if (r?.card) showCard(r.card);
+  else refreshCard();
+  emailNote(r?.say || 'Something went wrong, so nothing was sent.');
+  if (r?.ok) setMood('happy');
+}
+
+function dropCard() {
+  if (!card) return;
+  closeCard('Not sent');
+}
+
+async function editCard(instruction) {
+  if (!card || cardBusy || card.state !== 'open') return;
+  const { draftId, revision } = card;
+  let r;
+  try { r = await api.emailEdit({ draftId, revision, instruction }); } catch { r = { ok: false }; }
+  if (card?.draftId !== draftId) return;
+  if (r?.ok && r.card) { showCard(r.card); return; } // 'Rewriting...' until the new draft comes
+  if (r?.say) emailNote(r.say);
+}
+
+// "send it", "send the email", "don't send it" or an edit phrase, typed or said while the
+// card is open. A bare "yes" is not among them: it never sends an email.
+function cardAnswers(text) {
+  if (!card) return false;
+  const w = NpcDrafts.cardWord(text);
+  if (!w) return false;
+  if (w === 'send') sendCard();
+  else if (w === 'drop') dropCard();
+  else if (w === 'edit') editCard(text);
+  else showNote(NpcDrafts.SEND_HINT, 6);
+  return true;
+}
+
+cardSendEl.addEventListener('click', sendCard);
+$('card-drop').addEventListener('click', dropCard);
+$('card-edit-btn').addEventListener('click', () => {
+  if (!card || cardBusy || card.state !== 'open') return;
+  cardEditEl.hidden = false;
+  api.setKeyboard(true);
+  cardInputEl.focus();
+});
+cardInputEl.addEventListener('keydown', (e) => {
+  e.stopPropagation(); // the card's own box: no walking, no chat
+  if (e.key === 'Enter') {
+    const text = cardInputEl.value.trim();
+    if (!text) return;
+    cardInputEl.value = '';
+    cardEditEl.hidden = true;
+    cardInputEl.blur();
+    editCard(text);
+  } else if (e.key === 'Escape') {
+    cardInputEl.value = '';
+    cardEditEl.hidden = true;
+    cardInputEl.blur();
+  }
+});
+cardInputEl.addEventListener('blur', () => { if (!st.controlled) api.setKeyboard(false); });
+cardEl.addEventListener('mouseenter', () => api.setClickThrough(false));
+cardEl.addEventListener('mouseleave', () => { if (!drag) api.setClickThrough(true); });
+
+api.on('email-card', (r) => {
+  if (r?.card) {
+    if (st.mode !== 'active') { api.emailDrop(r.card.draftId); return; } // went away meanwhile
+    showCard(r.card);
+  } else if (r && card && !r.card) refreshCard();
+  emailNote(r?.say || '');
+});
+api.on('email-gone', () => closeCard('', { tellMain: false }));
 
 // S28: "quiet for an hour", "wake up", typed or said: main starts or ends quiet mode, and no
 // brain turn starts. Anything else (or main saying no, say quiet ended meanwhile) goes on
@@ -1455,6 +1611,7 @@ window.addEventListener('keydown', (e) => {
         sendTyped({ kind: 'typed', text: offer.question, shared: 'clipboard', clip: offer.clip });
         return;
       }
+      if (text && cardAnswers(text)) { inputEl.value = ''; return; } // E4: "send it", "don't send it", an edit, while the card is open
       if (text && answersOffer(text)) { inputEl.value = ''; return; } // "yes" to the showing offer (S22, S26)
       if (!text) return;
       quietWords({ kind: 'typed', text }, () => proposeContact({ kind: 'typed', text }, () => proposeEmail({ kind: 'typed', text }, () => proposeOpen({ kind: 'typed', text }, () => { // S28; E1 contacts; E3 email; S26: "open notes" for a ticked name; else as before
@@ -1565,6 +1722,7 @@ api.on('heard', (text) => {
   // after: the recognizer hands over a phrase only once it has ended, so its own last
   // words can arrive just after it stopped
   if (st.mode !== 'active' || isSpeaking() || now - st.spokeAt < SELF_TAIL) return;
+  if (cardAnswers(text)) return; // E4: "send it" said while the card is open
   if (answersOffer(text)) return; // "yes" said to the showing offer (S22, S26)
   quietWords({ kind: 'heard', text }, () => proposeContact({ kind: 'heard', text }, () => proposeEmail({ kind: 'heard', text }, () => proposeOpen({ kind: 'heard', text }, () => userTurn({ kind: 'heard', text }))))); // S28; E1 contacts; E3 email; S26: "open notes" said
 });

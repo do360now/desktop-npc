@@ -27,10 +27,13 @@ contextBridge.exposeInMainWorld('npc', {
   contactsPropose: (event) => ipcRenderer.invoke('contacts:propose', event), // E1: "add Test, test@example.com" -> an echo, { error } or null
   contactsAnswer: (id) => ipcRenderer.invoke('contacts:answer', id), // E1: the user said yes; an offer id only
   contactsCancel: (id) => ipcRenderer.invoke('contacts:cancel', id),
-  emailPropose: (event) => ipcRenderer.invoke('email:propose', event), // E3: "email Ann that ..." -> { say } or null
+  emailPropose: (event) => ipcRenderer.invoke('email:propose', event), // E3: "email Ann that ..." -> { say }, { writing } or null; the draft comes as 'email-card'
+  emailSend: (approval) => ipcRenderer.invoke('email:send', approval), // E4: { draftId, revision } only, never the text
+  emailDrop: (id) => ipcRenderer.invoke('email:drop', id),
+  emailEdit: (change) => ipcRenderer.invoke('email:edit', change), // E4: { draftId, revision, instruction }
   // main -> overlay
   on: (channel, handler) => {
-    if (!['summon', 'dismiss', 'talk', 'prefs', 'heard', 'note', 'controls', 'blur', 'reset', 'retry', 'presence', 'look', 'voice-progress', 'voice-status', 'cue', 'stop-talking', 'reminder', 'step-out', 'hub', 'quiet', 'offer-gone', 'hub-reset'].includes(channel)) return;
+    if (!['summon', 'dismiss', 'talk', 'prefs', 'heard', 'note', 'controls', 'blur', 'reset', 'retry', 'presence', 'look', 'voice-progress', 'voice-status', 'cue', 'stop-talking', 'reminder', 'step-out', 'hub', 'quiet', 'offer-gone', 'hub-reset', 'email-card', 'email-gone'].includes(channel)) return;
     ipcRenderer.on(`npc:${channel}`, (_e, arg) => handler(arg));
   },
   // Brain settings window

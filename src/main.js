@@ -32,6 +32,7 @@ const Desk = require('./core/desk.js');
 const Contacts = require('./core/contacts.js');
 const Mail = require('./mail.js');
 const Email = require('./core/email.js');
+const Drafts = require('./core/drafts.js');
 const Quiet = require('./core/quiet.js');
 
 const HOTKEY_SUMMON = 'Control+Alt+N';
@@ -1012,6 +1013,7 @@ ipcMain.on('npc:keyboard', (_e, on) => {
 
 ipcMain.on('npc:gone', () => {
   // the walk-away animation finished (or Ai-01 chose to leave)
+  dropDraft(); // E4: hiding Ai-01 drops the email draft; nothing is sent
   // The window stays up, empty and click-through: hiding it is what broke
   // clicking on Ai-01 after it came back.
   present = false;
@@ -1503,7 +1505,7 @@ function setDucked(on) {
   } else if (present && !stepping) reenter();
 }
 
-ipcMain.on('npc:stepped-out', steppedOut);
+ipcMain.on('npc:stepped-out', () => { dropDraft(); steppedOut(); }); // E4: out of sight, the draft is dropped too
 
 // What the note says about the app in front, when the user allowed it; else ''.
 function appContextLine() {
@@ -2159,41 +2161,130 @@ ipcMain.handle('mail:test-send', async (e, id) => {
 });
 ipcMain.handle('mail:test-cancel', (e, id) => fromMailWin(e) && mailTest.cancel(String(id)));
 
-// ---- Drafting an email (E3) ----
+// ---- Drafting an email (E3) and the draft card (E4) ----
 // "email Ann that the build is up", typed or said: the contact is found before any model
 // is called, and the brain that is set writes { subject, body } from her name and the
-// request, addresses removed. The draft is held here, never in the conversation, memory or
-// an export; the overlay hears only "Draft ready for Ann." E4 shows it on a card and binds
-// the approval to it.
-let emailDraft = null; // { contactId, address, subject, body, createdAt }
-let drafting = null; // the AbortController of the draft being written
+// request, addresses removed. The draft is held here (Drafts), never in the conversation,
+// memory or an export. The overlay shows it on a card and never sends its own copy: an
+// approval names the draft and its revision, and main checks both, the five minutes and
+// the contact's address before the one send path is called, once.
+const drafts = Drafts.createDrafts();
+let drafting = null; // the AbortController of the draft being written (one at a time)
+const EDIT_MAX = 500;
 
-ipcMain.handle('email:propose', async (e, event) => {
-  if (!fromOverlay(e)) return null;
-  const m = Email.match({ kind: event?.kind, text: event?.text }, contactList.contacts);
-  if (!m) return null; // an ordinary sentence: it goes to the brain as usual
-  if (m.unknown !== undefined) return { say: Email.unknownSay(m.unknown) };
-  if (!mailReady()) return { say: Email.SAY.off };
-  if (!m.what) return { say: Email.SAY.what(m.contact.name) };
-  drafting?.abort(); // one draft at a time: a new request replaces the one being written
+const cardOf = (d) => (d ? { draftId: d.draftId, revision: d.revision, name: d.name, address: d.address, subject: d.subject, body: d.body, state: d.state, until: d.until } : null);
+
+// Writes with the brain that is set; the result goes to the overlay as 'email-card'.
+async function writeDraft(request) {
+  drafting?.abort();
   const controller = new AbortController();
   drafting = controller;
-  let r;
   const rt = runtime('main');
   const started = Date.now();
+  let r;
   try {
-    r = await brain.draft({ name: m.contact.name, what: m.what }, rt, controller.signal);
+    r = await brain.draft(request, rt, controller.signal);
   } catch {
     r = { ok: false, say: 'Something went wrong, so there is no draft.' };
   } finally {
     if (drafting === controller) drafting = null;
   }
   emitReply(`draft-${started}`, { kind: 'draft' }, 'main', rt, started, r); // in Activity: which brain, how long; never the text
-  if (r.aborted) return { say: '' };
-  if (!r.ok) return { say: r.say || 'Something went wrong, so there is no draft.' };
-  emailDraft = { contactId: m.contact.id, address: m.contact.address, ...Email.finish(r, mailCfg.fromName), createdAt: Date.now() };
-  console.log(`[email] draft ${m.contact.id}`); // never the text or the address
-  return { say: Email.SAY.ready(m.contact.name) };
+  return r;
+}
+function stopDrafting() {
+  drafting?.abort();
+  drafting = null;
+}
+function dropDraft() {
+  stopDrafting();
+  if (drafts.drop()) send('email-gone');
+}
+
+// The overlay hands over what the user typed or said. null: an ordinary sentence, which goes
+// to the brain as usual. { say }: a fixed sentence (not on the list, email off...). { writing }:
+// the draft is being written, and comes as 'email-card'.
+ipcMain.handle('email:propose', (e, event) => {
+  if (!fromOverlay(e)) return null;
+  const m = Email.match({ kind: event?.kind, text: event?.text }, contactList.contacts);
+  if (!m) return null;
+  if (m.unknown !== undefined) return { say: Email.unknownSay(m.unknown) };
+  if (!mailReady()) return { say: Email.SAY.off };
+  if (!m.what) return { say: Email.SAY.what(m.contact.name) };
+  const c = m.contact;
+  drafts.drop(); // a new request replaces the card: the old draft can't be sent from now on
+  (async () => {
+    const r = await writeDraft({ name: c.name, what: m.what });
+    if (r.aborted) return;
+    if (!r.ok) { send('email-card', { say: r.say || 'Something went wrong, so there is no draft.' }); return; }
+    const current = contactList.contacts.find((x) => x.id === c.id);
+    if (!current || current.address !== c.address) { send('email-card', { say: Drafts.NO.contact(c.name) }); return; }
+    const card = drafts.create({ contactId: c.id, address: c.address, name: c.name, ...Email.finish(r, mailCfg.fromName),
+      meta: { what: m.what, raw: { subject: r.subject, body: r.body }, edits: [] } });
+    console.log(`[email] draft ${card.draftId} for ${c.id}`); // never the text or the address
+    send('email-card', { card: cardOf(card), say: Email.SAY.ready(c.name) });
+  })();
+  return { writing: true, name: c.name };
+});
+
+// The approval: { draftId, revision }, from a click on Send or "send it" / "send the email".
+ipcMain.handle('email:send', async (e, approval) => {
+  if (!fromOverlay(e)) return { ok: false, say: Drafts.NO.gone };
+  const id = typeof approval?.draftId === 'string' ? approval.draftId : '';
+  if (!mailReady()) {
+    drafts.drop(id);
+    return { ok: false, say: Email.SAY.off, gone: true };
+  }
+  const a = drafts.approve({ draftId: id, revision: approval?.revision }, contactList.contacts);
+  if (!a.ok) {
+    const still = drafts.pending();
+    return { ok: false, say: a.refused, gone: !still || still.draftId !== id, card: still && still.draftId === id ? cardOf(still) : null };
+  }
+  let r;
+  try {
+    r = await mailer.send({ to: a.draft.contactId, subject: a.draft.subject, text: a.draft.body });
+  } catch {
+    r = { ok: false, say: Mail.SAY.network };
+  } finally {
+    drafts.done(a.draft.draftId); // sent or not, it is gone: never sent twice, never retried by itself
+  }
+  bus.emit('email', { ok: r.ok, class: r.class || 'network' });
+  return { ok: r.ok, say: r.say, gone: true };
+});
+
+ipcMain.handle('email:drop', (e, id) => {
+  if (!fromOverlay(e)) return false;
+  const p = drafts.pending();
+  if (p && p.draftId === String(id) && p.state === 'writing') stopDrafting();
+  return drafts.drop(String(id));
+});
+
+// A change: { draftId, revision, instruction } from Edit on the card or an edit phrase.
+// The new draft comes as 'email-card' and needs its own approval.
+ipcMain.handle('email:edit', (e, change) => {
+  if (!fromOverlay(e)) return { ok: false };
+  const id = typeof change?.draftId === 'string' ? change.draftId : '';
+  const instruction = String(change?.instruction || '').replace(/\s+/g, ' ').trim().slice(0, EDIT_MAX);
+  if (!instruction) return { ok: false, say: 'What should I change?' };
+  const before = drafts.pending();
+  if (!drafts.writing(id, change?.revision)) {
+    return { ok: false, say: before && before.draftId === id ? (before.state === 'writing' ? Drafts.NO.writing : Drafts.NO.stale) : Drafts.NO.gone };
+  }
+  const meta = drafts.meta(id);
+  const edits = [...(meta.edits || []), instruction];
+  (async () => {
+    const r = await writeDraft({ name: before.name, what: meta.what, edits, previous: meta.raw });
+    if (r.aborted) { drafts.unwrite(id); return; }
+    if (!r.ok) {
+      const back = drafts.unwrite(id);
+      send('email-card', { card: cardOf(back), say: r.say || 'Something went wrong, so the draft is as it was.' });
+      return;
+    }
+    const next = drafts.revise(id, Email.finish(r, mailCfg.fromName), { raw: { subject: r.subject, body: r.body }, edits });
+    if (!next) return; // dropped or replaced meanwhile
+    send('email-card', { card: cardOf(next), say: `New draft for ${next.name}.` });
+  })();
+  return { ok: true, card: cardOf(drafts.pending()) };
 });
 
 // The overlay hands over what the user typed or said: { kind, text }. Main parses it again
