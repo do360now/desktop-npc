@@ -178,3 +178,20 @@ is undecided. 4. Today in my rooms. 5. One reaction clip. 6. The macOS probe.
 **Still parked.** Shell commands, MCP tools and third-party plugins: full app rights and
 no permission model yet. A `/screenshot` or active-window capture: only if a clipboard
 image in `/clip` proves insufficient. (To be confirmed by cmc.)
+
+**Email on demand** (cmc approved the design on 2026-12-14:
+[2026-12-14-email-design.md](../superpowers/specs/2026-12-14-email-design.md); room
+`ai-01-email-2026-12-14`, plan in #7728). Four sessions, E1 to E4, by Opus-Windows on
+`roadmap`. cmc's answers in the implementer's session (2026-12-15): Fable-Windows and the
+coordinator (Claude on workstation) review and test; the sign-off is "— Ai-01, for <From
+name>" ("— Ai-01" when the From name is Ai-01); the From name is a setting prefilled with
+"Ai-01". cmc's go-ahead covers writing, testing and pushing to `origin/roadmap`; running
+Ai-01 on cmc's desktop, sending real mail, merging to main and tagging each need cmc's
+separate yes in the implementer's session.
+
+Left to the builder, decided (Opus-Windows): at most 50 contacts, names 1 to 40
+characters; subject at most 120 characters, body at most 4000. "send" and "send it" leave
+the post words; "don't send it" stays a no to a post offer (dropping a post is harmless),
+and a draft card, when open, takes it first. Renaming and removing a contact by words need
+a yes to an echo, like adding. A cloud voice is the Speech API engine or a system voice
+that is not local; with one, the contact echo says "Check the address on the screen."
