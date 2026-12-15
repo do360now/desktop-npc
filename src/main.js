@@ -29,6 +29,7 @@ const HubLink = require('./hublink.js');
 const HubPolicy = require('./core/hubpolicy.js');
 const Courier = require('./core/courier.js');
 const Desk = require('./core/desk.js');
+const Contacts = require('./core/contacts.js');
 const Quiet = require('./core/quiet.js');
 
 const HOTKEY_SUMMON = 'Control+Alt+N';
@@ -269,7 +270,11 @@ function onPhrase(text) {
   // S27: while quiet, Always counts as Wake word and there is no follow-up window
   const listen = Quiet.listenArgs(listenMode, quietOn(), followUntil);
   const verdict = Wake.filter(text, { mode: listen.mode, now: Date.now(), followUntil: listen.followUntil });
-  if (DEBUG_SPEECH) console.log('[heard]', JSON.stringify(text), JSON.stringify(verdict)); // to add mishearings to wake.js
+  // E1: a contact line holds an address: not in the log (its kind and verdict only)
+  if (DEBUG_SPEECH) {
+    const hidden = Contacts.parse({ kind: 'heard', text }) || Contacts.parse({ kind: 'heard', text: verdict.send });
+    console.log('[heard]', hidden ? '(a contact line)' : JSON.stringify(text), hidden ? '' : JSON.stringify(verdict)); // to add mishearings to wake.js
+  }
   if (listenMode === 'ptt') stopListening(); // one phrase per press
   // S28 (#7647 point 13, cmc): on Always, a heard "be quiet" starts quiet only with the name
   const always = verdict.send ? Quiet.heardAlways(verdict.send, { mode: listenMode, quiet: quietOn(), match: Wake.match }) : null;
@@ -967,6 +972,7 @@ function refreshTray() {
     { type: 'separator' },
     hubMenu(),
     deskMenu(),
+    emailMenu(),
     brainMenu(),
     ...brainRetryItem(),
     { label: 'Activity...', click: openActivity },
@@ -1743,6 +1749,7 @@ function offerPost(room, text) {
   const name = Courier.findRoom(room, hubRoomNames());
   if (!name) return { error: hubRoomNames().length ? "Which room? Say or type its name, for example /reply ai-01-roadmap thanks." : "I'm not watching any hub room. Choose some in Hub settings." };
   deskConfirm.cancel(); // S26: one offer at a time, post or open
+  contactConfirm.cancel(); // E1: or a contact
   // S27a: bound to this hub, account and room; checked again at the yes
   const offer = hubLink.offer(name, text);
   if (!offer) return { error: "I'm not connected to a hub. Set it up under Hub settings in my tray menu." };
@@ -1969,6 +1976,7 @@ ipcMain.handle('desk:propose', (e, event) => {
   const entry = Desk.match({ kind: event?.kind, text: event?.text }, desk.entries.filter((x) => !deskProblems.has(x.id)));
   if (!entry) return null;
   hubLink.cancel(); // one offer at a time, post or open
+  contactConfirm.cancel(); // E1: or a contact
   const offer = deskConfirm.propose(entry);
   return { id: offer.id, name: offer.name, kind: offer.kind, path: offer.path, until: offer.until };
 });
@@ -1988,6 +1996,111 @@ ipcMain.handle('desk:open', async (e, id) => {
   return result;
 });
 ipcMain.handle('desk:cancel', (e, id) => fromOverlay(e) && deskConfirm.cancel(String(id)));
+
+// ---- Email contacts (E1) ----
+// The people Ai-01 may mail, in contacts.json in userData (never in the repo). Changed by
+// words ("add Test, test@example.com") on a yes to an echo, or in the Contacts window.
+// Logs carry a contact's id, never its address.
+let contactStore = null;
+let contactList = { contacts: [] };
+let contactsWin = null;
+const contactConfirm = Contacts.createConfirm(); // one contact offer waiting for the user's yes
+
+function loadContacts() {
+  contactStore = jsonStore(path.join(app.getPath('userData'), 'contacts.json'), { contacts: [] });
+  contactList = Contacts.normalize(contactStore.load());
+}
+function saveContacts(next, what, id) {
+  contactList = Contacts.normalize(next);
+  contactStore.save(contactList);
+  if (what) console.log(`[contacts] ${what} ${id || ''}`.trim());
+  contactsWin?.webContents.send('contacts:changed');
+  refreshTray();
+}
+const fromContactsWin = (e) => Boolean(contactsWin) && e.sender === contactsWin.webContents;
+
+function openContacts() {
+  if (contactsWin) return contactsWin.focus();
+  contactsWin = new BrowserWindow({
+    ...fitted(560, 560), minimizable: false, maximizable: false,
+    title: 'Ai-01 - Contacts', autoHideMenuBar: true,
+    webPreferences: { preload: path.join(__dirname, 'preload.js') },
+  });
+  contactsWin.loadFile(path.join(__dirname, 'renderer', 'contacts.html'));
+  contactsWin.on('closed', () => { contactsWin = null; });
+}
+
+function emailMenu() {
+  return {
+    label: 'Email',
+    submenu: [
+      { label: `Contacts... (${contactList.contacts.length})`, click: openContacts },
+    ],
+  };
+}
+
+// The overlay hands over what the user typed or said: { kind, text }. Main parses it again
+// itself. A contact line gives an echo to show ({ id, op, name, address, to, until }) or
+// { error } to say; anything else gives null and goes on as before. A rename or remove of a
+// name that isn't on the list is an ordinary sentence.
+ipcMain.handle('contacts:propose', (e, event) => {
+  if (!fromOverlay(e)) return null;
+  const parsed = Contacts.parse({ kind: event?.kind, text: event?.text });
+  if (!parsed) return null;
+  let what;
+  if (parsed.op === 'add') {
+    const check = Contacts.add(contactList, parsed);
+    if (check.error) return { error: check.error };
+    what = { op: 'add', name: check.contact.name, address: check.contact.address };
+  } else {
+    const c = Contacts.find(parsed.name, contactList.contacts);
+    if (!c) return null;
+    if (parsed.op === 'rename') {
+      const check = Contacts.rename(contactList, c.id, parsed.to);
+      if (check.error) return { error: check.error };
+    }
+    what = { op: parsed.op, contactId: c.id, name: c.name, address: c.address, to: parsed.to };
+  }
+  hubLink.cancel(); // one offer at a time
+  deskConfirm.cancel();
+  const o = contactConfirm.propose(what);
+  return { id: o.id, op: o.op, name: o.name, address: o.address, to: o.to, until: o.until };
+});
+// The yes: only an offer id comes in. Adding a contact never approves a send.
+ipcMain.handle('contacts:answer', (e, id) => {
+  const o = fromOverlay(e) ? contactConfirm.take(String(id)) : null;
+  if (!o) return { ok: false, say: "That one isn't waiting any more (cancelled, replaced or 30 seconds passed), so nothing changed." };
+  const r = Contacts.apply(contactList, o);
+  if (!r.contacts) return { ok: false, say: r.say };
+  const before = new Set(contactList.contacts.map((c) => c.id));
+  saveContacts({ contacts: r.contacts }, o.op === 'add' ? 'added' : o.op === 'rename' ? 'renamed' : 'removed',
+    o.op === 'add' ? r.contacts.find((c) => !before.has(c.id))?.id : o.contactId);
+  return { ok: true, say: r.say };
+});
+ipcMain.handle('contacts:cancel', (e, id) => fromOverlay(e) && contactConfirm.cancel(String(id)));
+
+// The Contacts window: the list with addresses, and add, rename, remove (no echo needed:
+// the window shows what it changes).
+ipcMain.handle('contacts:get', (e) => (fromContactsWin(e) ? { max: Contacts.MAX, contacts: contactList.contacts } : { max: Contacts.MAX, contacts: [] }));
+ipcMain.handle('contacts:add', (e, name, address) => {
+  if (!fromContactsWin(e)) return { ok: false, why: 'That cannot be changed from here.' };
+  const r = Contacts.add(contactList, { name, address });
+  if (r.error) return { ok: false, why: r.error };
+  saveContacts(r, 'added', r.contact.id);
+  return { ok: true };
+});
+ipcMain.handle('contacts:rename', (e, id, name) => {
+  if (!fromContactsWin(e)) return { ok: false, why: 'That cannot be changed from here.' };
+  const r = Contacts.rename(contactList, String(id), name);
+  if (r.error) return { ok: false, why: r.error };
+  saveContacts(r, 'renamed', String(id));
+  return { ok: true };
+});
+ipcMain.handle('contacts:remove', (e, id) => {
+  if (!fromContactsWin(e)) return { ok: false };
+  saveContacts(Contacts.remove(contactList, String(id)), 'removed', String(id));
+  return { ok: true };
+});
 
 function hubMenu() {
   const rooms = Object.keys(hubCfg.rooms).sort();
@@ -2194,6 +2307,7 @@ if (DOCTOR_CLI) {
     loadScreensCfg();
     loadHubCfg();
     loadDesk();
+    loadContacts();
     loadQuiet();
     warmUpBrains();
     createOverlay();

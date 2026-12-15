@@ -4,3 +4,14 @@ build/
 .DS_Store
 .env
 cold-session-prompt.txt
+# Dev profiles (AI01_PROFILE=<dir>) inside the repo, and the files a profile holds that
+# must never be committed: contacts, mail settings, encrypted keys and passwords (E1)
+/profile*/
+/.profile*/
+/test-profile*/
+/*-profile/
+/tmp/
+contacts.json
+mail.json
+mail.bin
+keys.bin

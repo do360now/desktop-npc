@@ -115,7 +115,7 @@ usual profile, to try a first run.
 | Enter, while in control | open the text box |
 | `/look <question>` in the text box | show Ai-01 one camera picture for that question, even with See off; the camera closes straight after |
 | `/clip <question>` in the text box | share your clipboard's text (up to 4,000 characters) for that question; a preview asks first: Enter sends, Esc cancels |
-| `/reply <text>` or `/reply <room> <text>` | answer a watched hub room (the one Ai-01 last told you about, or the one you name). Ai-01 shows the exact text and room first: **Post** or **Cancel** (or say or type "yes" or "no" within 30 seconds) |
+| `/reply <text>` or `/reply <room> <text>` | answer a watched hub room (the one Ai-01 last told you about, or the one you name). Ai-01 shows the exact text and room first: **Post** or **Cancel** (or say or type "yes", "post it" or "no" within 30 seconds; "send it" is kept for email and posts nothing) |
 | Drag Ai-01 | pick it up and drop it |
 | "Remind me in 20 minutes to call Sam" | a reminder (30 seconds to 7 days ahead). When it's due, Ai-01 comes back even if you sent it away or Alive is off, walks to the front holding a little clock, says it, and shows **Snooze 10 min** and **Done** under the bubble; Windows shows a notification too. One that came due while Ai-01 was switched off is delivered when it starts, marked as missed |
 | Copy, under a long answer | put that answer on the clipboard |
@@ -145,6 +145,7 @@ The tray menu (menu bar on a Mac) has the rest:
 | See (camera) | Ai-01 sees you through the camera: a picture goes with everything you say, and with its own thoughts only when the scene has changed (at most one every 5 minutes otherwise). Needs a model that understands images. |
 | Hub | **Off until you set it up.** Hub settings...: your HelloAI Hub's address and token, your names (for mentions) and the rooms to watch. Ai-01 then tells you, walking to the front, when a watched room needs you: you're mentioned or answered, a question is asked to everyone, or a roadmap session posts a handoff (Tell me about handoffs). At most once per room every 10 minutes, batched ("3 new messages"), and not while you're away or in a full-screen app. Each watched room can be muted here, or set to Everything in the window. Saved in `hub.json`. When Ai-01 brings you a message it holds an envelope, with **Open room** (the room's page on the hub, in your browser), **Mute room** and **Reply** under the bubble. Reply by typing, or say "tell the room ..." or "reply to Fable ...": nothing is posted until you confirm it. **While I was away** lists each watched room that had something for you: who wrote last, when, and how many more ("ai-01-roadmap: fable, 14:05, and 2 more"). Click a row to open the room; that clears its count, as does answering the room through Ai-01 (a message that arrives while you answer still counts). The total shows on the Hub line ("Hub: connected, 3 waiting"). The list survives a restart; muting a room removes its row. What a room sent you while Ai-01 was closed, asleep or disconnected is added when it reconnects, without a bubble or a word; when you come back to the desk Ai-01 then says one line, once ("3 notices while you were away, the latest in ai-01-roadmap"). |
 | Desk | **Empty until you add something.** Desk settings...: add the apps, files and folders Ai-01 may open for you (20 at most), give each a name and tick the ones in use; the ticks are also in this menu. Then type or say **open** and the name, for example "open notes" (also "/open notes", "please open notes", "open my notes"): the bubble asks "Open Notes?" with the path, and it opens on your click on Open or a "yes" within 30 seconds. Nothing else in the sentence, or a name that is not ticked, and it is an ordinary message to the brain. See "Privacy and cost" for what it will never open. |
+| Email | **Contacts...** (more in coming versions): the people Ai-01 may email for you, 50 at most, each a name and a plain address (`name@example.com`). Add, rename and remove them in that window, or tell Ai-01: "add Clement, name@example.com" (also "save name@example.com as Clement"), "rename Clement to Clem", "remove Clem from contacts" (or "delete contact Clem"). Ai-01 shows the name and the address and changes the list only on **Yes** or a "yes" within 30 seconds. Aloud it spells the address only with a voice that runs on this computer; with a cloud voice it says "Check the address on the screen." Adding a contact never sends anything. |
 | Brain | Choose the model. The label shows both brains, for example "Brain: qwen3:8b · Idle: same". |
 | Activity... | What Ai-01 has been doing (below). |
 | Check my setup... | See what works and how to fix what doesn't (above). |
@@ -237,6 +238,11 @@ is worse than none.
   seen, so a restart doesn't announce old messages again. `away.json` holds the "While I
   was away" list: per room the sender, the time, why it counted and the numbers of the
   messages still new. It never holds what a message says.
+- **Email contacts**: kept in `contacts.json` on this computer (never in the repo: a
+  test profile inside the clone is in `.gitignore`). A contact is added only by you, in
+  the Contacts window or by a sentence you typed or said, after a yes to what Ai-01
+  shows; a hub message, a model or a reminder cannot add one. A contact sentence never
+  goes to the brain, and the log names a contact by its id (`c1`), never its address.
 - **Desk** ("open notes"): the list is yours, kept in `desk.json` on this computer.
   A path gets into it only through the file dialog of the Desk window, never from what
   a model, a hub message, a reminder, the clipboard or a window title says. Only a

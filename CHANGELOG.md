@@ -5,6 +5,14 @@ Notable changes to Ai-01. Each release has full notes in
 
 ## Unreleased
 
+- **Email contacts** (the first part of email on demand; nothing is sent yet). Tray >
+  Email > Contacts...: the people Ai-01 may email, 50 at most, kept in `contacts.json`.
+  Or tell it: "add Clement, name@example.com", "rename Clement to Clem", "remove Clem
+  from contacts": it shows the name and the address and changes the list only on your
+  yes. The address is spelled aloud only with a voice on this computer.
+- **"Send it" no longer posts to a hub room.** It is kept for approving an email. A
+  reply offer still takes "post it", "yes" or a click on Post; "send it" gets "Say 'post
+  it' to post that." and the offer stays.
 - **Quiet mode.** For a call in a window or a focus block: tray > Quiet > for 30
   minutes, for 1 hour, or until you wake it. Ai-01 sits down, starts nothing by itself
   (no thoughts of its own, no welcome back), makes no sound, and hub notices go

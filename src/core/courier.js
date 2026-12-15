@@ -70,11 +70,17 @@
     return `${who} (via Ai-01): ${String(text).replace(/\s+/g, ' ').trim()}`;
   }
 
-  // "yes" (or "post it", "send it", "go ahead"...) typed or said to a showing offer.
-  const YES = /^(?:yes|yeah|yep|yup|sure|ok|okay|post|post it|send|send it|do it|go ahead|confirm)(?:,? please)?[.!]*$/i;
+  // "yes" (or "post it", "go ahead"...) typed or said to a showing offer. Since E1 "send" and
+  // "send it" are not among them: they belong to an email draft (isSendWord).
+  const YES = /^(?:yes|yeah|yep|yup|sure|ok|okay|post|post it|do it|go ahead|confirm)(?:,? please)?[.!]*$/i;
   const NO = /^(?:no|nope|cancel|don't|do not|stop|never mind|nevermind|don't post( it)?|don't send( it)?)[.!]*$/i;
   const isYes = (text) => YES.test(String(text || '').trim());
   const isNo = (text) => NO.test(String(text || '').trim());
+  // "send it", "send the email": an email's word (E1). Said to a post offer it posts nothing:
+  // the overlay answers with SEND_HINT and the offer stays.
+  const SEND = /^(?:send|send it|send the email|send the mail)(?:,? please)?[.!]*$/i;
+  const isSendWord = (text) => SEND.test(String(text || '').trim());
+  const SEND_HINT = "Say 'post it' to post that.";
 
   // One offer at a time. propose() replaces any earlier one; take() hands it over once, if
   // it is the one asked about and still fresh; anything else gives null.
@@ -118,5 +124,5 @@
     return active && !quiet ? 'note' : 'none';
   }
 
-  return { CONFIRM_MS, MAX_CHARS, findRoom, roomUrl, parseTyped, format, isYes, isNo, createConfirm, hubOutcome };
+  return { CONFIRM_MS, MAX_CHARS, SEND_HINT, findRoom, roomUrl, parseTyped, format, isYes, isNo, isSendWord, createConfirm, hubOutcome };
 });

@@ -24,6 +24,9 @@ contextBridge.exposeInMainWorld('npc', {
   deskPropose: (event) => ipcRenderer.invoke('desk:propose', event), // S26: "open notes" typed or said -> an offer, or null
   deskOpen: (id) => ipcRenderer.invoke('desk:open', id), // S26: the user said yes; an offer id, never a path
   deskCancel: (id) => ipcRenderer.invoke('desk:cancel', id),
+  contactsPropose: (event) => ipcRenderer.invoke('contacts:propose', event), // E1: "add Test, test@example.com" -> an echo, { error } or null
+  contactsAnswer: (id) => ipcRenderer.invoke('contacts:answer', id), // E1: the user said yes; an offer id only
+  contactsCancel: (id) => ipcRenderer.invoke('contacts:cancel', id),
   // main -> overlay
   on: (channel, handler) => {
     if (!['summon', 'dismiss', 'talk', 'prefs', 'heard', 'note', 'controls', 'blur', 'reset', 'retry', 'presence', 'look', 'voice-progress', 'voice-status', 'cue', 'stop-talking', 'reminder', 'step-out', 'hub', 'quiet', 'offer-gone', 'hub-reset'].includes(channel)) return;
@@ -72,6 +75,12 @@ contextBridge.exposeInMainWorld('npc', {
   deskRemove: (id) => ipcRenderer.invoke('desk:remove', id),
   deskTick: (id, on) => ipcRenderer.invoke('desk:tick', id, on),
   onDeskChanged: (handler) => ipcRenderer.on('desk:changed', () => handler()),
+  // the Contacts window (E1)
+  contactsGet: () => ipcRenderer.invoke('contacts:get'),
+  contactsAdd: (name, address) => ipcRenderer.invoke('contacts:add', name, address),
+  contactsRename: (id, name) => ipcRenderer.invoke('contacts:rename', id, name),
+  contactsRemove: (id) => ipcRenderer.invoke('contacts:remove', id),
+  onContactsChanged: (handler) => ipcRenderer.on('contacts:changed', () => handler()),
   // Activity window
   activityGet: () => ipcRenderer.invoke('activity:get'),
   // Setup check window

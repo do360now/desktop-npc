@@ -44,8 +44,8 @@ test('the posted text says who is speaking', () => {
 });
 
 test('yes and no, typed or said', () => {
-  for (const y of ['yes', 'Yes.', 'yeah', 'post it', 'Send it!', 'go ahead', 'ok please', 'okay']) assert.ok(Courier.isYes(y), y);
-  for (const n of ['yes but change it', 'yesterday', 'post it tomorrow', 'no', '']) assert.ok(!Courier.isYes(n), n);
+  for (const y of ['yes', 'Yes.', 'yeah', 'post it', 'go ahead', 'ok please', 'okay']) assert.ok(Courier.isYes(y), y);
+  for (const n of ['yes but change it', 'yesterday', 'post it tomorrow', 'no', '', 'send', 'Send it!', 'send it please', 'send the email']) assert.ok(!Courier.isYes(n), n);
   for (const n of ['no', 'Cancel', "don't post it", 'never mind']) assert.ok(Courier.isNo(n), n);
 });
 
@@ -91,4 +91,15 @@ test('hubOutcome: a summary from before a Hub switch is not told, not even as th
   assert.equal(hubOutcome({ result: ok, play: true, active: true, quiet: false, stale: true }), 'none');
   assert.equal(hubOutcome({ result: ok, play: false, active: true, quiet: false, stale: true }), 'none', 'no fallback note either');
   assert.equal(hubOutcome({ result: ok, play: true, active: true, quiet: false, stale: false }), 'present');
+});
+
+test('E1 "send it" is an email word: it never posts, and a post offer gets a hint', () => {
+  for (const s of ['send', 'send it', 'Send it!', 'send it, please', 'send the email', 'Send the mail.']) {
+    assert.ok(Courier.isSendWord(s), s);
+    assert.ok(!Courier.isYes(s), s);
+    assert.ok(!Courier.isNo(s), s);
+  }
+  for (const s of ['send it tomorrow', 'post it', 'yes', "don't send it", 'send an email to Test', '']) assert.ok(!Courier.isSendWord(s), s);
+  assert.equal(Courier.SEND_HINT, "Say 'post it' to post that.");
+  assert.ok(Courier.isNo("don't send it")); // dropping a post stays harmless
 });

@@ -46,16 +46,21 @@
 
   // ---- yes and no ----
   // "post it" belongs to a post offer and "open it" to an open offer; a plain yes or no
-  // answers whichever is showing. which: 'post' | 'open'. Returns 'yes', 'no' or null.
-  const POST_ONLY = /^(?:post|post it|send|send it)(?:,? please)?[.!]*$|^(?:don't post(?: it)?|don't send(?: it)?)[.!]*$/i;
+  // answers whichever is showing. which: 'post' | 'open' | 'contact' (E1: saving, renaming
+  // or removing an email contact). Returns 'yes', 'no' or null. "send it" answers none of
+  // them (E1): it is an email's word.
+  const POST_ONLY = /^(?:post|post it)(?:,? please)?[.!]*$|^(?:don't post(?: it)?|don't send(?: it)?)[.!]*$/i;
   const OPEN_YES = /^open it(?:,? please)?[.!]*$/i;
   const OPEN_NO = /^don't open(?: it)?[.!]*$/i;
   function answer(text, which) {
     const t = String(text || '').trim();
+    if (Courier.isSendWord(t)) return null;
     if (which === 'open') {
       if (OPEN_YES.test(t)) return 'yes';
       if (OPEN_NO.test(t)) return 'no';
       if (POST_ONLY.test(t)) return null;
+    } else if (which === 'contact') {
+      if (POST_ONLY.test(t) || OPEN_YES.test(t) || OPEN_NO.test(t)) return null;
     } else if (which !== 'post') return null;
     if (Courier.isYes(t)) return 'yes';
     if (Courier.isNo(t)) return 'no';
