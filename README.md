@@ -11,7 +11,7 @@ scripted: an AI model decides when it moves, where it goes, and what it says. Yo
 type to it, talk to it, and let it see you through the camera.
 
 <p align="center">
-  <img src="Ai-01.jpg" alt="The toy robot Ai-01 is modelled on" width="300">
+  <img src="Ai-01-a.webp" alt="The toy robot Ai-01 is modelled on" width="300">
 </p>
 <p align="center">
   <img src="docs/ai-01-sprites.png" alt="Ai-01's pixel-art body: standing, waving, walking, seen from behind, jumping" width="720">
