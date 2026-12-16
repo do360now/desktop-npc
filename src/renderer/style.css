@@ -65,6 +65,7 @@ html, body {
   border: 3px solid #1b1326;
   box-shadow: 4px 4px 0 rgba(27, 19, 38, 0.35);
   white-space: pre;
+  text-align: left;
   user-select: text;
   pointer-events: auto;
 }

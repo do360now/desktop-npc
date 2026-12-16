@@ -503,7 +503,7 @@ function rememberNote(text) {
 
 // ---- private-looking notes and reminders (rsi-ai01): kept only on the user's yes ----
 const PRIVATE_MS = 60000;
-const privateConfirm = Courier.createConfirm({ prefix: 'k', ms: PRIVATE_MS, keep: ({ what, text, at }) => ({ what, text, at }) });
+const privateConfirm = Courier.createConfirm({ prefix: 'k', ms: PRIVATE_MS, keep: ({ what, text, due }) => ({ what, text, due }) }); // due, not at: the confirm stamps its own at
 
 // held: { remember?, reminder? } -> kind, from the reply. An offer for the overlay,
 // { id, what: 'remember' | 'reminder', label, text, at?, until }, or undefined. At most one:
@@ -516,10 +516,10 @@ function offerPrivate(held, result) {
   deskConfirm.cancel(); // one offer at a time, as with posts and opens
   contactConfirm.cancel();
   const text = what === 'reminder' ? result.reminder.text : result.remember;
-  const at = what === 'reminder' ? Date.now() + result.reminder.seconds * 1000 : undefined;
-  const offer = privateConfirm.propose({ what, text, at });
+  const due = what === 'reminder' ? Date.now() + result.reminder.seconds * 1000 : undefined;
+  const offer = privateConfirm.propose({ what, text, due });
   console.log(`[private] held a ${what} for the user's yes`); // never the text itself
-  return { id: offer.id, what, label: Private.LABEL[held[what]], text, at, until: offer.until };
+  return { id: offer.id, what, label: Private.LABEL[held[what]], text, at: due, until: offer.until };
 }
 
 // The yes: the note is kept, or the reminder set for the time it was asked for.
@@ -527,7 +527,7 @@ ipcMain.handle('private:keep', (e, id) => {
   const o = fromOverlay(e) ? privateConfirm.take(String(id)) : null;
   if (!o) return { ok: false, say: "That one isn't waiting any more, so I didn't keep it." };
   if (o.what === 'reminder') {
-    const at = setReminder({ seconds: Math.max(30, Math.round((o.at - Date.now()) / 1000)), text: o.text });
+    const at = setReminder({ seconds: Math.max(30, Math.round((o.due - Date.now()) / 1000)), text: o.text });
     return { ok: Boolean(at), reminderAt: at };
   }
   if (!memory.enabled) return { ok: false, say: 'Memory is off, so I kept nothing.' };
