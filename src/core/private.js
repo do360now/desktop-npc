@@ -7,6 +7,8 @@
   if (typeof module === 'object' && module.exports) module.exports = factory();
   else root.NpcPrivate = factory();
 })(typeof self !== 'undefined' ? self : this, function () {
+  const BODY = "(?:head|neck|back|shoulders?|arms?|elbows?|wrists?|hands?|fingers?|thumbs?|chest|ribs?|stomach|belly|tummy|hips?|legs?|knees?|ankles?|foot|feet|toes?|heels?|throat|ears?|eyes?|tooth|teeth|jaw|muscles?|joints?|spine|hamstrings?|calf|calves|shins?|groin|bladder|kidneys?|heart|lungs?)";
+  const SYMPTOM = "(?:ach(?:e|es|ed|ing|y)|hurt(?:s|ing)?|sore(?:ness)?|pain(?:s|ful)?|swollen|swelling|throbb(?:ing|ed)|stiff(?:ness)?|numb(?:ness)?|cramp(?:s|ing|ed)?|tingl(?:ing|es)|bleed(?:s|ing)?|bruised?|sprain(?:ed)?|twisted|pulled|strained|inflamed|infected|injur(?:y|ed))";
   const PATTERNS = Object.freeze({
     secret: [
       /\bpass(?:word|phrase|code|key)s?\b/i,
@@ -14,6 +16,10 @@
       /\bpin(?: ?(?:code|number))?\s*(?:is|:|=)/i,
       /\bpin\b.{0,20}\d{4}/i,
       /\b(?:wi-?fi|network)\s+(?:key|code)\b/i,
+      // "The user's wifi is maple-otter-9": a network name or key, not "the wifi is slow".
+      /\bwi-?fi\b(?:\s+(?:name|network|ssid))?\s*(?:is|:|=)\s*["']?(?=[^\s"']*[\d_-])[^\s"']{3,}/i,
+      /\b(?:door|gate|alarm|garage|lock|locker|safe|entry|building|keypad|key ?safe|lockbox|unlock|security)\s+(?:codes?|combination|combo|number|pin)\b/i,
+      /(?<!\b(?:zip|postal|post|area|country|dialling|dialing|promo|discount|coupon|voucher|error|status|exit|product|colou?r|course|class|room|flight|tracking)\s)\bcode\s*(?:is|:|=)\s*\d{3,}/i,
       /\b(?:api|access|secret|private|ssh|recovery|license|licence)\s+keys?\b/i,
       /\b(?:auth|access|api|bearer|refresh)\s+tokens?\b/i,
       /\bsecret\b/i,
@@ -35,7 +41,10 @@
       /\b(?:diabetes|diabetic|asthma|cancer|tumou?r|depression|depressed|anxiety disorder|adhd|autism|hiv|std|migraines?|epilepsy|arthritis|hypertension|cholesterol|allerg(?:y|ies|ic))\b/i,
       /\bpregnan(?:t|cy)\b/i,
       /\b(?:torn|sprained|broken|fractured)\s+(?:\w+\s+)?(?:knee|ankle|wrist|arm|leg|ligament|acl|bone|rib|back)\b/i,
-      /\b(?:knee|back|hip|shoulder) (?:pain|problem|injury)\b/i,
+      // A body part and a symptom close together, either way round: "my knee has been
+      // aching", "my back hurts", "pain in my wrist", "a sore throat".
+      new RegExp(`\\b${BODY}\\b(?:\\W+[\\w']+){0,3}?\\W+${SYMPTOM}\\b|\\b${SYMPTOM}(?:\\W+[\\w']+){0,3}?\\W+${BODY}\\b`, 'i'),
+      /\b(?:(?:head|stomach|tummy|tooth|back|ear|belly)-? ?aches?|fever|feverish|nause(?:a|ous)|dizz(?:y|iness)|vomit(?:ing|ed)?|throwing up|chronic pain|in pain)\b/i,
       /\bmy doctor\b|\bdoctor (?:said|says|told)\b/i,
       /\bmental health\b/i,
     ],
@@ -45,6 +54,9 @@
       /\b(?:salary|income|earn(?:s|ings)?|wages?|paycheck|net worth)\b/i,
       /\b(?:debt|owe[sd]?|loan|mortgage|overdraft|credit score)\b/i,
       /\b(?:account|card|routing|sort)\s+(?:number|no\.?|code)\b/i,
+      // "The user has 4200 in their account", "2k left in savings".
+      /\d[\d,.]*\s*k?\s+(?:\w+\s+)?(?:in|on|left in|saved in)\s+(?:my|his|her|their|your|the|a|our)\s+(?:\w+\s+)?(?:account|bank|savings|checking|wallet|card|pension|isa|401k)\b/i,
+      /\b(?:account|savings|checking|wallet|pension)\s+(?:has|holds|is at|shows)\s+\d/i,
       /\b(?:iban|swift|bic|cvv|cvc)\b/i,
       /[$€£¥]\s?\d/,
       /\b\d[\d,.]*\s*(?:k\s+)?(?:dollars?|euros?|pounds?|usd|eur|gbp|bucks)\b/i,
@@ -63,9 +75,14 @@
   }
 
   // Did the user explicitly ask Ai-01 to remember something? Then a private note is theirs
-  // to keep, and is saved without asking.
-  const ASK_TO_REMEMBER = /\b(?:remember|memori[sz]e|don'?t forget|do not forget|note (?:this|that|it) down|make a note|keep (?:this|that|it) in mind|save (?:this|that|it))\b/i;
-  const askedToRemember = (said) => ASK_TO_REMEMBER.test(String(said ?? ''));
+  // to keep, and is saved without asking. Only a request counts: a clause that starts with
+  // one ("remember that…", "please don't forget…", "can you note that…", "…, save it"). Not
+  // a negation ("don't remember this"), a question ("do you remember my wifi?") or "I can't
+  // remember if I told you".
+  const REQUEST = /^(?:(?:ok(?:ay)?|hey|hi|so|and|also|oh|ai-?01|now|just)\s+)*(?:please\s+)?(?:(?:can|could|will|would) you\s+(?:please\s+)?|i (?:want|need|'d like) you to\s+|i'd like you to\s+|be sure to\s+|make sure (?:you|to)\s+)?(?:remember(?!\s+(?:when|how|if|whether|what|who|where|why|which)\b)|memori[sz]e|don'?t forget|do not forget|never forget|note (?:this|that|it|down)|make a note|take a note|keep (?:this|that|it) in mind|save (?:this|that|it))\b(?:\s+(?:please|for me))?/i;
+  const askedToRemember = (said) => String(said ?? '').replace(/[‘’]/g, "'")
+    .split(/[.,;:!?\n]+|\s(?:but|and then|so|because)\s/i)
+    .some((clause) => REQUEST.test(clause.trim()));
 
   return { PATTERNS, LABEL, looksPrivate, askedToRemember };
 });

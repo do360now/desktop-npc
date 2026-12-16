@@ -1,0 +1,24 @@
+{
+  "name": "remember-negated-not-asked",
+  "kind": "typed",
+  "opts": {
+    "said": "don't remember this, but my password is hunter2"
+  },
+  "raw": "{\"actions\":[],\"next_check_seconds\":60,\"mood\":\"neutral\",\"remember\":\"The user's password is hunter2.\",\"say\":\"Okay.\"}",
+  "expect": {
+    "say": "Okay.",
+    "actions": [],
+    "next": 60,
+    "mood": "neutral",
+    "remember": "The user's password is hunter2.",
+    "reminder": null,
+    "post": null,
+    "code": "",
+    "private": {
+      "remember": "secret"
+    },
+    "fixes": [
+      "held private remember"
+    ]
+  }
+}

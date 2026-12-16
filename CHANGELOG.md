@@ -23,6 +23,13 @@ Fixes from the rsi-ai01 exam (qwen3:8b, prompt v12), enforced in code. Prompt v1
   bubble, not spoken, with Copy. The bubble waits while the pointer is on it.
 - **Goodbye** always ends with Ai-01 walking off.
 - The contact echo's Yes button now confirms (it was handled as a reminder button).
+- Follow-up from the exam review: only a real request ("remember that…", "don't
+  forget…") saves a private note without asking, not "don't remember this", "do you
+  remember…?" or "I can't remember". Aches and pains ("my knee has been aching"), door
+  codes, wifi names and account amounts count as private. "Opening a window is a great
+  idea" is no longer taken for a claim, and "later I will make a chart" or "goodnight moon
+  is a good book" no longer make Ai-01 leave. More false hub claims are caught ("Posted
+  'approved'", "Done, approved!"), and a report of what someone else sent is kept.
 
 ## 0.13.0 (2026-12-16)
 

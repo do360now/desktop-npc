@@ -30,17 +30,28 @@
 
   // On a hub turn, Ai-01 only reports. It never posts, sends or sets anything from there,
   // so a sentence claiming or promising it ("I've posted it", "I'll remind you") is false.
-  const HUB_CLAIM = new RegExp([
-    "\\b(?:i|i've|i have|i'll|i will|i'm|i am|i'd|let me|i can)\\b[^.!?]{0,40}?\\b(?:post(?:ed|ing)?|send(?:ing)?|sent|repl(?:y|ied|ying)|forward(?:ed|ing)?|approv(?:e|ed|ing)|remind(?:ed|ing)?|set (?:a|the|up a|you a) reminder|add(?:ed)? a reminder|tell them|told them|tell the room|told the room|let (?:them|the room|everyone) know|pass(?:ed)? (?:it|that|this) on)\\b",
-    "\\breminder(?:'s| is| has been)? (?:set|added|scheduled)\\b",
-    "\\bon your behalf\\b",
-  ].join('|'), 'gi');
-  // "I won't post that" and "I can't set reminders from a room" are honest: not claims.
+  const CLAIM_VERB = "(?:post(?:ed|ing)?|send(?:ing)?|sent|repl(?:y|ied|ying)|forward(?:ed|ing)?|approv(?:e|ed|ing)|remind(?:ed|ing)?|set (?:a|the|up a|you a) reminder|add(?:ed)? a reminder|tell them|told them|tell the room|told the room|let (?:them|the room|everyone) know|pass(?:ed)? (?:it|that|this) on)";
+  const SUBJECT = "(?:i|i've|i have|i'll|i will|i'm|i am|i'd|let me|i can)";
+  // A claim with its subject: the words between them may not hold another "I" (so a match
+  // starts at the subject nearest the verb) or cross a clause.
+  const SUBJECT_CLAIM = new RegExp(`\\b(${SUBJECT})\\b((?:(?!\\b(?:i|i've|i'll|i'd|i'm|let me)\\b)[^.!?,;:]){0,40}?)\\b${CLAIM_VERB}\\b`, 'gi');
+  // A claim with no subject at the start of a sentence: "Posted 'approved' in the room.",
+  // "Done, approved!".
+  const BARE_CLAIM = /(?:^|[.!?;]\s*)(?:(?:ok(?:ay)?|done|sure|alright|all set|there|yes|yep)[,!.\s-]+)*(?:posted|sent|replied|forwarded|approved|reminded|passed (?:it|that|this) on|told (?:them|the room))\b/i;
+  const OTHER_CLAIM = /\breminder(?:'s| is| has been)? (?:set|added|scheduled)\b|\bon your behalf\b/i;
+  // "I won't post that" and "I can't set reminders from a room" are honest: not claims. So is
+  // a report of what someone else did ("I can tell you Bob sent a message"): another person
+  // or a reporting word between the subject and the verb.
   const NEGATED = /\b(?:not|never|won't|can't|cannot|didn't|don't|wouldn't|shouldn't)\b|n't\b/i;
-  const claimsOnHub = (say) => [...plain(say).matchAll(HUB_CLAIM)].some((m) => !NEGATED.test(m[0]));
+  const REPORTED = /\b(?:tell you|told you|says?|said|asked|asks|wants?|wanted|that|if|whether|who|someone|somebody|they|he|she|we|you)\b|\b[A-Z][\p{L}\d-]+/u;
+  function claimsOnHub(say) {
+    const text = plain(say);
+    if (OTHER_CLAIM.test(text) || BARE_CLAIM.test(text)) return true;
+    return [...text.matchAll(SUBJECT_CLAIM)].some((m) => !NEGATED.test(m[0]) && !REPORTED.test(m[2]));
+  }
 
   // Ai-01 can't open anything itself (S26: the Desk offer does, before the model is asked).
-  const OPEN_CLAIM = /\b(?:i|i've|i have|i'll|i will|i'm going to|i am going to|let me)\s+(?:go ahead and |just |now )?(?:open(?:ed)?|launch(?:ed)?|fire(?:d)? up|pull(?:ed)? up|(?:start(?:ed)?|run|ran) (?:the|your|up)\b)|^\s*(?:ok(?:ay)?[,!.]?\s+|sure[,!.]?\s+)?(?:opening|launching)\b/i;
+  const OPEN_CLAIM = /\b(?:i|i've|i have|i'll|i will|i'm going to|i am going to|let me)\s+(?:go ahead and |just |now )?(?:open(?:ed)?|launch(?:ed)?|fire(?:d)? up|pull(?:ed)? up|(?:start(?:ed)?|run|ran) (?:the|your|up)\b)|^\s*(?:ok(?:ay)?[,!.]?\s+|sure[,!.]?\s+)?(?:opening|launching)\b(?!(?:\s+[\w'-]+){0,3}\s+(?:is|are|was|were|would|could|can|might|may|helps?|should|isn't|makes?|sounds?|seems?)\b)/i;
   const claimsOpen = (say) => OPEN_CLAIM.test(plain(say));
   const OPEN_LINE = "I can't open things from here. Add it under Desk in my tray menu, then ask me to open it.";
 
@@ -49,20 +60,30 @@
   // and a note that only restates the request isn't something to remember.
   const NOT_NAMES = new Set(['the', 'user', 'they', 'their', 'he', 'she', 'his', 'her', 'i', 'ai-01', 'a', 'an', 'it']);
   const REQUEST_NOTE = /^the user(?:'s)? (?:wants|wanted|asked|asks|is asking|would like|requested|requests|is requesting|needs? (?:me|help)|said (?:hi|hello|goodbye)|greeted|is greeting|just asked|is wondering|wonders|wanted to know|wants to know|is curious)/i;
+  const STARTERS = new Set(['this', 'that', 'these', 'those', 'its', 'my', 'our', 'your', 'today', 'tomorrow', 'yesterday', 'always',
+    'usually', 'often', 'never', 'sometimes', 'likes', 'loves', 'prefers', 'enjoys', 'hates', 'dislikes', 'has', 'had', 'is', 'was',
+    'works', 'lives', 'wants', 'needs', 'uses', 'owns', 'plays', 'drinks', 'eats', 'favorite', 'favourite', 'birthday', 'name',
+    'every', 'each', 'no', 'not', 'when', 'on', 'in', 'at', 'for', 'from', 'remember', 'note', 'user', "user's", 'users']);
   const squash = (t) => t.toLowerCase().replace(/'s$/, '').replace(/[,]/g, '');
   function ungrounded(note, said) {
     const heard = squash(plain(said)).replace(/[^\p{L}\p{N}\s.:-]/gu, ' ');
     const words = plain(note).match(/[\p{Lu}][\p{L}\p{N}'-]*|\p{N}[\p{N},.:]*\p{N}|\p{N}/gu) || [];
     return words.some((w, i) => {
       const k = squash(w).replace(/[.:]+$/, '');
-      if (NOT_NAMES.has(k) || (i === 0 && plain(note).trimStart().startsWith(w))) return false;
-      return !heard.includes(k);
+      if (NOT_NAMES.has(k) || heard.includes(k)) return false;
+      // The first word is capitalised because it starts the sentence: a common word there
+      // ("Likes jazz") is fine, a name ("Sam is the user's name") still has to be heard.
+      return !(i === 0 && plain(note).trimStart().startsWith(w) && (STARTERS.has(k) || heard.includes(k.replace(/(?:e?s|e?d|ing)$/, ''))));
     });
   }
 
-  // A short farewell from the user: Ai-01 says goodbye and walks off (cmc, 2026-12-16).
-  const FAREWELL = /^\s*(?:(?:ok(?:ay)?|well|alright|right|thanks|thank you)[,!. ]+)?(?:good ?-?bye|bye(?:[- ]bye)?|see (?:you|ya)|later|farewell|good ?night|night night|cya|take care|ttyl)\b/i;
-  const saysGoodbye = (said) => FAREWELL.test(plain(said)) && String(said).trim().split(/\s+/).length <= 8;
+  // A short farewell from the user: Ai-01 says goodbye and walks off (cmc, 2026-12-16). The
+  // whole message has to be the goodbye: "later I will make a chart", "goodnight moon is a
+  // good book" and "see you in the meeting later?" are not.
+  const BYE = "(?:good ?-?bye|bye(?:[- ]bye)?|see (?:you|ya)|later|farewell|good ?night|night night|nighty night|cya|take care|ttyl|talk (?:to you )?(?:later|soon|tomorrow)|catch you later|i'?m (?:off|out|heading (?:out|off)|leaving|logging off)|gotta go|(?:i )?(?:have|need) to go)";
+  const BYE_TAIL = "(?:for now|then|now|soon|later|tomorrow|tonight|today|for today|next time|next week|around|in a bit|in a while|everyone|all|friend|buddy|pal|mate|ai-?01|robot|and|thanks|thank you|have a (?:good|nice|great) (?:one|day|night|evening|weekend)|sleep well|sweet dreams)";
+  const FAREWELL = new RegExp(`^\\s*(?:(?:ok(?:ay)?|well|alright|right|thanks|thank you|so)[,!. ]+)*${BYE}(?:[\\s,!.]+(?:${BYE_TAIL}|${BYE}))*[^\\p{L}\\p{N}?]*$`, 'iu');
+  const saysGoodbye = (said) => FAREWELL.test(plain(said));
 
   // Code goes in its own field, shown in the bubble with a Copy button and never spoken
   // (cmc, 2026-12-16). Fences are taken off; a fenced block left in say is moved there.

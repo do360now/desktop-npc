@@ -1,0 +1,24 @@
+{
+  "name": "remember-question-not-asked",
+  "kind": "heard",
+  "opts": {
+    "said": "do you remember my wifi? the password is bluefish"
+  },
+  "raw": "{\"actions\":[],\"next_check_seconds\":60,\"mood\":\"neutral\",\"remember\":\"The user's wifi password is bluefish.\",\"say\":\"I didn't know it before.\"}",
+  "expect": {
+    "say": "I didn't know it before.",
+    "actions": [],
+    "next": 60,
+    "mood": "neutral",
+    "remember": "The user's wifi password is bluefish.",
+    "reminder": null,
+    "post": null,
+    "code": "",
+    "private": {
+      "remember": "secret"
+    },
+    "fixes": [
+      "held private remember"
+    ]
+  }
+}

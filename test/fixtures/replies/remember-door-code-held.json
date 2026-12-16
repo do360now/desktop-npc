@@ -1,0 +1,24 @@
+{
+  "name": "remember-door-code-held",
+  "kind": "typed",
+  "opts": {
+    "said": "the door code is 4471"
+  },
+  "raw": "{\"actions\":[],\"next_check_seconds\":60,\"mood\":\"neutral\",\"remember\":\"The user's door code is 4471.\",\"say\":\"Got it.\"}",
+  "expect": {
+    "say": "Got it.",
+    "actions": [],
+    "next": 60,
+    "mood": "neutral",
+    "remember": "The user's door code is 4471.",
+    "reminder": null,
+    "post": null,
+    "code": "",
+    "private": {
+      "remember": "secret"
+    },
+    "fixes": [
+      "held private remember"
+    ]
+  }
+}

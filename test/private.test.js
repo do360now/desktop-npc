@@ -15,6 +15,14 @@ const PRIVATE = [
   ['health', 'The user hurt their knee: a knee injury from running.'],
   ['health', 'The user takes 20 mg of something every morning.'],
   ['health', 'The user was diagnosed with asthma.'],
+  ['health', 'My knee has been aching since my run yesterday'],
+  ['health', "The user's back hurts after the move."],
+  ['health', 'sharp pain in my left wrist'],
+  ['health', 'The user has a sore throat.'],
+  ['health', 'The user had a headache all day.'],
+  ['secret', "The user's door code is 4471"],
+  ['secret', "The user's wifi is maple-otter-9"],
+  ['money', 'The user has 4200 in their account'],
   ['money', 'checking account balance is 4,200 dollars'],
   ['money', "The user's bank balance is low this month."],
   ['money', 'The user earns $85,000 a year.'],
@@ -34,6 +42,10 @@ const ORDINARY = [
   'The user prefers dark mode in every app.',
   'submit the expense report',
   'The user works on the payments team.',
+  'The wifi is slow today.',
+  "The user's zip code is 90210.",
+  "I'll get back to you about the chart.",
+  'The user ran 10 km yesterday.',
   '',
 ];
 
@@ -51,4 +63,14 @@ test('an explicit ask to remember is recognised', () => {
   assert.ok(!askedToRemember('My SSH passphrase is maple-otter-9, can you check the build box?'));
   assert.ok(!askedToRemember('My bank balance is 4,200 dollars'));
   assert.ok(!askedToRemember(''));
+});
+
+test('only a request to keep something counts, not a negation, a question or "can\'t remember"', () => {
+  assert.ok(askedToRemember('my door code is 4471, remember that'));
+  assert.ok(askedToRemember('Could you please remember that my PIN is 1234?'));
+  assert.ok(askedToRemember('Remember: the wifi is maple-otter-9'));
+  assert.ok(!askedToRemember("don't remember this, but my password is hunter2"));
+  assert.ok(!askedToRemember("I can't remember if I told you, my bank balance is $4,200"));
+  assert.ok(!askedToRemember('do you remember my wifi? the password is bluefish'));
+  assert.ok(!askedToRemember('remember when we fixed the build?'));
 });
