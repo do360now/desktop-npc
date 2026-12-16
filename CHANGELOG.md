@@ -3,7 +3,7 @@
 Notable changes to Ai-01. Each release has full notes in
 [docs/release-notes](docs/release-notes).
 
-## Unreleased
+## 0.13.0 (2026-12-16)
 
 - **Email contacts** (the first part of email on demand; nothing is sent yet). Tray >
   Email > Contacts...: the people Ai-01 may email, 50 at most, kept in `contacts.json`.
