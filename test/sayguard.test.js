@@ -46,7 +46,7 @@ test('B1: asking in any common way sets it', () => {
 });
 
 test('B1: the answer to Ai-01\'s own question about a reminder counts, over two turns', () => {
-  const asks = ['When should I remind you?', 'Want me to set a reminder for that?', 'Sure. What time should the reminder be?'];
+  const asks = ['When should I remind you?', 'Want me to set a reminder for that?', 'Sure. What time should the reminder be?', 'When would you like to be reminded about the oven, maybe at a set hour?'];
   for (const lastSay of asks) {
     for (const said of ['in 20 minutes', 'yes please', 'sure, at 5 pm', 'ok']) {
       const got = typed("Got it, I'll remind you.", said, { actions: [remind()] }, { lastSay });

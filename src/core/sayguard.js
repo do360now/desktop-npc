@@ -45,7 +45,7 @@
 
   // Ai-01 asked or offered on its last turn: "When should I remind you?", "Want me to set a
   // reminder for that?". The user's answer ("in 20 minutes", "yes please") then counts.
-  const REMIND_WORD = /\b(?:remind(?:er|ers|ing)?|timer|alarm|ping you|nudge you)\b/i;
+  const REMIND_WORD = /\b(?:remind\w*|timers?|alarms?|ping you|nudge you)\b/i;
   const offeredReminder = (lastSay) => sentences(lastSay).some((s) => isQuestion(s) && REMIND_WORD.test(s));
   const YES = /^\s*(?:(?:oh|well|ok(?:ay)?|hmm|um)[,!.\s]+)?(?:yes|yeah|yea|yep|yup|sure|ok(?:ay)?|please|do it|go (?:ahead|for it)|sounds good|that'd be (?:great|good|nice)|that would be (?:great|good|nice)|absolutely|definitely|of course|why not|y|ya|please do|good idea|great|perfect)\b/i;
   const NO = /^\s*(?:(?:oh|well|um|hmm)[,!.\s]+)?(?:no|nah|nope|not (?:now|yet|really)|never ?mind|don't|do not|no thanks|i'm good|it's fine|forget it|skip it)\b/i;
