@@ -13,6 +13,7 @@
 const Anthropic = require('@anthropic-ai/sdk');
 const { ACTION_TYPES, MOODS, LIMITS, parseReply } = require('./reply.js');
 const When = require('./core/when.js');
+const Email = require('./core/email.js');
 const { REASON_TEXT } = require('./core/presence.js');
 const { usageFrom } = require('./core/activity.js');
 
@@ -177,7 +178,8 @@ async function ollamaCapabilities(url, model, signal) {
 }
 
 // Each ask* returns { text, usage: { inTokens, outTokens }, image: bool (a picture was sent) }.
-async function askOllama(rt, text, image, past, signal) {
+// opts (E3, the draft call): { system, schema, hint, name } in place of the reply format.
+async function askOllama(rt, text, image, past, signal, opts = {}) {
   const url = trimUrl(rt.baseUrl);
   let res;
   let sent = false;
@@ -188,9 +190,9 @@ async function askOllama(rt, text, image, past, signal) {
     if (sent) user.images = [image];
     const request = {
       model: rt.model,
-      messages: [{ role: 'system', content: systemPrompt() }, ...past, user],
+      messages: [{ role: 'system', content: opts.system || systemPrompt() }, ...past, user],
       stream: false,
-      format: REPLY_SCHEMA,
+      format: opts.schema || REPLY_SCHEMA,
       keep_alive: '30m',
       options: { temperature: 0.8, num_ctx: 8192 },
     };
@@ -215,7 +217,7 @@ const JSON_HINT = `
 Reply with a single JSON object and nothing else, in exactly this shape:
 {"say": "<what you say, or an empty string>", "actions": [{"type": "move" | "jump" | "wave" | "spin" | "leave" | "remind" | "post", "x": <number>, "depth": <number>, "seconds": <number>, "text": "<what to remind them of or post, or an empty string>", "room": "<the hub room to post to, or an empty string>"}], "next_check_seconds": <number>, "mood": "neutral" | "happy" | "curious" | "sleepy" | "surprised" | "concerned", "remember": "<a short note about the user to keep, or an empty string>"}`;
 
-async function askCompat(rt, text, image, past, signal) {
+async function askCompat(rt, text, image, past, signal, opts = {}) {
   if (!rt.model) throw new BrainError('No model is chosen for this brain yet. Open Brain settings from my tray icon.', 'model');
   const label = rt.id === 'local' ? 'my local model server' : PRESETS[rt.id].label;
   const content = image && rt.vision
@@ -223,7 +225,7 @@ async function askCompat(rt, text, image, past, signal) {
     : text;
   const request = {
     model: rt.model,
-    messages: [{ role: 'system', content: systemPrompt() + JSON_HINT }, ...past, { role: 'user', content }],
+    messages: [{ role: 'system', content: (opts.system || systemPrompt()) + (opts.hint || JSON_HINT) }, ...past, { role: 'user', content }],
   };
   // Reasoning models on a local server (gpt-oss on llama.cpp) think at medium effort by
   // default, which delays every reply. Low effort is a trained mode, so quality holds;
@@ -232,7 +234,7 @@ async function askCompat(rt, text, image, past, signal) {
   const headers = rt.apiKey ? { Authorization: `Bearer ${rt.apiKey}` } : {};
   // Ask for schema-checked JSON first; servers that don't support that get plain JSON mode, then no constraint.
   const formats = [
-    { type: 'json_schema', json_schema: { name: 'ai01_reply', strict: true, schema: REPLY_SCHEMA } },
+    { type: 'json_schema', json_schema: { name: opts.name || 'ai01_reply', strict: true, schema: opts.schema || REPLY_SCHEMA } },
     { type: 'json_object' },
     null,
   ];
@@ -263,7 +265,7 @@ async function askCompat(rt, text, image, past, signal) {
 // ---- Claude ----
 // With no saved key the SDK falls back to its own credential lookup
 // (ANTHROPIC_API_KEY, ANTHROPIC_AUTH_TOKEN, `ant auth login`).
-async function askClaude(rt, text, image, past, signal) {
+async function askClaude(rt, text, image, past, signal, opts = {}) {
   const content = [];
   if (image) content.push({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: image } });
   content.push({ type: 'text', text });
@@ -276,8 +278,8 @@ async function askClaude(rt, text, image, past, signal) {
       max_tokens: 4000,
       betas: ['server-side-fallback-2026-07-01'],
       fallbacks: 'default',
-      system: systemPrompt(),
-      output_config: { effort: 'low', format: { type: 'json_schema', schema: REPLY_SCHEMA } },
+      system: opts.system || systemPrompt(),
+      output_config: { effort: 'low', format: { type: 'json_schema', schema: opts.schema || REPLY_SCHEMA } },
       messages: [...past, { role: 'user', content }],
     }, { signal });
   } catch (error) {
@@ -512,6 +514,46 @@ async function think(event, body, rt, remember = true, signal = undefined) {
   return { ok: true, say, actions, next, mood, remember: keep, reminder, post, usage, image: sentImage };
 }
 
+// ---- drafting an email (E3) ----
+// Its own call: its own short instruction, no memory block, no history, no camera, no
+// actions, and nothing kept afterwards. The request comes as Email.draftPrompt builds it:
+// the contact's name and what to say, with every address replaced by [address].
+const DRAFT_SYSTEM = `You are Ai-01, a small desktop companion, writing an email for your user to someone they know.
+Write a short, friendly, plain-text email: a greeting with the person's first name, then what the user asked you to say, in a few sentences.
+No markdown, no links unless the request gives one, no email addresses, no placeholders like [Your name], and no signature or sign-off at the end: one is added for you.
+The subject is one short line.`;
+const DRAFT_SCHEMA = {
+  type: 'object',
+  properties: { subject: { type: 'string' }, body: { type: 'string' } },
+  required: ['subject', 'body'],
+  additionalProperties: false,
+};
+const DRAFT_HINT = `
+
+Reply with a single JSON object and nothing else, in exactly this shape:
+{"subject": "<one short line>", "body": "<the email text>"}`;
+
+// request: { name, what, edits?, previous? }. Gives { ok: true, subject, body } (without
+// the sign-off: main adds it) or { ok: false, say, error: { code } }.
+async function draft(request, rt, signal = undefined) {
+  const text = Email.stripAddresses(Email.draftPrompt(request)); // twice over: no address leaves
+  let raw;
+  let usage = { inTokens: null, outTokens: null };
+  try {
+    const answer = await ASK[rt.kind](rt, text, null, [], signal, { system: DRAFT_SYSTEM, schema: DRAFT_SCHEMA, hint: DRAFT_HINT, name: 'ai01_email' });
+    raw = answer.text;
+    usage = answer.usage;
+  } catch (error) {
+    if (signal?.aborted) return { ok: false, say: '', aborted: true };
+    if (error instanceof BrainError) return { ok: false, say: error.message, error: { code: error.code } };
+    throw error;
+  }
+  if (signal?.aborted) return { ok: false, say: '', aborted: true };
+  const checked = Email.checkDraft(raw);
+  if (checked.error) return { ok: false, say: checked.error, error: { code: 'scrambled' }, usage };
+  return { ok: true, subject: checked.subject, body: checked.body, usage };
+}
+
 // Can this brain look at pictures? Claude can; an OpenAI-style server when its settings
 // say so; an Ollama model when it reports the vision capability.
 async function canSee(rt) {
@@ -560,4 +602,4 @@ const currentEpoch = () => epoch;
 // A copy of the conversation since the last forget(), oldest first (Export conversation).
 const conversation = () => transcript.map((e) => ({ ...e, reply: { ...e.reply, actions: e.reply.actions.map((a) => ({ ...a })) } }));
 
-module.exports = { hubLine, useHubRooms, think, forget, conversation, useMemory, systemPrompt, canSee, CAMERA_NONE, currentEpoch, warmUp, listModels, ollamaCapabilities, parseRetryAfter, describe, localTime, note, setLocale, setLanguage, PRESETS, PROMPT_VERSION, MAX_EXCHANGES, MAX_TICKS };
+module.exports = { hubLine, useHubRooms, think, draft, forget, conversation, useMemory, systemPrompt, canSee, CAMERA_NONE, currentEpoch, warmUp, listModels, ollamaCapabilities, parseRetryAfter, describe, localTime, note, setLocale, setLanguage, PRESETS, PROMPT_VERSION, MAX_EXCHANGES, MAX_TICKS };

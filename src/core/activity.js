@@ -46,7 +46,7 @@
   // The only fields an entry may have. Anything else handed to add() is dropped, so
   // text can't slip in by accident.
   const FIELDS = ['at', 'kind', 'role', 'provider', 'model', 'ms', 'ok', 'code', 'image', 'clip', 'inTokens', 'outTokens'];
-  const KINDS = ['typed', 'heard', 'tick', 'back', 'hub', 'post']; // post (S22): an answer posted to a hub room, not a brain call
+  const KINDS = ['typed', 'heard', 'tick', 'back', 'hub', 'post', 'draft']; // post (S22): an answer posted to a hub room, not a brain call; draft (E3): an email written by the brain
 
   function clean(raw, now) {
     return {

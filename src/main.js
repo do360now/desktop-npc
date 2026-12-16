@@ -25,9 +25,15 @@ const SpeechApi = require('./voice/speech-api.js');
 const WinCtx = require('./core/winctx.js');
 const { createWindowWatch, helperCommand } = require('./windows.js');
 const Hub = require('./hub.js');
+const HubLink = require('./hublink.js');
 const HubPolicy = require('./core/hubpolicy.js');
 const Courier = require('./core/courier.js');
 const Desk = require('./core/desk.js');
+const Contacts = require('./core/contacts.js');
+const Mail = require('./mail.js');
+const Email = require('./core/email.js');
+const Drafts = require('./core/drafts.js');
+const Quiet = require('./core/quiet.js');
 
 const HOTKEY_SUMMON = 'Control+Alt+N';
 const HOTKEY_TALK = 'Control+Alt+T';
@@ -264,10 +270,21 @@ function noLanguageNote(lang) {
 
 // A recognised phrase, through the listen mode's filter (S15).
 function onPhrase(text) {
-  const verdict = Wake.filter(text, { mode: listenMode, now: Date.now(), followUntil });
-  if (DEBUG_SPEECH) console.log('[heard]', JSON.stringify(text), JSON.stringify(verdict)); // to add mishearings to wake.js
+  // S27: while quiet, Always counts as Wake word and there is no follow-up window
+  const listen = Quiet.listenArgs(listenMode, quietOn(), followUntil);
+  const verdict = Wake.filter(text, { mode: listen.mode, now: Date.now(), followUntil: listen.followUntil });
+  // E1: a contact line holds an address: not in the log (its kind and verdict only)
+  if (DEBUG_SPEECH) {
+    const hidden = Contacts.parse({ kind: 'heard', text }) || Contacts.parse({ kind: 'heard', text: verdict.send });
+    console.log('[heard]', hidden ? '(a contact line)' : JSON.stringify(text), hidden ? '' : JSON.stringify(verdict)); // to add mishearings to wake.js
+  }
   if (listenMode === 'ptt') stopListening(); // one phrase per press
-  if (verdict.send) send('heard', verdict.send);
+  // S28 (#7647 point 13, cmc): on Always, a heard "be quiet" starts quiet only with the name
+  const always = verdict.send ? Quiet.heardAlways(verdict.send, { mode: listenMode, quiet: quietOn(), match: Wake.match }) : null;
+  if (always?.note) send('note', always.note); // nothing starts, and the brain is not asked
+  else if (always?.send) send('heard', always.send);
+  else if (verdict.send) send('heard', verdict.send);
+  else if (verdict.wake && quietOn()) send('note', "I'm being quiet: say my name and the question together.");
   else if (verdict.wake) { followUntil = Wake.followUp(Date.now()); send('note', 'Yes?'); }
 }
 
@@ -466,7 +483,7 @@ function loadMemory() {
   memory.notes = Memory.clean(data.notes);
   brain.useMemory(() => (memory.enabled ? Memory.promptBlock(memory.notes) : ''));
   // S22: the rooms a spoken "tell the room ..." may answer (user turns only; brain.js)
-  brain.useHubRooms(() => (hubConfigured() ? { rooms: hubRoomNames(), last: hubLast } : null));
+  brain.useHubRooms(() => (hubConfigured() ? { rooms: hubRoomNames(), last: hubLink.last() } : null));
 }
 
 function saveMemory() {
@@ -525,7 +542,7 @@ function deliverReminder(r) {
   if (!present) summon({ auto: true });
   send('reminder', { id: r.id, text: r.text, missed: r.missed });
   if (Notification.isSupported()) {
-    new Notification({ title: r.missed ? 'Ai-01 reminder (while it was switched off)' : 'Ai-01 reminder', body: r.text, silent: false }).show();
+    new Notification({ title: r.missed ? 'Ai-01 reminder (while it was switched off)' : 'Ai-01 reminder', body: r.text, silent: quietOn() }).show(); // quiet: the toast without its sound (#7685; README promise)
   }
 }
 
@@ -921,7 +938,7 @@ function reportState() {
   emitState({
     presence: presence.state.state,
     brain: brainHealth.ok ? 'ok' : brainHealth.code || 'error',
-    listen: listenMode, listening: Boolean(listener), camera: prefs.camera, present,
+    listen: listenMode, listening: Boolean(listener), camera: prefs.camera, present, quiet: quietOn(),
   });
 }
 
@@ -933,11 +950,13 @@ function refreshTray() {
     trayHealth = brainHealth.health;
     tray.setImage(trayIcon(traySensing, trayHealth));
   }
+  tray.setToolTip(quietOn() ? `Ai-01 - ${Quiet.label(quiet.state())}` : 'Ai-01');
   const flag = (name) => (item) => { prefs[name] = item.checked; pushPrefs(); };
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: present ? 'Send Ai-01 away' : 'Call Ai-01', accelerator: HOTKEY_SUMMON, click: toggle },
     { label: 'Type to Ai-01', accelerator: HOTKEY_TALK, click: talk },
     { label: 'Look now (one picture)', click: lookNow },
+    quietMenu(),
     { type: 'separator' },
     { label: 'Alive (the model decides what it does)', type: 'checkbox', checked: prefs.alive, click: flag('alive') },
     { label: 'Speak aloud', type: 'checkbox', checked: prefs.voice, click: flag('voice') },
@@ -956,6 +975,7 @@ function refreshTray() {
     { type: 'separator' },
     hubMenu(),
     deskMenu(),
+    emailMenu(),
     brainMenu(),
     ...brainRetryItem(),
     { label: 'Activity...', click: openActivity },
@@ -993,6 +1013,7 @@ ipcMain.on('npc:keyboard', (_e, on) => {
 
 ipcMain.on('npc:gone', () => {
   // the walk-away animation finished (or Ai-01 chose to leave)
+  dropDraft(); // E4: hiding Ai-01 drops the email draft; nothing is sent
   // The window stays up, empty and click-through: hiding it is what broke
   // clicking on Ai-01 after it came back.
   present = false;
@@ -1049,7 +1070,7 @@ ipcMain.handle('npc:chat', async (_e, event, body, requestId) => {
   // Nothing else from the page goes with it (no picture, no clipboard).
   if (event?.kind === 'hub') {
     const n = hubNotes.get(String(event.hub));
-    if (!n) return { ok: false, say: '', actions: [], next: 0, error: { code: 'gone' } };
+    if (!n) return { ok: false, say: '', actions: [], next: 0, error: { code: hubMoved.has(String(event.hub)) ? 'moved' : 'gone' } };
     hubNotes.delete(String(event.hub));
     event = { kind: 'hub', room: n.room, from: n.from, text: n.text, count: n.count };
   }
@@ -1070,7 +1091,7 @@ ipcMain.handle('npc:chat', async (_e, event, body, requestId) => {
     if (result.ok && result.reminder) result.reminderAt = setReminder(result.reminder);
     // likewise only from the user, and never posted from here: the overlay shows the exact
     // text and room with Post and Cancel (S22)
-    if (result.ok && result.post) result.postOffer = offerPost(result.post.room || hubLast, result.post.text);
+    if (result.ok && result.post) result.postOffer = offerPost(result.post.room || hubLink.last(), result.post.text);
     delete result.post;
     delete result.usage; // the overlay doesn't need these
     delete result.image;
@@ -1484,7 +1505,7 @@ function setDucked(on) {
   } else if (present && !stepping) reenter();
 }
 
-ipcMain.on('npc:stepped-out', steppedOut);
+ipcMain.on('npc:stepped-out', () => { dropDraft(); steppedOut(); }); // E4: out of sight, the draft is dropped too
 
 // What the note says about the app in front, when the user allowed it; else ''.
 function appContextLine() {
@@ -1521,18 +1542,34 @@ ipcMain.handle('apps:save', (_e, form) => {
 // kept with the API keys (saveKey('hub', ...)), never logged, never in a report or export.
 // Room text is untrusted: it stays in main (hubNotes) until the brain summarises it, and
 // reply.js lets a hub turn only walk to the front, wave and hop.
-const HUB_DEFAULTS = { enabled: false, url: '', me: 'cmc', handoffs: true, rooms: {}, seq: null };
+// seqs: the replay position per hub (ws:// address -> seq), so one hub's never starts another (S27a)
+const HUB_DEFAULTS = { enabled: false, url: '', me: 'cmc', handoffs: true, rooms: {}, seqs: {} };
+const HUB_SEQS_KEPT = 20;
 let hubCfg = { ...HUB_DEFAULTS };
 let hubStore = null;
-let hub = null;
 let hubState = { state: 'stopped', code: 'unconfigured' };
 let hubTimer = null;
 const hubAuthors = HubPolicy.createAuthors();
-const hubGate = HubPolicy.createGate();
 const hubNotes = new Map(); // id -> { room, from, text, count }: waiting for the overlay to ask about it
+const hubMoved = new Set(); // ids dropped by a Hub or account switch (S27a): not told on the new Hub
 let hubNoteId = 0;
-let hubLast = ''; // the room of the latest notice: where /reply and "tell the room" go (S22)
-const hubConfirm = Courier.createConfirm(); // S22: one answer waiting for the user's yes
+// S27a (FND-004, FND-003): the connection and what belongs to the hub it talks to: the
+// held notices (gate), the room of the latest notice (where /reply and "tell the room" go,
+// S22) and the one answer waiting for the user's yes. hublink.js.
+const hubLink = HubLink.createLink({
+  seqs: {
+    load: (key) => (Number.isFinite(hubCfg.seqs[key]) ? hubCfg.seqs[key] : null),
+    // the Hub just saved goes last: the HUB_SEQS_KEPT kept are the ones used most recently (#7686)
+    save: (key, seq) => { const { [key]: _, ...rest } = hubCfg.seqs; hubCfg.seqs = { ...rest, [key]: seq }; saveHubCfg(); },
+  },
+  onState: setHubState,
+  onMessage: onHubMessage,
+  // byLive: a live message ended the replay and is about to be told itself, so the
+  // return line gives way to it, as to any live notice (the tray count is the sign)
+  onCaughtUp: ({ byLive }) => tellReturn(byLive || hubLink.gate().held() > 0),
+  onOfferGone: hubOfferGone,
+  onSession: hubSessionChanged,
+});
 // "While I was away" (S24): per room, the latest sender and a count; never message text.
 let awayStore = null;
 let away = AwayList.create();
@@ -1561,31 +1598,56 @@ function normalizeHubCfg(c) {
   }
   return {
     enabled: Boolean(c?.enabled), url: String(c?.url || '').trim().slice(0, 300), me: String(c?.me ?? 'cmc').slice(0, 300),
-    handoffs: c?.handoffs !== false, rooms, seq: Number.isFinite(c?.seq) ? c.seq : null,
+    handoffs: c?.handoffs !== false, rooms, seqs: normalizeHubSeqs(c),
   };
+}
+
+// The replay position per hub address. Before S27a there was one seq, for the hub saved with it.
+function normalizeHubSeqs(c) {
+  const seqs = {};
+  for (const [key, seq] of Object.entries(c?.seqs && typeof c.seqs === 'object' ? c.seqs : {})) {
+    if (Hub.wsUrl(key) === key && Number.isFinite(seq)) seqs[key] = seq;
+  }
+  const key = Hub.wsUrl(String(c?.url || '').trim());
+  if (key && !(key in seqs) && Number.isFinite(c?.seq)) seqs[key] = c.seq;
+  // the saved Hub's position is never the one dropped: it goes last (#7686)
+  if (key && key in seqs) { const seq = seqs[key]; delete seqs[key]; seqs[key] = seq; }
+  return Object.fromEntries(Object.entries(seqs).slice(-HUB_SEQS_KEPT));
 }
 
 const saveHubCfg = () => hubStore?.save(hubCfg);
 const hubConfigured = () => Boolean(hubCfg.enabled && Hub.wsUrl(hubCfg.url) && loadKeys().hub);
 const hubPolicyCfg = () => ({ me: hubCfg.me, self: ['Ai-01', hubState.addr].filter(Boolean), handoffs: hubCfg.handoffs, rooms: hubCfg.rooms });
 
+// Connect to the hub in hubCfg, or to none. The old connection flushes into its own hub's
+// position first, and an answer waiting for a yes goes if the hub, account or room changed.
 function startHub() {
-  hub?.stop();
-  hub = null;
   if (!hubConfigured()) {
+    hubLink.use(null);
     setHubState({ state: 'stopped', code: hubCfg.enabled ? 'unconfigured' : 'off' });
     return;
   }
-  hub = Hub.createHub({
-    url: hubCfg.url, token: loadKeys().hub, name: 'Ai-01',
-    store: { load: () => ({ seq: hubCfg.seq }), save: ({ seq }) => { hubCfg.seq = seq; saveHubCfg(); } },
-    onState: setHubState,
-    onMessage: onHubMessage,
-    // byLive: a live message ended the replay and is about to be told itself, so the
-    // return line gives way to it, as to any live notice (the tray count is the sign)
-    onCaughtUp: ({ byLive }) => tellReturn(byLive || hubGate.held() > 0),
-  });
-  hub.start();
+  hubLink.use({ url: hubCfg.url, token: loadKeys().hub, me: hubCfg.me, rooms: hubRoomNames() });
+}
+
+// S27a: another hub or account. What the old one handed on and held is not told here.
+// The overlay drops the notices it still queues from the old session (#7686, finding 2);
+// one held here for the brain comes back 'moved'; one whose summary the brain is already
+// writing has left hubNotes, and the overlay's own epoch drops it (#7697).
+function hubSessionChanged() {
+  for (const id of hubNotes.keys()) hubMoved.add(id);
+  while (hubMoved.size > 20) hubMoved.delete(hubMoved.values().next().value);
+  hubNotes.clear();
+  if (hubTimer) { clearTimeout(hubTimer); hubTimer = null; }
+  send('hub-reset');
+}
+
+// S27a (FND-003): the answer waiting for a yes was cancelled because its hub, account or
+// room changed. The overlay takes it off the screen; a yes after this posts nothing.
+function hubOfferGone(id, why) {
+  if (awayAtOffer?.id === id) awayAtOffer = null;
+  console.log(`[hub] offer ${id} cancelled: the ${why} changed`);
+  send('offer-gone', { id, say: 'Not posted: the Hub settings changed.' });
 }
 
 function setHubState(s) {
@@ -1616,20 +1678,23 @@ async function openHubRoom(name) {
 // away list and nowhere else, whatever their age: no bubble, no speech (S25).
 function onHubMessage(msg, { old, catchUp }) {
   hubAuthors.add(msg.id, msg.from);
+  checkQuiet(); // S27: the end timer may have slept with the machine
   const reason = HubPolicy.reason(msg, hubPolicyCfg(), hubAuthors.get);
-  const where = AwayList.route({ reason, catchUp, old });
+  const where = AwayList.route({ reason, catchUp, old, quiet: quietOn() });
   if (where === 'drop') return; // not for the user, or a live message that claims to be old
-  console.log(`[hub] #${msg.seq} in ${msg.room}: ${reason}${where === 'list' ? ' (catch-up)' : ''}`); // never the text
+  console.log(`[hub] #${msg.seq} in ${msg.room}: ${reason}${where === 'list' ? (catchUp ? ' (catch-up)' : ' (quiet)') : ''}`); // never the text
   // reason() is null for rooms that are muted or not watched, so the list has the gate's filter
   const added = away.add({ room: msg.room, from: msg.from, at: msg.created_at, seq: msg.seq, reason });
   if (added) { saveAway(); refreshTray(); }
   if (where === 'list') {
-    if (added) awayCaught++;
+    // S27: listed because of quiet is not counted for the return line, so it is not told
+    // a second time when the user later comes back from away; Wake up reads the list itself
+    if (added && catchUp) awayCaught++;
     bus.emit('hub', { room: msg.room, seq: msg.seq, reason, listed: true });
     return;
   }
   bus.emit('hub', { room: msg.room, seq: msg.seq, reason, held: true });
-  hubGate.push({ room: msg.room, reason, from: msg.from, text: msg.text, seq: msg.seq });
+  hubLink.gate().push({ room: msg.room, reason, from: msg.from, text: msg.text, seq: msg.seq });
   pumpHub();
 }
 
@@ -1642,7 +1707,7 @@ function onHubMessage(msg, { old, catchUp }) {
 // a reconnect while they sat at the desk, a full-screen app, a return too long ago.
 function tellReturn(liveDue = false) {
   const step = AwayList.returnStep({ returnedAt, caught: awayCaught, told: awayTold }, {
-    now: Date.now(), away: presence.state.state === 'away', blocked: ducked || !overlay, liveDue,
+    now: Date.now(), away: presence.state.state === 'away', blocked: ducked || !overlay || quietOn(), liveDue,
   });
   returnedAt = step.returnedAt;
   awayTold = step.told;
@@ -1651,7 +1716,7 @@ function tellReturn(liveDue = false) {
   if (!row || n < 1) return; // opened in the meantime: nothing left to say
   console.log(`[hub] back: ${n} caught up, latest in ${row.room}`);
   bus.emit('hub', { room: row.room, count: n, returned: true });
-  hubLast = row.room;
+  hubLink.setLast(row.room);
   if (!present) summon({ auto: true });
   // plain: the overlay shows the envelope and says this line as it is, without the brain
   send('hub', { id: `r${++hubNoteId}`, room: row.room, fallback: AwayList.returnText(n, row.room), plain: true });
@@ -1661,13 +1726,14 @@ function tellReturn(liveDue = false) {
 // app is up. A room told about less than 10 minutes ago waits its turn (hubpolicy.js).
 function pumpHub() {
   if (hubTimer) { clearTimeout(hubTimer); hubTimer = null; }
-  const blocked = presence.state.state === 'away' || ducked || !overlay;
+  const blocked = presence.state.state === 'away' || ducked || !overlay || quietOn(); // S27: quiet holds nothing back, it lists
+  const hubGate = hubLink.gate();
   for (const { room, count, item } of hubGate.due(Date.now(), { blocked })) {
     const id = `h${++hubNoteId}`;
     hubNotes.set(id, { room, from: item.from, text: item.text, count });
     if (hubNotes.size > 10) hubNotes.delete(hubNotes.keys().next().value);
     bus.emit('hub', { id, room, count, told: true });
-    hubLast = room;
+    hubLink.setLast(room);
     if (!present) summon({ auto: true });
     // the overlay gets the room and a plain fallback line, never the message text
     const who = String(item.from).split('@')[0].replace(/^guest-/, '');
@@ -1687,33 +1753,13 @@ function offerPost(room, text) {
   const name = Courier.findRoom(room, hubRoomNames());
   if (!name) return { error: hubRoomNames().length ? "Which room? Say or type its name, for example /reply ai-01-roadmap thanks." : "I'm not watching any hub room. Choose some in Hub settings." };
   deskConfirm.cancel(); // S26: one offer at a time, post or open
-  const offer = hubConfirm.propose({ room: name, text: Courier.format(hubCfg.me, String(text).slice(0, Courier.MAX_CHARS)) });
+  contactConfirm.cancel(); // E1: or a contact
+  // S27a: bound to this hub, account and room; checked again at the yes
+  const offer = hubLink.offer(name, text);
+  if (!offer) return { error: "I'm not connected to a hub. Set it up under Hub settings in my tray menu." };
   // what the away list held for the room now: that is what the user is answering (S24)
   awayAtOffer = { id: offer.id, seen: away.seen(name) };
   return { id: offer.id, room: offer.room, text: offer.text, until: offer.until };
-}
-
-// Post a confirmed answer as Ai-01's hub identity. The web UI posts without joining; if
-// this hub wants members, join that one room and try once more.
-async function postToHub(room, text) {
-  const started = Date.now();
-  try {
-    let res;
-    try {
-      res = await hub.request('room.post', { room, text, reply_to: null });
-    } catch (error) {
-      if (!/join|member/i.test(error.message)) throw error;
-      await hub.request('room.join', { room });
-      res = await hub.request('room.post', { room, text, reply_to: null });
-    }
-    console.log(`[hub] posted #${res?.seq ?? '?'} to ${room}`); // never the text
-    bus.emit('hub', { room, seq: Number(res?.seq) || null, posted: true, ok: true, ms: Date.now() - started });
-    return { ok: true };
-  } catch (error) {
-    console.warn(`[hub] post to ${room} failed: ${error.message}`);
-    bus.emit('hub', { room, posted: true, ok: false, code: 'post', ms: Date.now() - started });
-    return { ok: false };
-  }
 }
 
 // The overlay's courier chips and commands. Room names are checked against the settings
@@ -1729,27 +1775,43 @@ ipcMain.handle('hub:act', async (_e, what, room) => {
 });
 // Typed: /reply ..., or @room ... from the Reply chip. null: an ordinary message after all.
 ipcMain.handle('hub:propose', (_e, typed) => {
-  const parsed = Courier.parseTyped(String(typed || ''), hubRoomNames(), hubLast);
+  const parsed = Courier.parseTyped(String(typed || ''), hubRoomNames(), hubLink.last());
   if (!parsed) return null;
   if (parsed.error) return { error: parsed.error };
   return offerPost(parsed.room, parsed.text);
 });
+// The yes. Posted as Ai-01's hub identity, at most once, and only to the hub, account and
+// room it was offered for (S27a, FND-003). The web UI posts without joining; if this hub
+// wants members, hublink.js joins that one room and tries once more.
 ipcMain.handle('hub:post', async (_e, id) => {
-  const offer = hubConfirm.take(String(id));
-  if (!offer) return { ok: false, say: "That one isn't waiting any more (cancelled, replaced or 30 seconds passed), so I didn't post it." };
-  if (!hub || hubState.state !== 'connected') return { ok: false, say: "I couldn't reach the hub, so nothing was posted." };
-  const r = await postToHub(offer.room, offer.text);
+  const r = await hubLink.confirm(String(id));
+  if (r.code === 'gone') return { ok: false, say: "That one isn't waiting any more (cancelled, replaced or 30 seconds passed), so I didn't post it." };
+  if (r.code === 'moved') return { ok: false, say: 'The Hub settings changed after I asked, so nothing was posted.' };
+  // not connected: nothing left the machine (#7698 nit 2: confirm always sends the offer back)
+  if (r.code === 'offline' && !r.error) {
+    console.warn(`[hub] not connected: nothing posted to ${r.offer.room}`);
+    return { ok: false, say: `I couldn't reach the hub, so nothing was posted to ${r.offer.room}.` };
+  }
+  const offer = r.offer;
+  if (r.ok) console.log(`[hub] posted #${r.seq ?? '?'} to ${offer.room}`); // never the text
+  else console.warn(`[hub] post to ${offer.room} failed: ${r.error}`);
+  bus.emit('hub', r.ok ? { room: offer.room, seq: r.seq, posted: true, ok: true, ms: r.ms } : { room: offer.room, posted: true, ok: false, code: r.code, ms: r.ms });
   // An answered room is a seen room, up to what was there when the reply was offered;
   // a message that came in during the 30 seconds still counts.
   if (r.ok && awayAtOffer?.id === offer.id && away.opened(offer.room, awayAtOffer.seen)) { saveAway(); refreshTray(); }
-  return r.ok ? { ok: true, say: `Posted to ${offer.room}.` } : { ok: false, say: `The hub didn't take it, so nothing was posted to ${offer.room}.` };
+  // S27b (FND-011): an unanswered post may be in the room. The room stays unread, and the
+  // user is offered the room to look at; nothing is sent again by itself.
+  if (r.ok) return { ok: true, say: `Posted to ${offer.room}.` };
+  if (r.code === 'unknown') return { ok: false, unknown: true, room: offer.room, say: `I don't know if it reached ${offer.room}: the hub didn't confirm it. Open the room to check before you send it again.` };
+  if (r.code === 'refused') return { ok: false, say: `The hub refused it, so nothing was posted to ${offer.room}.` };
+  return { ok: false, say: `I couldn't reach the hub, so nothing was posted to ${offer.room}.` };
 });
-ipcMain.handle('hub:cancel', (_e, id) => hubConfirm.cancel(String(id)));
+ipcMain.handle('hub:cancel', (_e, id) => hubLink.cancel(String(id)));
 
 function setHubRoom(room, change) {
   if (!hubCfg.rooms[room]) return;
   hubCfg.rooms[room] = { ...hubCfg.rooms[room], ...change };
-  if (change.mute) { hubGate.mute(room); pruneAway(); }
+  if (change.mute) { hubLink.gate().mute(room); pruneAway(); }
   saveHubCfg();
   refreshTray();
 }
@@ -1900,6 +1962,16 @@ ipcMain.handle('desk:remove', (e, id) => { if (!fromDeskWin(e)) return { ok: fal
 ipcMain.handle('desk:tick', (e, id, on) => { if (!fromDeskWin(e)) return { ok: false };
   saveDesk(Desk.tick(desk, String(id), on === true)); return { ok: true }; });
 
+// S28: "quiet for an hour", "wake up", typed or heard. Main parses it again itself, so only
+// the kinds typed and heard can change quiet mode, whatever the overlay says.
+ipcMain.handle('quiet:ask', (e, event) => {
+  if (!fromOverlay(e)) return { matched: false };
+  const words = Quiet.parse({ kind: event?.kind, text: event?.text }, { quiet: quietOn() });
+  if (!words) return { matched: false };
+  if (words.keep) quietChanged(null); // already quiet, no length named: the end stays; say it again
+  else setQuiet(words.stop ? false : words.start);
+  return { matched: true };
+});
 // The overlay hands over what the user typed or said: { kind, text }. A ticked name gives
 // an offer to show; anything else gives null, and the sentence goes to the brain as usual.
 ipcMain.handle('desk:propose', (e, event) => {
@@ -1907,7 +1979,8 @@ ipcMain.handle('desk:propose', (e, event) => {
   // an entry that cannot be opened is not offered: its name is an ordinary word then
   const entry = Desk.match({ kind: event?.kind, text: event?.text }, desk.entries.filter((x) => !deskProblems.has(x.id)));
   if (!entry) return null;
-  hubConfirm.cancel(); // one offer at a time, post or open
+  hubLink.cancel(); // one offer at a time, post or open
+  contactConfirm.cancel(); // E1: or a contact
   const offer = deskConfirm.propose(entry);
   return { id: offer.id, name: offer.name, kind: offer.kind, path: offer.path, until: offer.until };
 });
@@ -1928,6 +2001,355 @@ ipcMain.handle('desk:open', async (e, id) => {
 });
 ipcMain.handle('desk:cancel', (e, id) => fromOverlay(e) && deskConfirm.cancel(String(id)));
 
+// ---- Email contacts (E1) ----
+// The people Ai-01 may mail, in contacts.json in userData (never in the repo). Changed by
+// words ("add Test, test@example.com") on a yes to an echo, or in the Contacts window.
+// Logs carry a contact's id, never its address.
+let contactStore = null;
+let contactList = { contacts: [] };
+let contactsWin = null;
+const contactConfirm = Contacts.createConfirm(); // one contact offer waiting for the user's yes
+
+function loadContacts() {
+  contactStore = jsonStore(path.join(app.getPath('userData'), 'contacts.json'), { contacts: [] });
+  contactList = Contacts.normalize(contactStore.load());
+}
+function saveContacts(next, what, id) {
+  contactList = Contacts.normalize(next);
+  contactStore.save(contactList);
+  if (what) console.log(`[contacts] ${what} ${id || ''}`.trim());
+  contactsWin?.webContents.send('contacts:changed');
+  mailWin?.webContents.send('mail:changed');
+  refreshTray();
+}
+const fromContactsWin = (e) => Boolean(contactsWin) && e.sender === contactsWin.webContents;
+
+function openContacts() {
+  if (contactsWin) return contactsWin.focus();
+  contactsWin = new BrowserWindow({
+    ...fitted(560, 560), minimizable: false, maximizable: false,
+    title: 'Ai-01 - Contacts', autoHideMenuBar: true,
+    webPreferences: { preload: path.join(__dirname, 'preload.js') },
+  });
+  contactsWin.loadFile(path.join(__dirname, 'renderer', 'contacts.html'));
+  contactsWin.on('closed', () => { contactsWin = null; });
+}
+
+function emailMenu() {
+  return {
+    label: `Email: ${mailReady() ? 'on' : 'off'}`,
+    submenu: [
+      { label: 'Email settings...', click: openMail },
+      { label: `Contacts... (${contactList.contacts.length})`, click: openContacts },
+    ],
+  };
+}
+
+// ---- Email settings and sending (E2) ----
+// The mailbox is the user's own, entered in the Email settings window: mail.json holds the
+// server, login and From (never a password); mail.bin holds the password, encrypted with
+// safeStorage, and only where the system really encrypts it (Mail.passwordStorable).
+// Email is on once every field is filled and a test send passed with those settings.
+let mailCfg = Mail.normalizeSettings({});
+let mailStore = null;
+let mailWin = null;
+const mailPassFile = () => path.join(app.getPath('userData'), 'mail.bin');
+const fromMailWin = (e) => Boolean(mailWin) && e.sender === mailWin.webContents;
+const mailTest = Courier.createConfirm({ prefix: 't', ms: 2 * 60 * 1000, keep: (o) => ({ contactId: String(o.contactId), address: String(o.address), fp: String(o.fp) }) });
+
+function loadMail() {
+  mailStore = jsonStore(path.join(app.getPath('userData'), 'mail.json'), {});
+  mailCfg = Mail.normalizeSettings(mailStore.load());
+}
+function canKeepMailPassword() {
+  let backend;
+  try { backend = process.platform === 'linux' ? safeStorage.getSelectedStorageBackend() : undefined; } catch { backend = undefined; }
+  let available = false;
+  try { available = safeStorage.isEncryptionAvailable(); } catch { available = false; }
+  return Mail.passwordStorable({ available, backend, platform: process.platform });
+}
+function loadMailPassword() {
+  try {
+    if (!canKeepMailPassword() || !fs.existsSync(mailPassFile())) return '';
+    return safeStorage.decryptString(fs.readFileSync(mailPassFile()));
+  } catch {
+    return '';
+  }
+}
+const mailReady = () => Mail.ready(mailCfg, Boolean(loadMailPassword()));
+function saveMail(next) {
+  mailCfg = Mail.normalizeSettings(next);
+  mailStore.save(mailCfg);
+  refreshTray();
+}
+
+// The one way to send: by contact id. The approval rule is the caller's (E4's draft card,
+// the test send below).
+const mailer = Mail.createSender({
+  createTransport: (options) => require('nodemailer').createTransport(options),
+  getSettings: () => mailCfg,
+  getPassword: loadMailPassword,
+  getContacts: () => contactList.contacts,
+  log: (line) => console.log(line), // the class and the contact id only
+});
+
+function openMail() {
+  if (mailWin) return mailWin.focus();
+  mailWin = new BrowserWindow({
+    ...fitted(560, 700), minimizable: false, maximizable: false,
+    title: 'Ai-01 - Email settings', autoHideMenuBar: true,
+    webPreferences: { preload: path.join(__dirname, 'preload.js') },
+  });
+  mailWin.loadFile(path.join(__dirname, 'renderer', 'mail.html'));
+  mailWin.on('closed', () => { mailWin = null; mailTest.cancel(); });
+}
+
+// What the window shows: the settings without any password, whether one is saved, and the
+// contacts to pick a test recipient from.
+function mailState() {
+  const { host, port, mode, login, from, fromName } = mailCfg;
+  return {
+    settings: { host, port, mode, login, from, fromName },
+    hasPassword: Boolean(loadMailPassword()),
+    canKeepPassword: canKeepMailPassword(),
+    ready: mailReady(),
+    contacts: contactList.contacts.map(({ id, name, address }) => ({ id, name, address })),
+  };
+}
+ipcMain.handle('mail:get', (e) => (fromMailWin(e) ? mailState() : null));
+// form: { host, port, mode, login, from, fromName, password ('' keeps the saved one), clearPassword }
+ipcMain.handle('mail:save', (e, form) => {
+  if (!fromMailWin(e) || !form || typeof form !== 'object') return { ok: false, why: 'That cannot be changed from here.' };
+  const next = Mail.normalizeSettings({ ...form, stamp: mailCfg.stamp, verified: mailCfg.verified });
+  if (String(form.host || '').trim() && !next.host) return { ok: false, why: "That server name isn't one I can use (for example smtp.example.com)." };
+  if (String(form.from || '').trim() && !next.from) return { ok: false, why: "That From address isn't one I can use: write it as name@example.com." };
+  if (!['ssl', 'starttls'].includes(form.mode)) return { ok: false, why: 'Choose SSL/TLS or STARTTLS.' };
+  const password = typeof form.password === 'string' ? form.password : '';
+  if (password || form.clearPassword) {
+    if (password && !canKeepMailPassword()) return { ok: false, why: Mail.SAY.noSafeStorage };
+    try {
+      if (password) fs.writeFileSync(mailPassFile(), safeStorage.encryptString(password));
+      else fs.rmSync(mailPassFile(), { force: true });
+    } catch {
+      return { ok: false, why: "I couldn't save the password." };
+    }
+    next.stamp = password ? require('crypto').randomUUID() : ''; // a new password needs a new test send
+  }
+  saveMail(next);
+  console.log('[mail] settings saved'); // nothing more: no server, login or address
+  return { ok: true, state: mailState() };
+});
+// The test send, step 1: what would go where. Nothing is sent yet.
+ipcMain.handle('mail:test-propose', (e, contactId) => {
+  if (!fromMailWin(e)) return { ok: false, why: 'That cannot be done from here.' };
+  if (!Mail.complete(mailCfg) || !loadMailPassword()) return { ok: false, why: 'Fill in every field and save a password first.' };
+  const c = contactList.contacts.find((x) => x.id === String(contactId));
+  if (!c) return { ok: false, why: 'Pick a contact first (add one under Contacts).' };
+  const o = mailTest.propose({ contactId: c.id, address: c.address, fp: Mail.fingerprint(mailCfg) });
+  return { ok: true, id: o.id, name: c.name, address: c.address, subject: Mail.TEST.subject, text: Mail.TEST.text, until: o.until };
+});
+// Step 2: only a click on Send test in that confirmation sends it, through the one send path.
+ipcMain.handle('mail:test-send', async (e, id) => {
+  const o = fromMailWin(e) ? mailTest.take(String(id)) : null;
+  if (!o) return { ok: false, say: "That test isn't waiting any more (cancelled or 2 minutes passed), so nothing was sent." };
+  const c = contactList.contacts.find((x) => x.id === o.contactId);
+  if (!c || c.address !== o.address) return { ok: false, say: 'That contact changed after you asked, so nothing was sent.' };
+  if (Mail.fingerprint(mailCfg) !== o.fp) return { ok: false, say: 'The settings changed after you asked, so nothing was sent.' };
+  const r = await mailer.send({ to: c.id, subject: Mail.TEST.subject, text: Mail.TEST.text });
+  if (r.ok && Mail.fingerprint(mailCfg) === o.fp) saveMail({ ...mailCfg, verified: o.fp }); // email is on with these settings
+  return { ok: r.ok, say: r.say, state: mailState() };
+});
+ipcMain.handle('mail:test-cancel', (e, id) => fromMailWin(e) && mailTest.cancel(String(id)));
+
+// ---- Drafting an email (E3) and the draft card (E4) ----
+// "email Ann that the build is up", typed or said: the contact is found before any model
+// is called, and the brain that is set writes { subject, body } from her name and the
+// request, addresses removed. The draft is held here (Drafts), never in the conversation,
+// memory or an export. The overlay shows it on a card and never sends its own copy: an
+// approval names the draft and its revision, and main checks both, the five minutes and
+// the contact's address before the one send path is called, once.
+const drafts = Drafts.createDrafts();
+let drafting = null; // the AbortController of the draft being written (one at a time)
+const EDIT_MAX = 500;
+
+const cardOf = (d) => (d ? { draftId: d.draftId, revision: d.revision, name: d.name, address: d.address, subject: d.subject, body: d.body, state: d.state, until: d.until } : null);
+
+// Writes with the brain that is set; the result goes to the overlay as 'email-card'.
+async function writeDraft(request) {
+  drafting?.abort();
+  const controller = new AbortController();
+  drafting = controller;
+  const rt = runtime('main');
+  const started = Date.now();
+  let r;
+  try {
+    r = await brain.draft(request, rt, controller.signal);
+  } catch {
+    r = { ok: false, say: 'Something went wrong, so there is no draft.' };
+  } finally {
+    if (drafting === controller) drafting = null;
+  }
+  emitReply(`draft-${started}`, { kind: 'draft' }, 'main', rt, started, r); // in Activity: which brain, how long; never the text
+  return r;
+}
+function stopDrafting() {
+  drafting?.abort();
+  drafting = null;
+}
+function dropDraft() {
+  stopDrafting();
+  if (drafts.drop()) send('email-gone');
+}
+
+// The overlay hands over what the user typed or said. null: an ordinary sentence, which goes
+// to the brain as usual. { say }: a fixed sentence (not on the list, email off...). { writing }:
+// the draft is being written, and comes as 'email-card'.
+ipcMain.handle('email:propose', (e, event) => {
+  if (!fromOverlay(e)) return null;
+  const m = Email.match({ kind: event?.kind, text: event?.text }, contactList.contacts);
+  if (!m) return null;
+  if (m.unknown !== undefined) return { say: Email.unknownSay(m.unknown) };
+  if (!mailReady()) return { say: Email.SAY.off };
+  if (!m.what) return { say: Email.SAY.what(m.contact.name) };
+  const c = m.contact;
+  drafts.drop(); // a new request replaces the card: the old draft can't be sent from now on
+  (async () => {
+    const r = await writeDraft({ name: c.name, what: m.what });
+    if (r.aborted) return;
+    if (!r.ok) { send('email-card', { say: r.say || 'Something went wrong, so there is no draft.' }); return; }
+    const current = contactList.contacts.find((x) => x.id === c.id);
+    if (!current || current.address !== c.address) { send('email-card', { say: Drafts.NO.contact(c.name) }); return; }
+    const card = drafts.create({ contactId: c.id, address: c.address, name: c.name, ...Email.finish(r, mailCfg.fromName),
+      meta: { what: m.what, raw: { subject: r.subject, body: r.body }, edits: [] } });
+    console.log(`[email] draft ${card.draftId} for ${c.id}`); // never the text or the address
+    send('email-card', { card: cardOf(card), say: Email.SAY.ready(c.name) });
+  })();
+  return { writing: true, name: c.name };
+});
+
+// The approval: { draftId, revision }, from a click on Send or "send it" / "send the email".
+ipcMain.handle('email:send', async (e, approval) => {
+  if (!fromOverlay(e)) return { ok: false, say: Drafts.NO.gone };
+  const id = typeof approval?.draftId === 'string' ? approval.draftId : '';
+  if (!mailReady()) {
+    drafts.drop(id);
+    return { ok: false, say: Email.SAY.off, gone: true };
+  }
+  const a = drafts.approve({ draftId: id, revision: approval?.revision }, contactList.contacts);
+  if (!a.ok) {
+    const still = drafts.pending();
+    return { ok: false, say: a.refused, gone: !still || still.draftId !== id, card: still && still.draftId === id ? cardOf(still) : null };
+  }
+  let r;
+  try {
+    r = await mailer.send({ to: a.draft.contactId, subject: a.draft.subject, text: a.draft.body });
+  } catch {
+    r = { ok: false, say: Mail.SAY.network };
+  } finally {
+    drafts.done(a.draft.draftId); // sent or not, it is gone: never sent twice, never retried by itself
+  }
+  bus.emit('email', { ok: r.ok, class: r.class || 'network' });
+  return { ok: r.ok, say: r.say, gone: true };
+});
+
+ipcMain.handle('email:drop', (e, id) => {
+  if (!fromOverlay(e)) return false;
+  const p = drafts.pending();
+  if (p && p.draftId === String(id) && p.state === 'writing') stopDrafting();
+  return drafts.drop(String(id));
+});
+
+// A change: { draftId, revision, instruction } from Edit on the card or an edit phrase.
+// The new draft comes as 'email-card' and needs its own approval.
+ipcMain.handle('email:edit', (e, change) => {
+  if (!fromOverlay(e)) return { ok: false };
+  const id = typeof change?.draftId === 'string' ? change.draftId : '';
+  const instruction = String(change?.instruction || '').replace(/\s+/g, ' ').trim().slice(0, EDIT_MAX);
+  if (!instruction) return { ok: false, say: 'What should I change?' };
+  const before = drafts.pending();
+  if (!drafts.writing(id, change?.revision)) {
+    return { ok: false, say: before && before.draftId === id ? (before.state === 'writing' ? Drafts.NO.writing : Drafts.NO.stale) : Drafts.NO.gone };
+  }
+  const meta = drafts.meta(id);
+  const edits = [...(meta.edits || []), instruction];
+  (async () => {
+    const r = await writeDraft({ name: before.name, what: meta.what, edits, previous: meta.raw });
+    if (r.aborted) { drafts.unwrite(id); return; }
+    if (!r.ok) {
+      const back = drafts.unwrite(id);
+      send('email-card', { card: cardOf(back), say: r.say || 'Something went wrong, so the draft is as it was.' });
+      return;
+    }
+    const next = drafts.revise(id, Email.finish(r, mailCfg.fromName), { raw: { subject: r.subject, body: r.body }, edits });
+    if (!next) return; // dropped or replaced meanwhile
+    send('email-card', { card: cardOf(next), say: `New draft for ${next.name}.` });
+  })();
+  return { ok: true, card: cardOf(drafts.pending()) };
+});
+
+// The overlay hands over what the user typed or said: { kind, text }. Main parses it again
+// itself. A contact line gives an echo to show ({ id, op, name, address, to, until }) or
+// { error } to say; anything else gives null and goes on as before. A rename or remove of a
+// name that isn't on the list is an ordinary sentence.
+ipcMain.handle('contacts:propose', (e, event) => {
+  if (!fromOverlay(e)) return null;
+  const parsed = Contacts.parse({ kind: event?.kind, text: event?.text });
+  if (!parsed) return null;
+  let what;
+  if (parsed.op === 'add') {
+    const check = Contacts.add(contactList, parsed);
+    if (check.error) return { error: check.error };
+    what = { op: 'add', name: check.contact.name, address: check.contact.address };
+  } else {
+    const c = Contacts.find(parsed.name, contactList.contacts);
+    if (!c) return null;
+    if (parsed.op === 'rename') {
+      const check = Contacts.rename(contactList, c.id, parsed.to);
+      if (check.error) return { error: check.error };
+    }
+    what = { op: parsed.op, contactId: c.id, name: c.name, address: c.address, to: parsed.to };
+  }
+  hubLink.cancel(); // one offer at a time
+  deskConfirm.cancel();
+  const o = contactConfirm.propose(what);
+  return { id: o.id, op: o.op, name: o.name, address: o.address, to: o.to, until: o.until };
+});
+// The yes: only an offer id comes in. Adding a contact never approves a send.
+ipcMain.handle('contacts:answer', (e, id) => {
+  const o = fromOverlay(e) ? contactConfirm.take(String(id)) : null;
+  if (!o) return { ok: false, say: "That one isn't waiting any more (cancelled, replaced or 30 seconds passed), so nothing changed." };
+  const r = Contacts.apply(contactList, o);
+  if (!r.contacts) return { ok: false, say: r.say };
+  const before = new Set(contactList.contacts.map((c) => c.id));
+  saveContacts({ contacts: r.contacts }, o.op === 'add' ? 'added' : o.op === 'rename' ? 'renamed' : 'removed',
+    o.op === 'add' ? r.contacts.find((c) => !before.has(c.id))?.id : o.contactId);
+  return { ok: true, say: r.say };
+});
+ipcMain.handle('contacts:cancel', (e, id) => fromOverlay(e) && contactConfirm.cancel(String(id)));
+
+// The Contacts window: the list with addresses, and add, rename, remove (no echo needed:
+// the window shows what it changes).
+ipcMain.handle('contacts:get', (e) => (fromContactsWin(e) ? { max: Contacts.MAX, contacts: contactList.contacts } : { max: Contacts.MAX, contacts: [] }));
+ipcMain.handle('contacts:add', (e, name, address) => {
+  if (!fromContactsWin(e)) return { ok: false, why: 'That cannot be changed from here.' };
+  const r = Contacts.add(contactList, { name, address });
+  if (r.error) return { ok: false, why: r.error };
+  saveContacts(r, 'added', r.contact.id);
+  return { ok: true };
+});
+ipcMain.handle('contacts:rename', (e, id, name) => {
+  if (!fromContactsWin(e)) return { ok: false, why: 'That cannot be changed from here.' };
+  const r = Contacts.rename(contactList, String(id), name);
+  if (r.error) return { ok: false, why: r.error };
+  saveContacts(r, 'renamed', String(id));
+  return { ok: true };
+});
+ipcMain.handle('contacts:remove', (e, id) => {
+  if (!fromContactsWin(e)) return { ok: false };
+  saveContacts(Contacts.remove(contactList, String(id)), 'removed', String(id));
+  return { ok: true };
+});
+
 function hubMenu() {
   const rooms = Object.keys(hubCfg.rooms).sort();
   return {
@@ -1935,7 +2357,7 @@ function hubMenu() {
     submenu: [
       { label: 'Hub settings...', click: openHub },
       awayMenu(),
-      ...(hubState.state === 'waiting' || hubState.state === 'unauthorized' ? [{ label: 'Try the hub again now', click: () => hub?.reconnect() }] : []),
+      ...(hubState.state === 'waiting' || hubState.state === 'unauthorized' ? [{ label: 'Try the hub again now', click: () => hubLink.client()?.reconnect() }] : []),
       { type: 'separator' },
       { label: 'Tell me about handoffs', type: 'checkbox', checked: hubCfg.handoffs, click: (item) => { hubCfg.handoffs = item.checked; saveHubCfg(); } },
       ...(rooms.length ? [{ label: 'Mute a room:', enabled: false }] : [{ label: 'No rooms watched yet', enabled: false }]),
@@ -1965,17 +2387,20 @@ ipcMain.handle('hub:rooms', (_e, form) => Hub.listRooms({
   url: String(form?.url || hubCfg.url), token: form?.token ? String(form.token).trim() : loadKeys().hub,
 }));
 // form: { enabled, url, token? ('' clears it, undefined keeps it), me, handoffs, rooms }
+// One settings transition (S27a, FND-004): the old hub is flushed and stopped while
+// hubCfg is still its own, then the new settings go in and the new hub starts from its own
+// position (hublink.js keeps the seq per hub address).
 ipcMain.handle('hub:save', (_e, form) => {
+  const enabled = Boolean(form?.enabled);
+  if (enabled && !Hub.wsUrl(String(form?.url || '').trim())) return { ok: false, message: 'That is not a hub address (for example http://192.168.1.71:3300).' };
+  hubLink.stop();
   if (form?.token !== undefined) saveKey('hub', String(form.token).trim());
-  // the saved seq belongs to the hub it came from: another hub starts as a first connection
-  const sameHub = String(form?.url || '').trim() === hubCfg.url;
-  const next = normalizeHubCfg({ ...form, seq: sameHub ? hubCfg.seq : null });
-  if (next.enabled && !Hub.wsUrl(next.url)) return { ok: false, message: 'That is not a hub address (for example http://192.168.1.71:3300).' };
+  const next = normalizeHubCfg({ ...form, seqs: hubCfg.seqs });
   // Another hub numbers its messages differently: the list and a pending snapshot from
   // the old one mean nothing there.
   if (next.url !== hubCfg.url) { away = AwayList.create(); awayAtOffer = null; saveAway(); }
   hubCfg = next;
-  for (const room of Object.keys(hubCfg.rooms)) if (hubCfg.rooms[room].mute) hubGate.mute(room);
+  for (const room of Object.keys(hubCfg.rooms)) if (hubCfg.rooms[room].mute) hubLink.gate().mute(room);
   pruneAway();
   saveHubCfg();
   startHub();
@@ -1985,12 +2410,77 @@ ipcMain.handle('hub:save', (_e, form) => {
 
 ipcMain.on('npc:hub-done', () => pumpHub());
 
+// ---- quiet mode (S27) ----
+// For a windowed call or a focus block: Ai-01 sits, starts nothing by itself, makes no
+// sound, and hub notices go to the away list. Reminders and the user's own turns still
+// work. Kept in quiet.json so a restart in the middle of a call stays quiet.
+let quietStore = null;
+let quiet = Quiet.create();
+let quietTimer = null;
+const quietOn = () => quiet.state().on;
+
+function loadQuiet() {
+  quietStore = jsonStore(path.join(app.getPath('userData'), 'quiet.json'), { on: false, until: null });
+  quiet = Quiet.create({ saved: quietStore.load() });
+  if (quietOn()) console.log('[quiet] still on from before the restart');
+  armQuietTimer();
+}
+
+function armQuietTimer() {
+  clearTimeout(quietTimer);
+  quietTimer = null;
+  const at = quiet.nextAt();
+  if (at !== null) quietTimer = setTimeout(checkQuiet, Math.max(1000, at - Date.now())); // at most 24 h: fits a timer
+}
+
+function checkQuiet() {
+  if (quiet.check()) quietChanged('timer');
+  else if (quietOn()) armQuietTimer();
+}
+
+// choice: one of Quiet.CHOICES to start (or change the length), false to stop.
+function setQuiet(choice) {
+  if (choice === false) {
+    if (quiet.stop()) quietChanged('woken');
+    return;
+  }
+  if (!quiet.start(choice)) return;
+  hubLink.gate().clear(); // what the gate held is in the away list already: not told later
+  if (hubTimer) { clearTimeout(hubTimer); hubTimer = null; }
+  quietChanged(null);
+}
+
+function quietChanged(why) {
+  quietStore?.save(quiet.data());
+  armQuietTimer();
+  const s = quiet.state();
+  console.log(`[quiet] ${s.on ? `on, ${s.until === null ? 'until woken' : `until ${new Date(s.until).toISOString().slice(11, 16)}Z`}` : `off (${why})`}`);
+  const text = s.on ? Quiet.started(s) : Quiet.ended(why, away.total(), away.more()); // what the tray shows now (FND-013)
+  send('quiet', { on: s.on, until: s.until, text });
+  refreshTray();
+}
+
+function quietMenu() {
+  const s = quiet.state();
+  return {
+    label: Quiet.label(s),
+    submenu: [
+      { label: 'For 30 minutes', click: () => setQuiet(30) },
+      { label: 'For 1 hour', click: () => setQuiet(60) },
+      { label: 'Until I wake you', click: () => setQuiet(null) },
+      { type: 'separator' },
+      { label: 'Wake up', enabled: s.on, click: () => setQuiet(false) },
+    ],
+  };
+}
+
 // ---- presence: pause when nobody's there (S08) ----
 // Locked, asleep or idle 20 minutes: away, and the overlay stops thinking; idle 10
 // minutes: slow. Idle time counts only keyboard and mouse, so a long video looks idle.
 const presence = Presence.create();
 
 function applyPresence(change) {
+  checkQuiet(); // S27: also on the 30-second poll, unlock and resume: a sleeping machine delays the timer
   if (!change) return;
   console.warn(`[presence] ${new Date().toISOString().slice(11, 19)} ${change.state} (${change.reason}, away ${change.awaySeconds}s${change.back ? ', back' : ''})`);
   send('presence', change);
@@ -1999,7 +2489,7 @@ function applyPresence(change) {
   lastPresence = change.state;
   if (change.state === 'away') return;
   if (wasAway) wakeOverlayInputSoon(); // a lock or sleep leaves the overlay deaf to clicks on Windows
-  const liveDue = hubGate.held() > 0;
+  const liveDue = hubLink.gate().held() > 0;
   pumpHub(); // what waited while the user was away
   if (wasAway) { returnedAt = Date.now(); tellReturn(liveDue); } // S25: and one line about what was caught up on
 }
@@ -2065,6 +2555,9 @@ if (DOCTOR_CLI) {
     loadScreensCfg();
     loadHubCfg();
     loadDesk();
+    loadContacts();
+    loadMail();
+    loadQuiet();
     warmUpBrains();
     createOverlay();
     watchPresence();
@@ -2083,6 +2576,8 @@ if (DOCTOR_CLI) {
     updateWindowWatch();
     overlay.webContents.once('did-finish-load', () => {
       pushPrefs();
+      // S27: still quiet from before the restart: seated before it walks in, and says so once
+      if (quietOn()) send('quiet', { ...quiet.state(), text: Quiet.started(quiet.state()), startup: true });
       summon();
       loadReminders(); // after the overlay is up: overdue ones are delivered now
       startHub();
@@ -2101,6 +2596,6 @@ if (DOCTOR_CLI) {
     }
   });
 
-  app.on('will-quit', () => { globalShortcut.unregisterAll(); stopListening(); hub?.stop(); windowWatch.stop(); reminders?.stop(); if (kokoro) kokoro.stop(); });
+  app.on('will-quit', () => { globalShortcut.unregisterAll(); stopListening(); hubLink.stop(); windowWatch.stop(); reminders?.stop(); if (kokoro) kokoro.stop(); });
   app.on('window-all-closed', () => { /* keep running in the tray */ });
 }

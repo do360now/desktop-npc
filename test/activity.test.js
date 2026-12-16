@@ -93,3 +93,12 @@ test('totals for the last hour and day, past the list cap', () => {
   assert.deepEqual(day, { calls: 4, failures: 1, images: 1, tokens: 160 });
   assert.equal(log.list().length, 3);
 });
+
+test('E3 a draft call is listed as kind draft (metadata only)', () => {
+  const log = Activity.createLog();
+  log.add({ at: 1, kind: 'draft', role: 'main', provider: 'ollama', model: 'm', ms: 5, ok: true, text: 'Hi Ann', subject: 'S' });
+  const [entry] = log.list();
+  assert.equal(entry.kind, 'draft');
+  assert.equal(entry.text, undefined);
+  assert.equal(entry.subject, undefined);
+});

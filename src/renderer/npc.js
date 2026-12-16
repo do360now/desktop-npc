@@ -1,4 +1,4 @@
-/* global NpcSprite, NpcPixels, NpcTurns, NpcSpeech, NpcBreaker, NpcFrames, NpcCommands, NpcStatus, NpcAudioFx, NpcChips, NpcCourier, NpcDesk */
+/* global NpcSprite, NpcPixels, NpcTurns, NpcSpeech, NpcBreaker, NpcFrames, NpcCommands, NpcStatus, NpcAudioFx, NpcChips, NpcCourier, NpcDesk, NpcContacts, NpcEmail, NpcDrafts, NpcQuiet */
 // Ai-01's body: movement, depth, jumping, animation, speech, senses and controls.
 // What it does with the body is decided by the model (see brain.js); this file only
 // carries those decisions out. Depth z runs 0 (front, full size) to 1 (far
@@ -13,6 +13,7 @@ const $ = (id) => document.getElementById(id);
 const npcEl = $('npc'), canvas = $('sprite'), shadowEl = $('shadow'), talkEl = $('talk');
 const bubbleEl = $('bubble'), askEl = $('ask'), inputEl = $('ask-input'), hintEl = $('hint');
 const askNoteEl = $('ask-note'), statusEl = $('status'), chipsEl = $('chips'), noteEl = $('note');
+const cardEl = $('card'), cardEditEl = $('card-edit'), cardInputEl = $('card-edit-input'), cardSendEl = $('card-send'), cardStateEl = $('card-state');
 const ctx = canvas.getContext('2d');
 
 // Full size: about 1/8 of the monitor height. Sizes are worked out in device pixels
@@ -47,6 +48,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const st = {
   mode: 'hidden', // hidden | entering | active | leaving
+  quiet: false, // S27: quiet mode, from main: seated, nothing started by itself, no sound
   x: window.innerWidth / 2, z: FAR, air: 0, vy: 0,
   dir: 'front', walking: false, walkPhase: 0, idleFor: 0,
   target: null, // { x, z, done }
@@ -162,6 +164,7 @@ function update(dt) {
   } else if (st.mode === 'leaving' && !st.target) {
     st.mode = 'hidden';
     hideBubble();
+    closeCard('Not sent (I went away)'); // E4: hiding drops the draft; main drops it too
     if (audioCtx && audioCtx.state === 'running') audioCtx.suspend(); // let the output device sleep while Ai-01 is away
     if (stepping) { stepping = false; api.steppedOut(); } else api.gone();
   }
@@ -169,8 +172,8 @@ function update(dt) {
   // Its own life: when a tick comes due, ask the model what it does next. While
   // the brain is failing it ambles about on its own, and the breaker decides when
   // to ask the brain again (never, for a bad key or model, until Retry).
-  // Nobody there (away): no ticks and no strolls. Idle a while (slow): ticks 3x slower.
-  if (st.mode === 'active' && st.alive && st.presence !== 'away' && !st.controlled && !st.typing && !turns.busy() && !st.target && !st.held) {
+  // Nobody there (away), or quiet mode (S27): no ticks and no strolls. Idle a while (slow): ticks 3x slower.
+  if (st.mode === 'active' && st.alive && st.presence !== 'away' && !st.quiet && !st.controlled && !st.typing && !turns.busy() && !st.target && !st.held) {
     st.nextTick -= st.presence === 'slow' ? dt / 3 : dt;
     if (!breaker.state().ok) {
       st.nextWander -= dt;
@@ -307,6 +310,7 @@ function render() {
   const w = talkEl.offsetWidth, h = talkEl.offsetHeight;
   const talkLeft = clamp(st.x - w / 2, 8, Math.max(8, window.innerWidth - w - 8));
   talkEl.style.transform = `translate(${talkLeft}px, ${Math.max(8, top - h)}px)`;
+  if (card) placeCard(ground, top);
   syncChips();
   hintEl.hidden = now > st.hintUntil;
   askNoteEl.hidden = now > st.askNoteUntil;
@@ -414,7 +418,7 @@ function speakSystem(text, cfg0, signal, hooks = {}) {
     utterance.pitch = cfg.pitch;
     utterance.volume = cfg.volume;
     const called = performance.now();
-    const head = text.slice(0, 24);
+    const head = /@|, at, /.test(text) ? '(an address)' : text.slice(0, 24); // E1: a contact echo's spell-out stays out of the log
     const done = () => { if (signal) signal.removeEventListener('abort', done); resolve(); };
     if (signal) signal.addEventListener('abort', done, { once: true });
     utterance.onstart = () => { slog('onstart', { head, latency: Math.round(performance.now() - called) }); if (hooks.onstart) hooks.onstart(); };
@@ -514,6 +518,7 @@ let lastSfxAt = -Infinity, sfxUntil = 0;
 function sfx(name, { cue = false } = {}) {
   const cfg = NpcVoices.normalize(st.voiceCfg);
   if (st.mode === 'hidden') return;
+  if (st.quiet && !cue) return; // S27: no sound while quiet; the chirp answers the user's own key press
   if (!NpcAudioFx.effectAllowed({ enabled: cfg.sfx, listening: st.listen, userSpeaking: false, now, lastAt: lastSfxAt, cue })) return;
   lastSfxAt = now;
   sfxUntil = now + 0.5;
@@ -580,7 +585,7 @@ function say(text, { hold } = {}) {
       if (id === speech) bubbleEl.hidden = true;
     });
   };
-  if (st.voice) {
+  if (st.voice && !st.quiet) { // S27: quiet mode speaks nothing, the bubble shows it all
     speaker.say(text, { onstart: startTyping });
     setTimeout(startTyping, 800); // in case onstart never fires
   } else {
@@ -641,6 +646,7 @@ async function ask({ id, event, after }) {
   }
   const tick = event.kind === 'tick' || event.kind === 'back'; // Ai-01's own turns: no thinking dots, quiet failures
   const hub = event.kind === 'hub'; // a hub notice (S21): no thinking dots, a plain line if the brain fails
+  const epoch = hubEpoch; // a Hub switch while the brain writes the summary: not told (#7697)
   if (!tick && !hub) {
     st.plan++;
     stopMoving();
@@ -654,8 +660,12 @@ async function ask({ id, event, after }) {
   }
   const { play, start } = turns.settle(id, result);
   if (hub) {
-    if (play) presentHub(event, result);
-    else if (st.mode === 'active') showNote(event.fallback); // cut short by the user: still say there was something
+    // moved: the Hub or account changed meanwhile, not told on the new one (S27a); cut short:
+    // a plain note, but none while quiet, the notice is in the away list (FND-010); stale: the
+    // Hub changed after main handed the notice over, so main could not say 'moved' (#7697)
+    const outcome = NpcCourier.hubOutcome({ result, play, active: st.mode === 'active', quiet: st.quiet, stale: epoch !== hubEpoch });
+    if (outcome === 'present') presentHub(event, result);
+    else if (outcome === 'note') showNote(event.fallback);
     if (!st.hub?.shown) endHub(); // nothing on show: put the envelope away
     api.hubDone();
   } else if (play) present(tick, result);
@@ -751,7 +761,8 @@ function endHub() {
 // { error }. An open: { id, name, kind, path, until } for a name ticked under Desk.
 // Nothing is posted or opened until its button is clicked, or "yes" typed or said in time.
 // A new offer takes the place of the one showing; main has cancelled that one already.
-let offer = null; // { kind: 'post' | 'open', id, until (ms), room | name, speech }
+// E1: a contact: { id, op, name, address, to, until }, saved, renamed or removed only on a yes.
+let offer = null; // { kind: 'post' | 'open' | 'contact', id, until (ms), room | name, speech }
 
 // Is the offer still the bubble on show? Another bubble (a reply, a notice), Esc or a
 // reset ends it: a yes after that answers nothing.
@@ -760,9 +771,13 @@ const offerShowing = () => Boolean(offer) && offer.speech === speech && !bubbleE
 // The offer went off the screen unanswered: main forgets it too.
 function dropOffer() {
   if (!offer) return;
-  if (offer.kind === 'open') api.deskCancel(offer.id);
-  else api.hubCancel(offer.id);
+  cancelOffer(offer);
   offer = null;
+}
+function cancelOffer(o) {
+  if (o.kind === 'open') api.deskCancel(o.id);
+  else if (o.kind === 'contact') api.contactsCancel(o.id);
+  else api.hubCancel(o.id);
 }
 
 // words: the bubble, shown at once; aloud: the short question, if the voice is on.
@@ -771,7 +786,7 @@ function showOffer(next, words, aloud, chipRow, expired) {
   speech++; // the confirmation replaces whatever was in the bubble, and isn't spoken word for word
   offer = { ...next, speech };
   speaker.stop();
-  if (st.voice) speaker.say(aloud);
+  if (st.voice && !st.quiet) speaker.say(aloud);
   bubbleEl.hidden = false;
   bubbleEl.textContent = words;
   setChips(chipRow);
@@ -796,12 +811,34 @@ function showOpenOffer(o) {
     NpcDesk.offerSpoken(o), NpcChips.forDesk(o.id), 'Not opened (no answer in 30 seconds)');
 }
 
+// E1: the echo of a contact line. The bubble shows the address; aloud it is spelled out only
+// with a voice on this computer (a cloud voice would send it away), else "check the screen".
+function cloudVoice() {
+  const engine = st.voiceCfg?.engine;
+  if (engine === 'speech-api') return true;
+  if (engine === 'kokoro') return false;
+  const v = window.speechSynthesis ? pickVoice() : null;
+  return !v || v.localService === false; // a system voice that is not known to be local counts as cloud
+}
+function showContactOffer(o) {
+  if (!o) return;
+  if (o.error) { say(o.error); return; }
+  showOffer({ kind: 'contact', id: o.id, name: o.name, until: o.until }, NpcContacts.offerText(o),
+    NpcContacts.offerSpoken(o, { cloud: cloudVoice() }), NpcChips.forContact(o.id), 'Nothing changed (no answer in 30 seconds)');
+}
+
 async function answerOffer(yes) {
   const o = offer;
   if (!o) return false;
   if (!offerShowing()) { dropOffer(); return false; }
   offer = null;
   chips = [];
+  if (o.kind === 'contact') {
+    if (!yes) { api.contactsCancel(o.id); hideBubble(); showNote('Nothing changed'); return true; }
+    const r = await api.contactsAnswer(o.id);
+    say(r?.say || 'Something went wrong, so nothing changed.');
+    return true;
+  }
   const open = o.kind === 'open';
   if (!yes) {
     if (open) api.deskCancel(o.id);
@@ -814,6 +851,8 @@ async function answerOffer(yes) {
   const r = open ? await api.deskOpen(o.id) : await api.hubPost(o.id);
   say(r?.say || (open ? 'Something went wrong, so nothing was opened.' : 'Something went wrong, so nothing was posted.'));
   if (r?.ok && !open) setMood('happy');
+  // S27b (FND-011): delivery unknown: the room to look at, never a resend
+  if (!open && r?.unknown && typeof r.room === 'string') setChips(NpcChips.row([['open', r.room]]));
   return true;
 }
 
@@ -821,6 +860,8 @@ async function answerOffer(yes) {
 // post, "open it" only an open); anything else goes on.
 function answersOffer(text) {
   if (!offerShowing()) return false;
+  // E1: "send it" is an email's word now; said to a post offer it posts nothing, and the offer stays
+  if (offer.kind === 'post' && NpcCourier.isSendWord(text)) { showNote(NpcCourier.SEND_HINT, 6); return true; }
   const a = NpcDesk.answer(text, offer.kind);
   if (!a) return false;
   answerOffer(a === 'yes');
@@ -841,6 +882,202 @@ async function proposeOpen(event, otherwise) {
   if (st.mode !== 'active') { api.deskCancel(o.id); return; } // Ai-01 left meanwhile: nothing to show it on
   if (event.kind === 'typed') inputEl.value = '';
   showOpenOffer(o);
+}
+
+// E1: "add Test, test@example.com", "rename Test to Tess", "remove Test from contacts",
+// typed or said: main makes the echo, and no brain turn starts (the address never reaches
+// the brain). null: an ordinary sentence, which goes on to otherwise().
+async function proposeContact(event, otherwise) {
+  if (!NpcContacts.parse(event)) { otherwise(); return; }
+  proposing = true;
+  let o = null;
+  try { o = await api.contactsPropose({ kind: event.kind, text: event.text }); } catch { o = null; }
+  proposing = false;
+  if (!o) { otherwise(); return; }
+  if (event.kind === 'typed') inputEl.value = '';
+  if (st.mode !== 'active') { if (o.id) api.contactsCancel(o.id); return; }
+  showContactOffer(o);
+}
+
+// E3: "email Ann that the build is up", typed or said: main finds Ann among the contacts and
+// has the brain write the draft; no brain turn starts, and nothing of it enters the
+// conversation. null from main: an ordinary sentence after all, which goes on to otherwise().
+async function proposeEmail(event, otherwise) {
+  if (!NpcEmail.asks(event.text)) { otherwise(); return; }
+  proposing = true; // only while main looks the name up; the writing itself holds nothing back
+  let r = null;
+  try { r = await api.emailPropose({ kind: event.kind, text: event.text }); } catch { r = { say: 'Something went wrong, so there is no draft.' }; }
+  proposing = false;
+  if (!r) { otherwise(); return; }
+  if (event.kind === 'typed') inputEl.value = '';
+  if (r.writing) {
+    closeCard(); // a new request replaces the card; main has dropped that draft already
+    emailNote(`Writing the email to ${r.name}...`);
+  } else if (r.say) say(r.say);
+}
+
+// ---------- E4: the email draft card ----------
+// main holds the draft; the card shows it. Send passes { draftId, revision } and nothing
+// else. The card lives beside the bubble: replies, notices and offers come and go without
+// closing it, and it holds nothing back (hubFree does not look at it).
+let card = null; // { draftId, revision, name, address, subject, body, state, until }
+let cardBusy = false; // a send or a rewrite is under way: the buttons wait
+let cardTimer = 0;
+
+// A line about the email: in the bubble, or as a note when an offer is showing (a new
+// bubble would end it).
+function emailNote(text) {
+  if (!text) return;
+  if (offerShowing()) showNote(text, 8);
+  else say(text);
+}
+
+function showCard(next) {
+  if (!next) { closeCard(); return; }
+  card = next;
+  $('card-name').textContent = next.name;
+  $('card-address').textContent = `<${next.address}>`;
+  $('card-subject').textContent = next.subject;
+  $('card-body').textContent = next.body;
+  cardEl.hidden = st.mode !== 'active';
+  refreshCard();
+  clearTimeout(cardTimer);
+  const id = next.draftId;
+  cardTimer = setTimeout(() => {
+    if (card?.draftId !== id) return;
+    closeCard();
+    showNote('Not sent (no answer in 5 minutes)', 10);
+  }, Math.max(0, next.until - Date.now()));
+}
+
+function refreshCard() {
+  if (!card) return;
+  const writing = card.state === 'writing';
+  cardSendEl.disabled = writing || cardBusy || card.state !== 'open';
+  $('card-drop').disabled = cardBusy && !writing;
+  $('card-edit-btn').disabled = writing || cardBusy;
+  cardStateEl.textContent = writing ? 'Rewriting...' : cardBusy ? 'Sending...' : '';
+}
+
+// The card goes: main is told to drop the draft (unless it is gone already), and a note
+// says why when there is one.
+function closeCard(why, { tellMain = true } = {}) {
+  if (!card) return;
+  const id = card.draftId;
+  card = null;
+  cardBusy = false;
+  clearTimeout(cardTimer);
+  cardEl.hidden = true;
+  cardEditEl.hidden = true;
+  cardInputEl.value = '';
+  if (document.activeElement === cardInputEl) cardInputEl.blur();
+  if (tellMain) api.emailDrop(id);
+  if (why) showNote(why, 8);
+}
+
+// Beside Ai-01: to its right when there is room, else to its left; never off the screen.
+function placeCard(ground, top) {
+  const w = cardEl.offsetWidth || 320, h = cardEl.offsetHeight || 200;
+  const half = CHAR * scaleAt(st.z) * 0.4 + 16; // about half the drawn width, and a gap
+  let x = st.x + half;
+  if (x + w > window.innerWidth - 8) x = st.x - half - w;
+  x = clamp(x, 8, Math.max(8, window.innerWidth - w - 8));
+  const y = clamp(Math.min(ground - h, top), 8, Math.max(8, window.innerHeight - h - 8));
+  cardEl.style.transform = `translate(${x}px, ${y}px)`;
+  cardEl.hidden = st.mode !== 'active';
+}
+
+async function sendCard() {
+  if (!card || cardBusy || card.state !== 'open') return;
+  const { draftId, revision } = card;
+  cardBusy = true;
+  refreshCard();
+  let r;
+  try { r = await api.emailSend({ draftId, revision }); } catch { r = { ok: false, say: 'Something went wrong, so nothing was sent.', gone: true }; }
+  if (card?.draftId !== draftId) return; // replaced meanwhile
+  cardBusy = false;
+  if (r?.gone) closeCard('', { tellMain: false });
+  else if (r?.card) showCard(r.card);
+  else refreshCard();
+  emailNote(r?.say || 'Something went wrong, so nothing was sent.');
+  if (r?.ok) setMood('happy');
+}
+
+function dropCard() {
+  if (!card) return;
+  closeCard('Not sent');
+}
+
+async function editCard(instruction) {
+  if (!card || cardBusy || card.state !== 'open') return;
+  const { draftId, revision } = card;
+  let r;
+  try { r = await api.emailEdit({ draftId, revision, instruction }); } catch { r = { ok: false }; }
+  if (card?.draftId !== draftId) return;
+  if (r?.ok && r.card) { showCard(r.card); return; } // 'Rewriting...' until the new draft comes
+  if (r?.say) emailNote(r.say);
+}
+
+// "send it", "send the email", "don't send it" or an edit phrase, typed or said while the
+// card is open. A bare "yes" is not among them: it never sends an email.
+function cardAnswers(text) {
+  if (!card) return false;
+  const w = NpcDrafts.cardWord(text);
+  if (!w) return false;
+  if (w === 'send') sendCard();
+  else if (w === 'drop') dropCard();
+  else if (w === 'edit') editCard(text);
+  else showNote(NpcDrafts.SEND_HINT, 6);
+  return true;
+}
+
+cardSendEl.addEventListener('click', sendCard);
+$('card-drop').addEventListener('click', dropCard);
+$('card-edit-btn').addEventListener('click', () => {
+  if (!card || cardBusy || card.state !== 'open') return;
+  cardEditEl.hidden = false;
+  api.setKeyboard(true);
+  cardInputEl.focus();
+});
+cardInputEl.addEventListener('keydown', (e) => {
+  e.stopPropagation(); // the card's own box: no walking, no chat
+  if (e.key === 'Enter') {
+    const text = cardInputEl.value.trim();
+    if (!text) return;
+    cardInputEl.value = '';
+    cardEditEl.hidden = true;
+    cardInputEl.blur();
+    editCard(text);
+  } else if (e.key === 'Escape') {
+    cardInputEl.value = '';
+    cardEditEl.hidden = true;
+    cardInputEl.blur();
+  }
+});
+cardInputEl.addEventListener('blur', () => { if (!st.controlled) api.setKeyboard(false); });
+cardEl.addEventListener('mouseenter', () => api.setClickThrough(false));
+cardEl.addEventListener('mouseleave', () => { if (!drag) api.setClickThrough(true); });
+
+api.on('email-card', (r) => {
+  if (r?.card) {
+    if (st.mode !== 'active') { api.emailDrop(r.card.draftId); return; } // went away meanwhile
+    showCard(r.card);
+  } else if (r && card && !r.card) refreshCard();
+  emailNote(r?.say || '');
+});
+api.on('email-gone', () => closeCard('', { tellMain: false }));
+
+// S28: "quiet for an hour", "wake up", typed or said: main starts or ends quiet mode, and no
+// brain turn starts. Anything else (or main saying no, say quiet ended meanwhile) goes on
+// to otherwise(). Only the Enter handler and 'heard' call this.
+async function quietWords(event, otherwise) {
+  if (!NpcQuiet.parse(event, { quiet: st.quiet })) { otherwise(); return; }
+  let r = null;
+  proposing = true; // a second Enter meanwhile does nothing, as for "open <name>"
+  try { r = await api.quietAsk({ kind: event.kind, text: event.text }); } catch { r = null; }
+  proposing = false;
+  if (!r?.matched) { otherwise(); return; }
+  if (event.kind === 'typed') inputEl.value = ''; // the bubble is S27's started or ended line
 }
 
 // Something the user typed or said. Returns the turn manager's decision.
@@ -906,7 +1143,7 @@ async function useChip(chip, button) {
   }
   if (chip.kind === 'post' || chip.kind === 'launch' || chip.kind === 'cancel') {
     // only for the offer that is showing, and only its own button: never on to reminderAct
-    if (offer?.id === chip.arg && (chip.kind === 'cancel' || chip.kind === (offer.kind === 'open' ? 'launch' : 'post'))) answerOffer(chip.kind !== 'cancel');
+    if (offer?.id === chip.arg && (chip.kind === 'cancel' || chip.kind === ({ open: 'launch', contact: 'confirm' }[offer.kind] || 'post'))) answerOffer(chip.kind !== 'cancel');
     return;
   }
   if (chip.kind === 'open' || chip.kind === 'mute') {
@@ -992,7 +1229,7 @@ function endReminder() {
   const { satDown } = st.reminder;
   st.reminder = null;
   st.prop = null;
-  if (satDown && st.presence === 'away') setResting(true);
+  if (st.quiet || (satDown && st.presence === 'away')) setResting(true); // S27: quiet sits again too
 }
 
 // ---------- hub notices (S21) ----------
@@ -1001,15 +1238,18 @@ function endReminder() {
 // front, and asks the brain for a one-sentence summary.
 const hubQueue = [];
 let hubbing = false;
+// S27a (#7686, finding 2): bumped when main moves to another Hub or account. A notice from
+// before is not told, not even as the plain fallback line, and its Reply chip goes.
+let hubEpoch = 0;
 
 function queueHub(n) {
   if (!n || typeof n.id !== 'string' || typeof n.room !== 'string' || typeof n.fallback !== 'string') return;
-  hubQueue.push(n);
+  hubQueue.push({ ...n, epoch: hubEpoch });
   if (hubQueue.length > 5) hubQueue.shift();
   deliverHub();
 }
 
-const hubFree = () => st.mode === 'active' && st.presence !== 'away' && !turns.busy() && !st.reminder && !st.hub && !offer && !proposing
+const hubFree = () => st.mode === 'active' && st.presence !== 'away' && !st.quiet && !turns.busy() && !st.reminder && !st.hub && !offer && !proposing
   && !st.typing && !st.held && !isSpeaking() && bubbleEl.hidden;
 
 async function deliverHub() {
@@ -1018,18 +1258,22 @@ async function deliverHub() {
   try {
     while (hubQueue.length) {
       while (!hubFree()) await sleep(400);
+      // the queue can be emptied while waiting (quiet started, or another Hub): nothing to tell (#7685, finding 1)
       const n = hubQueue.shift();
+      if (!n || n.epoch !== hubEpoch) continue;
       const plan = ++st.plan;
       st.prop = 'envelope'; // S22: it comes holding the message
       st.hub = { room: n.room, shown: false };
       if (!st.controlled) {
         await moveTo(clamp(st.x, 0.08 * window.innerWidth, 0.92 * window.innerWidth), 0);
-        if (st.mode !== 'active' || plan !== st.plan) { endHub(); hubQueue.unshift(n); continue; } // interrupted: try again when free
+        // interrupted: try again when free; quiet started meanwhile: it is in the away list, not told later (S27)
+        if (st.mode !== 'active' || plan !== st.plan) { endHub(); if (!st.quiet && n.epoch === hubEpoch) hubQueue.unshift(n); continue; }
+        if (n.epoch !== hubEpoch) { endHub(); continue; } // another Hub while walking
       }
       st.dir = 'front';
       if (n.plain) { presentPlainHub(n); continue; } // S25: main's own line, no brain turn
       const start = turns.tick({ kind: 'hub', hub: n.id, room: n.room, fallback: n.fallback });
-      if (!start) { endHub(); hubQueue.unshift(n); continue; }
+      if (!start) { endHub(); if (!st.quiet && n.epoch === hubEpoch) hubQueue.unshift(n); continue; }
       await ask(start);
     }
   } finally {
@@ -1148,18 +1392,53 @@ function onPresence(change) {
   st.presence = change.state;
   console.log('[presence]', JSON.stringify(change));
   if (change.state === 'away') {
-    const { cancel } = turns.cancelTick(); // a user turn keeps going; a tick has no one to talk to
+    const { cancel, start } = turns.cancelTick(); // a user turn keeps going; a tick has no one to talk to
     if (cancel) api.cancel(cancel);
     setResting(true);
+    if (start) ask(start); // FND-010: the question that waited behind it goes now, before any later one
     return;
   }
   if (was !== 'away') return;
+  if (st.quiet) return; // S27: still seated, and no [back] turn
   setResting(false);
   // back after more than 5 minutes: tell the brain, so it may greet them
   if (change.back && st.alive && st.mode === 'active') {
     const start = turns.tick({ kind: 'back', text: String(Math.round(change.awaySeconds / 60)), reason: change.reason });
     if (start) { console.log('[presence] sending [back]'); ask(start); }
   }
+}
+
+// ---------- quiet mode (S27) ----------
+// Main sends { on, until, text, startup } when quiet starts or ends, and once at start-up
+// while it is on. text is main's own fixed sentence (quiet.js), never the model's.
+// The start and end lines: in the bubble, or as a note when a reminder or an offer is in
+// the bubble (a new bubble would end the offer the user is answering), or while the user's
+// question is out (its thinking dots stay until the answer, FND-010).
+function quietLine(text) {
+  if (offerShowing() || st.reminder?.shown || turns.busy()) showNote(text, 10);
+  else say(text);
+}
+
+async function onQuiet(q) {
+  if (!q || typeof q.on !== 'boolean') return;
+  const was = st.quiet;
+  st.quiet = q.on;
+  if (q.on) {
+    const { cancel, start } = turns.cancelTick(); // a tick, a hub summary or a [back]; never the user's turn
+    if (cancel) api.cancel(cancel);
+    speaker.stop(); // a sentence being spoken stops; the bubble stays
+    hubQueue.length = 0; // what waited is in the away list
+    if (st.hub) endHub();
+    if (!st.reminder) setResting(true); // a reminder showing: it sits when that ends
+    if (start) ask(start); // FND-010: the user's question that waited behind it goes now
+    if (typeof q.text !== 'string' || !q.text) return;
+    if (q.startup) for (let i = 0; i < 60 && st.mode !== 'active' && st.quiet; i++) await sleep(250); // walking in
+    if (st.mode === 'active' && st.quiet) quietLine(q.text);
+    return;
+  }
+  if (!was) return;
+  if (st.presence !== 'away' && !st.reminder) setResting(false);
+  if (typeof q.text === 'string' && q.text && st.mode === 'active') quietLine(q.text); // the timer's end has none
 }
 
 // ---------- arriving and leaving ----------
@@ -1332,14 +1611,15 @@ window.addEventListener('keydown', (e) => {
         sendTyped({ kind: 'typed', text: offer.question, shared: 'clipboard', clip: offer.clip });
         return;
       }
+      if (text && cardAnswers(text)) { inputEl.value = ''; return; } // E4: "send it", "don't send it", an edit, while the card is open
       if (text && answersOffer(text)) { inputEl.value = ''; return; } // "yes" to the showing offer (S22, S26)
       if (!text) return;
-      proposeOpen({ kind: 'typed', text }, () => { // S26: "open notes" for a ticked name; else as before
+      quietWords({ kind: 'typed', text }, () => proposeContact({ kind: 'typed', text }, () => proposeEmail({ kind: 'typed', text }, () => proposeOpen({ kind: 'typed', text }, () => { // S28; E1 contacts; E3 email; S26: "open notes" for a ticked name; else as before
         const command = NpcCommands.parse(text);
         if (command) runCommand(command);
         else if (/^(\/reply\b|@\S)/i.test(text)) proposeTyped(text);
         else sendTyped({ kind: 'typed', text });
-      });
+      }))));
     } else if (e.key === 'Escape') {
       if (clipOffer) dropClipOffer(); // Esc cancels the preview; the box stays open
       else closeInput();
@@ -1442,8 +1722,9 @@ api.on('heard', (text) => {
   // after: the recognizer hands over a phrase only once it has ended, so its own last
   // words can arrive just after it stopped
   if (st.mode !== 'active' || isSpeaking() || now - st.spokeAt < SELF_TAIL) return;
+  if (cardAnswers(text)) return; // E4: "send it" said while the card is open
   if (answersOffer(text)) return; // "yes" said to the showing offer (S22, S26)
-  proposeOpen({ kind: 'heard', text }, () => userTurn({ kind: 'heard', text })); // S26: "open notes" said
+  quietWords({ kind: 'heard', text }, () => proposeContact({ kind: 'heard', text }, () => proposeEmail({ kind: 'heard', text }, () => proposeOpen({ kind: 'heard', text }, () => userTurn({ kind: 'heard', text }))))); // S28; E1 contacts; E3 email; S26: "open notes" said
 });
 // Push to talk (S15): the microphone is open now (chirp), and it stops talking when pressed.
 api.on('cue', (name) => sfx(name, { cue: true }));
@@ -1459,6 +1740,29 @@ api.on('reset', () => {
 api.on('presence', onPresence);
 api.on('reminder', queueReminder);
 api.on('hub', queueHub);
+api.on('quiet', onQuiet);
+// S27a (FND-003): main cancelled the post offer because the Hub settings changed. Off the
+// screen, with a note if it was showing; main would refuse a yes to it anyway.
+// S27a (#7686, finding 2): main moved to another Hub or account. The notices still queued
+// were about the old one: dropped. One on show loses its chips (a Reply would go to the new
+// Hub's room of the same name); the words stay until they fade.
+api.on('hub-reset', () => {
+  hubEpoch++;
+  hubQueue.length = 0;
+  if (st.hub?.shown) {
+    if (chipSpeech === speech) setChips([]);
+    endHub();
+  }
+});
+api.on('offer-gone', (gone) => {
+  if (offer?.kind !== 'post' || offer.id !== gone?.id) return;
+  const showing = offerShowing();
+  offer = null;
+  if (!showing) return;
+  chips = [];
+  hideBubble();
+  showNote(gone.say || 'Not posted');
+});
 api.on('look', () => { // tray "Look now": the text box, with /look typed
   const open = () => {
     if (st.mode === 'entering') return setTimeout(open, 100);

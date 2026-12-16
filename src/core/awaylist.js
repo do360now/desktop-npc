@@ -106,11 +106,12 @@
     }
 
     const total = () => [...rooms.values()].reduce((n, r) => n + r.unread.length, 0);
+    const more = () => [...rooms.values()].some((r) => r.more); // some room has more than it remembers
     // "3", or "103+" when some room has more than it remembers
-    const totalText = () => `${total()}${[...rooms.values()].some((r) => r.more) ? '+' : ''}`;
+    const totalText = () => `${total()}${more() ? '+' : ''}`;
     const data = () => ({ rooms: Object.fromEntries([...rooms.entries()].map(([room, r]) => [room, { ...r, unread: [...r.unread] }])) });
 
-    return { add, seen, opened, drop, prune, rows, total, totalText, data };
+    return { add, seen, opened, drop, prune, rows, total, more, totalText, data };
   }
 
   // 'guest-fable@guest' -> 'fable'
@@ -157,11 +158,12 @@
   //   'drop': nowhere. 'list': the away list only, silently, whatever its age.
   //   'tell': the away list and the gate, as a live notice.
   // A live message that claims to be old (a skewed clock) is dropped, so yesterday can't
-  // be spoken as news.
-  function route({ reason, catchUp, old }) {
+  // be spoken as news. quiet: quiet mode is on (S27): what would be told is listed.
+  function route({ reason, catchUp, old, quiet = false }) {
     if (!reason) return 'drop';
     if (catchUp) return 'list';
-    return old ? 'drop' : 'tell';
+    if (old) return 'drop';
+    return quiet ? 'list' : 'tell';
   }
 
   const RETURN_WINDOW_MS = 90 * 1000;

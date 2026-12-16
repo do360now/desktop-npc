@@ -14,9 +14,9 @@
 // |            |   kind, at, image, clip, inTokens, outTokens }                            |
 // |            |   code: null when ok; else the brain's code, 'cancelled' or 'stale'.      |
 // |            |   at: when the turn started; image/clip: flags, never the picture/text.   |
-// | `state`    | { presence, brain, listen, listening, camera, present } on any change     |
+// | `state`    | { presence, brain, listen, listening, camera, present, quiet } on change  |
 // |            |   brain: 'ok' or the failure code; listen: the mode (off|ptt|wake|always);|
-// |            |   listening: the microphone is really open.                               |
+// |            |   listening: the microphone is really open; quiet: quiet mode (S27).     |
 // | `speech`   | { id, started: true | ended: true, engine: system|kokoro|speech-api }     |
 // | `reminder` | { id, fired: true, missed } | { id, snoozed: true } | { id, done: true }  |
 // | `hub`      | { state, code } when the hub connection changes (S21):                   |

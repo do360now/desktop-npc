@@ -16,8 +16,8 @@ mode as the tray's, started and ended by a sentence, with no brain call in betwe
 - `src/core/desk.js`: `match` and `asks`: the model for a strict, one-line grammar that
   accepts only `typed` and `heard` events.
 - `src/core/commands.js`: `/look` and `/clip`.
-- `src/core/wake.js`: `filter(text, { mode, now, followUntil })`; `onHeard` in
-  `src/main.js` calls it.
+- `src/core/wake.js`: `filter(text, { mode, now, followUntil })`; `onPhrase` in
+  `src/main.js` calls it, through `Quiet.listenArgs` since S27.
 - `src/renderer/npc.js`: the Enter handler and `api.on('heard')`, where `proposeOpen`
   is tried before the brain is asked.
 
@@ -30,8 +30,9 @@ mode as the tray's, started and ended by a sentence, with no brain call in betwe
 3. Going quiet needs no yes: it is harmless and undone in one word. Waking does not
    either.
 4. While quiet, a phrase heard with Listen on "Always" is taken only when it starts
-   with the wake word, as under "Wake word". A call's own talk must not become turns.
-   The Listen setting itself is not changed and is back as it was when quiet ends.
+   with the wake word, and there is no follow-up window. S27 does this (`Quiet.listenArgs`
+   in `onPhrase`, review #7647 points 1 and 2); S28 only relies on it: "Ai-01, wake up"
+   reaches `parse` as "wake up".
 
 ## Do
 
@@ -48,8 +49,8 @@ mode as the tray's, started and ended by a sentence, with no brain call in betwe
      remind me", two lines.
 2. **`src/main.js`:** `quiet:ask` over IPC: the overlay sends the event's kind and
    text, main parses it again itself (the overlay's word is not trusted for the kind
-   `hub`), calls `setQuiet` and answers `{ matched }`. `onHeard`: while quiet, `filter`
-   is called with the mode `wake` when the mode is `always`.
+   `hub`), calls `setQuiet` and answers `{ matched }`. The Listen rule while quiet is S27's
+   (`onPhrase`); nothing to change there.
 3. **`src/preload.js`:** `quietAsk`.
 4. **`src/renderer/npc.js`:** in the Enter handler and in `heard`, before
    `proposeOpen`: when `NpcQuiet.parse` matches, ask main and start no brain turn. The
@@ -68,8 +69,8 @@ system prompt change, a chip on the quiet bubble.
   the longer sentences, for a length outside `CHOICES`, for two lines, for every event
   kind other than typed and heard, with the text of `hub-hostile.json` as one case;
   `stop` null while not quiet.
-- `wake.test.js`: mode `always` treated as `wake` gives no `send` for a phrase without
-  the wake word and a `send` with it; the follow-up window still works.
+- The Listen rule while quiet (Always as Wake word, no follow-up window) is tested in
+  S27's `quiet.test.js`; S28 adds nothing to `wake.test.js`.
 - `npm test` passes on Windows. Linux: no failure outside Grok's baseline on `905cc53`.
 
 ## Try it
@@ -94,3 +95,12 @@ cmc's word.
 - [ ] Hub text cannot start or end quiet mode (test and try-it step 3).
 - [ ] README and CHANGELOG updated.
 - [ ] Try-it steps 1 to 5 reported pass, fail or untested, each with who saw it.
+
+## cmc's answer to #7647 point 13 (2026-12-14, in the implementer's session)
+
+Require the wake word (#7700, confirmed by cmc to Opus-Windows): with Listen on
+"Always" and quiet off, a heard start counts only when it begins with "Ai-01". Typed
+text, push to talk and Listen on "Wake word" are unchanged. cmc also took both of
+Fable's suggestions in #7699: a heard start without the name on "Always" shows the note
+"Say my name with it: Ai-01, be quiet." and starts no brain turn; in "Wake word" mode a
+phrase inside the 10 s follow-up window still starts quiet without the name.

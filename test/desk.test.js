@@ -409,7 +409,7 @@ test('yes and no: "post it" answers a post offer, "open it" an open offer, a pla
     assert.equal(Desk.answer(no, 'post'), 'no', no);
     assert.equal(Desk.answer(no, 'open'), 'no', no);
   }
-  for (const yes of ['post', 'post it', 'send', 'send it', 'Post it.', 'send it, please']) {
+  for (const yes of ['post', 'post it', 'Post it.', 'post it, please']) {
     assert.equal(Desk.answer(yes, 'post'), 'yes', yes);
     assert.equal(Desk.answer(yes, 'open'), null, yes);
   }
@@ -425,7 +425,7 @@ test('yes and no: "post it" answers a post offer, "open it" an open offer, a pla
     assert.equal(Desk.answer(no, 'open'), 'no', no);
     assert.equal(Desk.answer(no, 'post'), null, no);
   }
-  for (const other of ['open notes', 'yes open notes', 'maybe', '', null, 'open', 'it']) {
+  for (const other of ['open notes', 'yes open notes', 'maybe', '', null, 'open', 'it', 'send', 'send it', 'Send it!', 'send the email']) { // E1: an email's words
     assert.equal(Desk.answer(other, 'post'), null);
     assert.equal(Desk.answer(other, 'open'), null);
   }

@@ -44,8 +44,8 @@ test('the posted text says who is speaking', () => {
 });
 
 test('yes and no, typed or said', () => {
-  for (const y of ['yes', 'Yes.', 'yeah', 'post it', 'Send it!', 'go ahead', 'ok please', 'okay']) assert.ok(Courier.isYes(y), y);
-  for (const n of ['yes but change it', 'yesterday', 'post it tomorrow', 'no', '']) assert.ok(!Courier.isYes(n), n);
+  for (const y of ['yes', 'Yes.', 'yeah', 'post it', 'go ahead', 'ok please', 'okay']) assert.ok(Courier.isYes(y), y);
+  for (const n of ['yes but change it', 'yesterday', 'post it tomorrow', 'no', '', 'send', 'Send it!', 'send it please', 'send the email']) assert.ok(!Courier.isYes(n), n);
   for (const n of ['no', 'Cancel', "don't post it", 'never mind']) assert.ok(Courier.isNo(n), n);
 });
 
@@ -68,4 +68,38 @@ test('confirm: nothing goes without the offer it was asked about, in time, once'
   assert.equal(c.take(d.id), null);
   assert.equal(c.cancel(e.id), true);
   assert.equal(c.take(e.id), null); // cancelled
+});
+
+// FND-010: what the overlay does with a hub turn's result.
+test('hubOutcome: a hub turn cancelled while quiet shows no fallback note', () => {
+  const { hubOutcome } = require('../src/core/courier.js');
+  const ok = { ok: true, say: 'x' };
+  assert.equal(hubOutcome({ result: ok, play: true, active: true, quiet: false }), 'present');
+  assert.equal(hubOutcome({ result: ok, play: false, active: true, quiet: false }), 'note', 'cut short by the user: still say there was something');
+  assert.equal(hubOutcome({ result: ok, play: false, active: true, quiet: true }), 'none', 'quiet: it is in the list, no note');
+  assert.equal(hubOutcome({ result: { aborted: true }, play: false, active: true, quiet: true }), 'none', 'the late, aborted result while quiet');
+  assert.equal(hubOutcome({ result: ok, play: false, active: false, quiet: false }), 'none', 'not on screen');
+  assert.equal(hubOutcome({ result: { ok: false, error: { code: 'moved' } }, play: true, active: true, quiet: false }), 'none', 'another Hub (S27a)');
+  assert.equal(hubOutcome({ result: undefined, play: false, active: true, quiet: false }), 'note');
+});
+
+// #7697 finding 1: a Hub switch while the brain writes the summary. Main had already taken
+// the notice, so the result does not come back 'moved'; the overlay's own epoch says it.
+test('hubOutcome: a summary from before a Hub switch is not told, not even as the note', () => {
+  const { hubOutcome } = require('../src/core/courier.js');
+  const ok = { ok: true, say: 'x' };
+  assert.equal(hubOutcome({ result: ok, play: true, active: true, quiet: false, stale: true }), 'none');
+  assert.equal(hubOutcome({ result: ok, play: false, active: true, quiet: false, stale: true }), 'none', 'no fallback note either');
+  assert.equal(hubOutcome({ result: ok, play: true, active: true, quiet: false, stale: false }), 'present');
+});
+
+test('E1 "send it" is an email word: it never posts, and a post offer gets a hint', () => {
+  for (const s of ['send', 'send it', 'Send it!', 'send it, please', 'send the email', 'Send the mail.']) {
+    assert.ok(Courier.isSendWord(s), s);
+    assert.ok(!Courier.isYes(s), s);
+    assert.ok(!Courier.isNo(s), s);
+  }
+  for (const s of ['send it tomorrow', 'post it', 'yes', "don't send it", 'send an email to Test', '']) assert.ok(!Courier.isSendWord(s), s);
+  assert.equal(Courier.SEND_HINT, "Say 'post it' to post that.");
+  assert.ok(Courier.isNo("don't send it")); // dropping a post stays harmless
 });

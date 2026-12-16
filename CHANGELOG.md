@@ -3,6 +3,62 @@
 Notable changes to Ai-01. Each release has full notes in
 [docs/release-notes](docs/release-notes).
 
+## Unreleased
+
+- **Email contacts** (the first part of email on demand; nothing is sent yet). Tray >
+  Email > Contacts...: the people Ai-01 may email, 50 at most, kept in `contacts.json`.
+  Or tell it: "add Clement, name@example.com", "rename Clement to Clem", "remove Clem
+  from contacts": it shows the name and the address and changes the list only on your
+  yes. The address is spelled aloud only with a voice on this computer.
+- **Email settings** (tray > Email > Email settings...): your own mailbox over SMTP,
+  SSL/TLS or STARTTLS only, certificates always checked; the password encrypted by the
+  system in `mail.bin` (refused on Linux without a keyring). A test email to a contact,
+  after a confirmation, turns email on. New dependency: nodemailer (MIT-0).
+- **Sending an email.** The draft opens on a card beside Ai-01 (to, subject, text) with
+  Send, Don't send and Edit. Only Send, "send it" or "send the email" sends it, once, to
+  the contact it was written for; a plain "yes" never does. An edit writes a new draft
+  that needs its own Send. The card lasts five minutes and goes when Ai-01 is sent away.
+- **Drafting an email**: "email Clement that the build is up", typed or
+  said. The contact is looked up first; the brain you set writes a subject and a body
+  from the name and your words, with every address removed, no memory notes and no
+  conversation, and the draft stays out of the conversation, memory and exports. The
+  Activity window lists the call as kind "draft".
+- **"Send it" no longer posts to a hub room.** It is kept for approving an email. A
+  reply offer still takes "post it", "yes" or a click on Post; "send it" gets "Say 'post
+  it' to post that." and the offer stays.
+- **Quiet mode.** For a call in a window or a focus block: tray > Quiet > for 30
+  minutes, for 1 hour, or until you wake it. Ai-01 sits down, starts nothing by itself
+  (no thoughts of its own, no welcome back), makes no sound, and hub notices go
+  silently to the "While I was away" list. Reminders still come, and you can still type
+  or talk to it; with Listen on Always it needs its name while quiet. Wake up says how
+  many notices are new in the list at that moment, the number the tray shows; the
+  timer ends it without a word. It survives a restart (`quiet.json`). While quiet, a
+  reminder's system notification comes without its sound.
+- **Quiet mode by words.** Type or say "be quiet", "quiet for 30 minutes", "quiet for an
+  hour", "quiet until I wake you" (or `/quiet`, `/quiet 30`), and "wake up" (or
+  `/wake`) to end it. Ai-01 matches these sentences itself, with no brain call; anything
+  longer goes to the brain as usual, and hub messages can never start or end it. With
+  Listen on Always, a spoken start needs the name first ("Ai-01, be quiet").
+  While already quiet, "be quiet" keeps the time it ends; a sentence with a length
+  sets the new one. While Ai-01 speaks aloud it does not hear you: type `/quiet` then.
+- Fixed: saving new Hub settings could carry the old Hub's held notices, its replay
+  position or a waiting reply offer over to the new Hub. Each Hub keeps its own
+  position (also a message taken just before the switch or before quitting), and a
+  notice or offer from the old Hub is dropped, not told or posted on the new one, also
+  one Ai-01 was summing up at the moment of the switch.
+- Fixed: a reply to a hub room whose answer was lost (the connection dropped after it
+  was sent, or the hub never answered) was reported as "nothing was posted", though it
+  may have arrived. Ai-01 now
+  says it doesn't know, offers to open the room to check, keeps the room unread, and
+  never sends it again by itself. A refusal by the hub is told as a refusal.
+- Fixed: a question typed or said while Ai-01 was telling a hub notice or greeting
+  you back could be left unanswered, or answered after a later one, when quiet started
+  or you went away just then. It is now answered at once, before anything asked after
+  it, and a notice cut short by quiet adds no note on the screen.
+- Fixed: the hub connection could stay "connecting" for good when the socket reported
+  an error and never closed, or opened and never answered. Connecting now has a
+  15-second limit, and every failure leads to exactly one retry.
+
 ## 0.12.0 (2026-12-14)
 
 - **A new look.** Ai-01 is now drawn at 128x160, after the concept art `Ai-01-a.webp`:

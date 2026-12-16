@@ -107,6 +107,23 @@ test('gate: nothing while blocked (away, full screen); held until free', () => {
   assert.equal(g.due(61 * MIN).length, 1);
 });
 
+test('gate: clear drops what every room holds (S27); later messages are due as usual', () => {
+  const g = P.createGate();
+  g.push({ room: 'a', reason: 'mention' });
+  g.push({ room: 'b', reason: 'handoff' });
+  assert.equal(g.due(0).length, 2);
+  g.push({ room: 'a', reason: 'mention' });
+  g.push({ room: 'b', reason: 'mention' });
+  g.clear();
+  assert.equal(g.held(), 0);
+  assert.deepEqual(g.due(60 * MIN), []);
+  assert.equal(g.nextAt(), null);
+  g.push({ room: 'c', reason: 'mention' });
+  assert.equal(g.due(60 * MIN).length, 1, 'a new room: at once');
+  g.push({ room: 'a', reason: 'mention' });
+  assert.equal(g.due(60 * MIN).length, 1, 'room a: its window passed long ago');
+});
+
 test('gate: mute drops what a room holds', () => {
   const g = P.createGate();
   g.push({ room: 'r', reason: 'mention' });

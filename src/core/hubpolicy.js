@@ -148,8 +148,14 @@
       if (s) { s.held = []; s.count = 0; }
     }
 
+    // Quiet mode starts (S27): what every room holds goes. Those messages are in the away
+    // list already; when each room may next be told stays as it was.
+    function clear() {
+      for (const s of rooms.values()) { s.held = []; s.count = 0; }
+    }
+
     const held = () => [...rooms.values()].reduce((n, s) => n + s.count, 0);
-    return { push, due, nextAt, mute, held };
+    return { push, due, nextAt, mute, clear, held };
   }
 
   return { WINDOW_MS, MAX_HELD, reason, isHandoff, identities, isAddr, names, createAuthors, createGate };

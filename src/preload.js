@@ -20,12 +20,20 @@ contextBridge.exposeInMainWorld('npc', {
   hubPropose: (text) => ipcRenderer.invoke('hub:propose', text), // S22: /reply or @room -> an offer to confirm
   hubPost: (id) => ipcRenderer.invoke('hub:post', id), // S22: the user said yes
   hubCancel: (id) => ipcRenderer.invoke('hub:cancel', id),
+  quietAsk: (event) => ipcRenderer.invoke('quiet:ask', event), // S28: "quiet for an hour" typed or said -> { matched }
   deskPropose: (event) => ipcRenderer.invoke('desk:propose', event), // S26: "open notes" typed or said -> an offer, or null
   deskOpen: (id) => ipcRenderer.invoke('desk:open', id), // S26: the user said yes; an offer id, never a path
   deskCancel: (id) => ipcRenderer.invoke('desk:cancel', id),
+  contactsPropose: (event) => ipcRenderer.invoke('contacts:propose', event), // E1: "add Test, test@example.com" -> an echo, { error } or null
+  contactsAnswer: (id) => ipcRenderer.invoke('contacts:answer', id), // E1: the user said yes; an offer id only
+  contactsCancel: (id) => ipcRenderer.invoke('contacts:cancel', id),
+  emailPropose: (event) => ipcRenderer.invoke('email:propose', event), // E3: "email Ann that ..." -> { say }, { writing } or null; the draft comes as 'email-card'
+  emailSend: (approval) => ipcRenderer.invoke('email:send', approval), // E4: { draftId, revision } only, never the text
+  emailDrop: (id) => ipcRenderer.invoke('email:drop', id),
+  emailEdit: (change) => ipcRenderer.invoke('email:edit', change), // E4: { draftId, revision, instruction }
   // main -> overlay
   on: (channel, handler) => {
-    if (!['summon', 'dismiss', 'talk', 'prefs', 'heard', 'note', 'controls', 'blur', 'reset', 'retry', 'presence', 'look', 'voice-progress', 'voice-status', 'cue', 'stop-talking', 'reminder', 'step-out', 'hub'].includes(channel)) return;
+    if (!['summon', 'dismiss', 'talk', 'prefs', 'heard', 'note', 'controls', 'blur', 'reset', 'retry', 'presence', 'look', 'voice-progress', 'voice-status', 'cue', 'stop-talking', 'reminder', 'step-out', 'hub', 'quiet', 'offer-gone', 'hub-reset', 'email-card', 'email-gone'].includes(channel)) return;
     ipcRenderer.on(`npc:${channel}`, (_e, arg) => handler(arg));
   },
   // Brain settings window
@@ -71,6 +79,19 @@ contextBridge.exposeInMainWorld('npc', {
   deskRemove: (id) => ipcRenderer.invoke('desk:remove', id),
   deskTick: (id, on) => ipcRenderer.invoke('desk:tick', id, on),
   onDeskChanged: (handler) => ipcRenderer.on('desk:changed', () => handler()),
+  // the Contacts window (E1)
+  contactsGet: () => ipcRenderer.invoke('contacts:get'),
+  contactsAdd: (name, address) => ipcRenderer.invoke('contacts:add', name, address),
+  contactsRename: (id, name) => ipcRenderer.invoke('contacts:rename', id, name),
+  contactsRemove: (id) => ipcRenderer.invoke('contacts:remove', id),
+  onContactsChanged: (handler) => ipcRenderer.on('contacts:changed', () => handler()),
+  // the Email settings window (E2): a password goes in, never comes back out
+  mailGet: () => ipcRenderer.invoke('mail:get'),
+  mailSave: (form) => ipcRenderer.invoke('mail:save', form),
+  mailTestPropose: (contactId) => ipcRenderer.invoke('mail:test-propose', contactId),
+  mailTestSend: (id) => ipcRenderer.invoke('mail:test-send', id),
+  mailTestCancel: (id) => ipcRenderer.invoke('mail:test-cancel', id),
+  onMailChanged: (handler) => ipcRenderer.on('mail:changed', () => handler()),
   // Activity window
   activityGet: () => ipcRenderer.invoke('activity:get'),
   // Setup check window
