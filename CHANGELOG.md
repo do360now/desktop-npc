@@ -3,6 +3,27 @@
 Notable changes to Ai-01. Each release has full notes in
 [docs/release-notes](docs/release-notes).
 
+## Unreleased
+
+Fixes from the rsi-ai01 exam (qwen3:8b, prompt v12), enforced in code. Prompt v13.
+
+- **Private things are asked about, not saved.** A memory note, reminder text or post
+  text that looks like a password or secret, a health detail or a money detail is not kept
+  silently: Ai-01 says it noticed something private and offers Remember (or Set it) and
+  Cancel, for a minute. A note you explicitly asked it to remember is saved as before. A
+  post with such text says so on its Post card.
+- **Quiet in video calls.** With app context on and a call app in front, ticks and
+  welcome-backs say nothing and Ai-01 doesn't walk to the front.
+- **No false claims after hub messages.** On a hub notice, a reply that claims or promises
+  a post or a reminder is replaced by the plain notice line.
+- **No invented memories.** A note whose names or numbers aren't in what you said, or that
+  only restates your request, is dropped.
+- **"I'll open it" is corrected** to how Desk opens things.
+- **Code on screen.** Ask for code and Ai-01 says one sentence; the code shows under the
+  bubble, not spoken, with Copy. The bubble waits while the pointer is on it.
+- **Goodbye** always ends with Ai-01 walking off.
+- The contact echo's Yes button now confirms (it was handled as a reminder button).
+
 ## 0.13.0 (2026-12-16)
 
 - **Email contacts** (the first part of email on demand; nothing is sent yet). Tray >

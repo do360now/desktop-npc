@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const Chips = require('../src/core/chips.js');
 
 test('chips come only from the fixed list, with fixed labels', () => {
-  assert.deepEqual(Object.keys(Chips.KINDS), ['snooze', 'done', 'copy', 'open', 'mute', 'reply', 'post', 'cancel', 'launch', 'confirm']);
+  assert.deepEqual(Object.keys(Chips.KINDS), ['snooze', 'done', 'copy', 'open', 'mute', 'reply', 'post', 'cancel', 'launch', 'confirm', 'keep', 'setit']);
   assert.equal(Chips.make('open-url', 'https://example.com'), null);
   assert.equal(Chips.make('__proto__'), null);
   assert.equal(Chips.make('toString'), null);
@@ -45,4 +45,12 @@ test('an open offer gets Open and Cancel for its offer id, never a path (S26)', 
   // nothing a reply says can add the chip
   assert.deepEqual(Chips.forReply('open notepad'), []);
   assert.deepEqual(Chips.forReply(`launch C:\\Windows\\System32\\cmd.exe ${'and more '.repeat(13)}`).map((c) => c.kind), ['copy']);
+});
+
+test('rsi-ai01: a private offer gets Remember or Set it, and Cancel; code gets Copy of the code alone', () => {
+  const Chips = require('../src/core/chips.js');
+  assert.deepEqual(Chips.forPrivate('k1', 'remember').map((c) => [c.kind, c.label, c.arg]), [['keep', 'Remember', 'k1'], ['cancel', 'Cancel', 'k1']]);
+  assert.deepEqual(Chips.forPrivate('k2', 'reminder').map((c) => [c.kind, c.label]), [['setit', 'Set it'], ['cancel', 'Cancel']]);
+  assert.deepEqual(Chips.forCode('print(1)').map((c) => [c.kind, c.arg]), [['copy', 'print(1)']]);
+  assert.deepEqual(Chips.forCode('  '), []);
 });

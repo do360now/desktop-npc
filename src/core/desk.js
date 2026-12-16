@@ -59,7 +59,7 @@
       if (OPEN_YES.test(t)) return 'yes';
       if (OPEN_NO.test(t)) return 'no';
       if (POST_ONLY.test(t)) return null;
-    } else if (which === 'contact') {
+    } else if (which === 'contact' || which === 'private') { // rsi-ai01: a plain yes or no keeps or drops a private note
       if (POST_ONLY.test(t) || OPEN_YES.test(t) || OPEN_NO.test(t)) return null;
     } else if (which !== 'post') return null;
     if (Courier.isYes(t)) return 'yes';

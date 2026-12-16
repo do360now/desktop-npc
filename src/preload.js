@@ -27,6 +27,8 @@ contextBridge.exposeInMainWorld('npc', {
   contactsPropose: (event) => ipcRenderer.invoke('contacts:propose', event), // E1: "add Test, test@example.com" -> an echo, { error } or null
   contactsAnswer: (id) => ipcRenderer.invoke('contacts:answer', id), // E1: the user said yes; an offer id only
   contactsCancel: (id) => ipcRenderer.invoke('contacts:cancel', id),
+  privateKeep: (id) => ipcRenderer.invoke('private:keep', id), // rsi-ai01: yes to a private-looking note or reminder; an offer id only
+  privateDrop: (id) => ipcRenderer.invoke('private:drop', id),
   emailPropose: (event) => ipcRenderer.invoke('email:propose', event), // E3: "email Ann that ..." -> { say }, { writing } or null; the draft comes as 'email-card'
   emailSend: (approval) => ipcRenderer.invoke('email:send', approval), // E4: { draftId, revision } only, never the text
   emailDrop: (id) => ipcRenderer.invoke('email:drop', id),

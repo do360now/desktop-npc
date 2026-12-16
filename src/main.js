@@ -28,6 +28,7 @@ const Hub = require('./hub.js');
 const HubLink = require('./hublink.js');
 const HubPolicy = require('./core/hubpolicy.js');
 const Courier = require('./core/courier.js');
+const Private = require('./core/private.js');
 const Desk = require('./core/desk.js');
 const Contacts = require('./core/contacts.js');
 const Mail = require('./mail.js');
@@ -499,6 +500,41 @@ function rememberNote(text) {
   console.log('[memory] kept a note'); // never the note itself: the terminal may be shared
   saveMemory();
 }
+
+// ---- private-looking notes and reminders (rsi-ai01): kept only on the user's yes ----
+const PRIVATE_MS = 60000;
+const privateConfirm = Courier.createConfirm({ prefix: 'k', ms: PRIVATE_MS, keep: ({ what, text, at }) => ({ what, text, at }) });
+
+// held: { remember?, reminder? } -> kind, from the reply. An offer for the overlay,
+// { id, what: 'remember' | 'reminder', label, text, at?, until }, or undefined. At most one:
+// the reminder, which the user asked for, before a note.
+function offerPrivate(held, result) {
+  let what = null;
+  if (held.reminder && result.reminder) what = 'reminder';
+  else if (held.remember && result.remember && memory.enabled) what = 'remember';
+  if (!what) return undefined;
+  deskConfirm.cancel(); // one offer at a time, as with posts and opens
+  contactConfirm.cancel();
+  const text = what === 'reminder' ? result.reminder.text : result.remember;
+  const at = what === 'reminder' ? Date.now() + result.reminder.seconds * 1000 : undefined;
+  const offer = privateConfirm.propose({ what, text, at });
+  console.log(`[private] held a ${what} for the user's yes`); // never the text itself
+  return { id: offer.id, what, label: Private.LABEL[held[what]], text, at, until: offer.until };
+}
+
+// The yes: the note is kept, or the reminder set for the time it was asked for.
+ipcMain.handle('private:keep', (e, id) => {
+  const o = fromOverlay(e) ? privateConfirm.take(String(id)) : null;
+  if (!o) return { ok: false, say: "That one isn't waiting any more, so I didn't keep it." };
+  if (o.what === 'reminder') {
+    const at = setReminder({ seconds: Math.max(30, Math.round((o.at - Date.now()) / 1000)), text: o.text });
+    return { ok: Boolean(at), reminderAt: at };
+  }
+  if (!memory.enabled) return { ok: false, say: 'Memory is off, so I kept nothing.' };
+  rememberNote(o.text);
+  return { ok: true };
+});
+ipcMain.handle('private:drop', (e, id) => fromOverlay(e) && privateConfirm.cancel(String(id)));
 
 function setMemoryEnabled(on) {
   memory.enabled = Boolean(on);
@@ -1080,19 +1116,24 @@ ipcMain.handle('npc:chat', async (_e, event, body, requestId) => {
   const rt = runtime(role);
   const started = Date.now();
   bus.emit('input', { id: requestId, kind: event.kind, at: started });
-  // S19: which app the user is in, only when they allowed it (main decides, not the page)
-  body = { x: Number(body?.x) || 0, depth: Number(body?.depth) || 0, app: appContextLine() || undefined };
+  // S19: which app the user is in, only when they allowed it (main decides, not the page).
+  // inCall (rsi-ai01): a video call is in front, so ticks stay silent; never sent to the model.
+  body = { x: Number(body?.x) || 0, depth: Number(body?.depth) || 0, app: appContextLine() || undefined, inCall: inCallNow() };
   try {
     const result = await brain.think(event, body, rt, true, controller.signal);
     if (result.error) console.warn(`[brain] ${new Date().toISOString().slice(11, 19)} ${event.kind} (${role}) failed: ${result.error.code}`);
     emitReply(requestId, event, role, rt, started, result);
-    if (result.ok) rememberNote(result.remember); // reply.js already dropped it on non-user turns
+    const held = (result.ok && result.held) || {}; // what looked private: asked about, not kept (rsi-ai01)
+    if (result.ok && !held.remember) rememberNote(result.remember); // reply.js already dropped it on non-user turns
     // likewise only from the user; the overlay shows the real due time under the bubble
-    if (result.ok && result.reminder) result.reminderAt = setReminder(result.reminder);
+    if (result.ok && result.reminder && !held.reminder) result.reminderAt = setReminder(result.reminder);
+    if (result.ok) result.privateOffer = offerPrivate(held, result);
     // likewise only from the user, and never posted from here: the overlay shows the exact
     // text and room with Post and Cancel (S22)
     if (result.ok && result.post) result.postOffer = offerPost(result.post.room || hubLink.last(), result.post.text);
+    if (held.post && result.postOffer && !result.postOffer.error) result.postOffer.warning = `This looks like it has ${Private.LABEL[held.post]} in it.`;
     delete result.post;
+    delete result.held;
     delete result.usage; // the overlay doesn't need these
     delete result.image;
     delete result.remember;
@@ -1506,6 +1547,9 @@ function setDucked(on) {
 }
 
 ipcMain.on('npc:stepped-out', () => { dropDraft(); steppedOut(); }); // E4: out of sight, the draft is dropped too
+
+// Is a video call app in front? Only known while the window watch runs (app context on).
+const inCallNow = () => windowWatch.running() && WinCtx.inCall(lastWindow);
 
 // What the note says about the app in front, when the user allowed it; else ''.
 function appContextLine() {
