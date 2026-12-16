@@ -8,7 +8,7 @@
   else root.NpcPrivate = factory();
 })(typeof self !== 'undefined' ? self : this, function () {
   const BODY = "(?:head|neck|back|shoulders?|arms?|elbows?|wrists?|hands?|fingers?|thumbs?|chest|ribs?|stomach|belly|tummy|hips?|legs?|knees?|ankles?|foot|feet|toes?|heels?|throat|ears?|eyes?|tooth|teeth|jaw|muscles?|joints?|spine|hamstrings?|calf|calves|shins?|groin|bladder|kidneys?|heart|lungs?)";
-  const SYMPTOM = "(?:ach(?:e|es|ed|ing|y)|hurt(?:s|ing)?|sore(?:ness)?|pain(?:s|ful)?|swollen|swelling|throbb(?:ing|ed)|stiff(?:ness)?|numb(?:ness)?|cramp(?:s|ing|ed)?|tingl(?:ing|es)|bleed(?:s|ing)?|bruised?|sprain(?:ed)?|twisted|pulled|strained|inflamed|infected|injur(?:y|ed))";
+  const SYMPTOM = "(?:ach(?:e|es|ed|ing|y)|hurt(?:s|ing)?|sore(?:ness)?|pain(?:s|ful)?|swollen|swelling|throbb(?:ing|ed)|stiff(?:ness)?|numb(?:ness)?|cramp(?:s|ing|ed)?|tingl(?:ing|es)|bleed(?:s|ing)?|bruised?|sprain(?:ed)?|twisted|pulled|strained|inflamed|infected|injur(?:y|ed)|bother(?:s|ed|ing)?|troubl(?:e|es|ed|ing)|giving (?:me|him|her|them) (?:grief|trouble)|acting up|playing up|killing (?:me|him|her|them))";
   const PATTERNS = Object.freeze({
     secret: [
       /\bpass(?:word|phrase|code|key)s?\b/i,
@@ -80,9 +80,26 @@
   // a negation ("don't remember this"), a question ("do you remember my wifi?") or "I can't
   // remember if I told you".
   const REQUEST = /^(?:(?:ok(?:ay)?|hey|hi|so|and|also|oh|ai-?01|now|just)\s+)*(?:please\s+)?(?:(?:can|could|will|would) you\s+(?:please\s+)?|i (?:want|need|'d like) you to\s+|i'd like you to\s+|be sure to\s+|make sure (?:you|to)\s+)?(?:remember(?!\s+(?:when|how|if|whether|what|who|where|why|which)\b)|memori[sz]e|don'?t forget|do not forget|never forget|note (?:this|that|it|down)|make a note|take a note|keep (?:this|that|it) in mind|save (?:this|that|it))\b(?:\s+(?:please|for me))?/i;
-  const askedToRemember = (said) => String(said ?? '').replace(/[‘’]/g, "'")
-    .split(/[.,;:!?\n]+|\s(?:but|and then|so|because)\s/i)
-    .some((clause) => REQUEST.test(clause.trim()));
+  // The user said not to keep it: "remember, don't save this: ...", "don't write that down",
+  // "off the record". Then nothing is kept, asked about or not.
+  const NOT_KEEP = /\b(?:don'?t|do not|never|please don'?t|no need to)\s+(?:(?:you\s+)?(?:ever\s+)?)(?:save|keep|store|record|log|memori[sz]e|write (?:this|that|it) down|note (?:this|that|it)(?: down)?|remember (?:this|that|it|these|any of (?:this|that)))\b|\boff the record\b|\bforget (?:i said|that i said|this|that) (?:straight away|right away|after|once)\b|\b(?:not|nothing) (?:to be )?(?:saved|kept|stored)\b/i;
+  const askedNotToKeep = (said) => NOT_KEEP.test(String(said ?? '').replace(/[‘’]/g, "'"));
+  // A question about what Ai-01 recalls is not a request: "can you remember my password?",
+  // "remember my wifi?", "remember that time I got hacked?". A request phrased as a question
+  // still is: "could you remember that my birthday is May 3?".
+  const RECALL = /^(?:(?:ok(?:ay)?|hey|hi|so|and|also|oh|ai-?01|now|just)\s+)*(?:(?:can|could|will|would|do|did) you\s+(?:still\s+|please\s+)?)?remember\s+(?!that\s+(?!time\b|day\b|night\b|one\b))/i;
+  const REMINISCE = /\bremember (?:that|the) (?:time|day|night|week|trip|one)\b|\bremember (?:last|when|how)\b/i;
+  const askedToRemember = (said) => {
+    const text = String(said ?? '').replace(/[‘’]/g, "'");
+    if (askedNotToKeep(text)) return false;
+    return (text.match(/[^.,;:!?\n]+[.,;:!?\n]*/g) || [])
+      .flatMap((part) => {
+        const pieces = part.split(/\s(?:but|and then|so|because)\s/i);
+        const end = part.trim().slice(-1);
+        return pieces.map((p, i) => ({ clause: p.trim().replace(/[.,;:!?\n]+$/, ''), question: i === pieces.length - 1 && end === '?' }));
+      })
+      .some(({ clause, question }) => REQUEST.test(clause) && !REMINISCE.test(clause) && !(question && RECALL.test(clause)));
+  };
 
-  return { PATTERNS, LABEL, looksPrivate, askedToRemember };
+  return { PATTERNS, LABEL, looksPrivate, askedToRemember, askedNotToKeep };
 });

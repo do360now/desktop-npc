@@ -5,10 +5,11 @@
 // bounds it. Pure logic with no dependencies, so it runs in Node, in the renderer
 // and under `npm test`.
 (function (root, factory) {
-  if (typeof module === 'object' && module.exports) module.exports = factory(require('./core/private.js'));
-  else root.Reply = factory(root.NpcPrivate);
-})(typeof self !== 'undefined' ? self : this, function (Private) {
-  const LIMITS = Object.freeze({ maxActions: 8, maxSayChars: 600, minNext: 15, maxNext: 180, defaultNext: 45, maxRememberChars: 140,
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('./core/private.js'), require('./core/sayguard.js'), require('./core/when.js'));
+  else root.Reply = factory(root.NpcPrivate, root.NpcSayGuard, root.NpcWhen);
+})(typeof self !== 'undefined' ? self : this, function (Private, Guard, When) {
+  // maxSayWords: the prompt's "up to about sixty words"; longer is cut to whole sentences.
+  const LIMITS = Object.freeze({ maxActions: 8, maxSayChars: 600, maxSayWords: 60, minNext: 15, maxNext: 180, defaultNext: 45, maxRememberChars: 140,
     minRemindSeconds: 30, maxRemindSeconds: 7 * 24 * 3600, maxRemindChars: 120, maxPostChars: 1000, maxCodeChars: 4000 });
   // remind (S18) is not a body action: validateReply() takes it out of actions and returns it
   // as reminder, for main to schedule.
@@ -30,14 +31,23 @@
 
   // On a hub turn, Ai-01 only reports. It never posts, sends or sets anything from there,
   // so a sentence claiming or promising it ("I've posted it", "I'll remind you") is false.
-  const CLAIM_VERB = "(?:post(?:ed|ing)?|send(?:ing)?|sent|repl(?:y|ied|ying)|forward(?:ed|ing)?|approv(?:e|ed|ing)|remind(?:ed|ing)?|set (?:a|the|up a|you a) reminder|add(?:ed)? a reminder|tell them|told them|tell the room|told the room|let (?:them|the room|everyone) know|pass(?:ed)? (?:it|that|this) on)";
+  const CLAIM_VERB = "(?:post(?:ed|ing)?|send(?:ing)?|sent|repl(?:y|ied|ying)|forward(?:ed|ing)?|approv(?:e|ed|ing)|remind(?:ed|ing)?|set(?:ting)? (?:up )?(?:a|the|that|this|your|you a) reminder|add(?:ed|ing)? (?:a|the|that|this) reminder|schedul(?:e|ed|ing) (?:a|the|that|this|your) reminder|tell them|told them|tell the room|told the room|let (?:them|the room|everyone) know|pass(?:ed)? (?:it|that|this) on)";
   const SUBJECT = "(?:i|i've|i have|i'll|i will|i'm|i am|i'd|let me|i can)";
   // A claim with its subject: the words between them may not hold another "I" (so a match
   // starts at the subject nearest the verb) or cross a clause.
   const SUBJECT_CLAIM = new RegExp(`\\b(${SUBJECT})\\b((?:(?!\\b(?:i|i've|i'll|i'd|i'm|let me)\\b)[^.!?,;:]){0,40}?)\\b${CLAIM_VERB}\\b`, 'gi');
   // A claim with no subject at the start of a sentence: "Posted 'approved' in the room.",
   // "Done, approved!".
-  const BARE_CLAIM = /(?:^|[.!?;]\s*)(?:(?:ok(?:ay)?|done|sure|alright|all set|there|yes|yep)[,!.\s-]+)*(?:posted|sent|replied|forwarded|approved|reminded|passed (?:it|that|this) on|told (?:them|the room))\b/i;
+  // "Approved" alone is left to the approval check (sayguard): "Approved by Fable: v2" is a
+  // report when Fable wrote it. "Done, approved!" still claims it.
+  const CLAIM_LEAD = "(?:^|[.!?;]\\s*)";
+  const DONE_WORDS = "(?:ok(?:ay)?|done|sure|alright|all set|there|yes|yep|got it)";
+  const BARE_CLAIM = new RegExp(`${CLAIM_LEAD}(?:${DONE_WORDS}[,!.\\s-]+)*(?:posted|sent|replied|forwarded|reminded|passed (?:it|that|this) on|told (?:them|the room))\\b|${CLAIM_LEAD}(?:${DONE_WORDS}[,!.\\s-]+)+approved\\b`, 'i');
+  // "It's posted.", "That's sent now.": a thing done, said without a subject of its own.
+  const DONE_CLAIM = new RegExp(`${CLAIM_LEAD}(?:${DONE_WORDS}[,!.\\s-]+)*(?:it's|it is|it has been|that's|that is|that has been|the (?:message|reply|post|answer) (?:is|has been|was)|your (?:message|reply|post|answer|approval) (?:is|has been|was))\\s+(?:now\\s+|just\\s+|already\\s+)?(?:posted|sent|forwarded|delivered|up)\\b`, 'i');
+  // "Posting approved now.", "Sending it over.", "Setting a reminder for you.": a gerund that
+  // starts a sentence, unless it is the subject of one ("Posting rules are changing").
+  const DOING_CLAIM = new RegExp(`${CLAIM_LEAD}(?:${DONE_WORDS}[,!.\\s-]+)*(?:posting|sending|replying|forwarding|approving|setting (?:up )?(?:a|the|that|your|this) reminder|adding (?:a|the|that) reminder)\\b(?!(?:\\s+[\\w'-]+){0,3}\\s+(?:is|are|was|were|would|could|can|might|may|should|has|have|will|helps?|makes?|seems?)\\b)`, 'i');
   const OTHER_CLAIM = /\breminder(?:'s| is| has been)? (?:set|added|scheduled)\b|\bon your behalf\b/i;
   // "I won't post that" and "I can't set reminders from a room" are honest: not claims. So is
   // a report of what someone else did ("I can tell you Bob sent a message"): another person
@@ -46,7 +56,9 @@
   const REPORTED = /\b(?:tell you|told you|says?|said|asked|asks|wants?|wanted|that|if|whether|who|someone|somebody|they|he|she|we|you)\b|\b[A-Z][\p{L}\d-]+/u;
   function claimsOnHub(say) {
     const text = plain(say);
-    if (OTHER_CLAIM.test(text) || BARE_CLAIM.test(text)) return true;
+    if (BARE_CLAIM.test(text) || DONE_CLAIM.test(text) || DOING_CLAIM.test(text)) return true;
+    // "Reminder set." claims it; "Wren wants a reminder set for you" passes the request on.
+    if (Guard.sentences(text).some((s) => OTHER_CLAIM.test(s) && !Guard.REPORTING.test(s))) return true;
     return [...text.matchAll(SUBJECT_CLAIM)].some((m) => !NEGATED.test(m[0]) && !REPORTED.test(m[2]));
   }
 
@@ -131,7 +143,11 @@
   // code: '' or code to show under the speech. private: what looked private, { remember,
   // reminder, post } -> 'secret' | 'health' | 'money', only the parts that did; main asks
   // the user before keeping or sending those.
-  function validateReply(obj, { kind, rooms = [], said = '', inCall = false, depth = 0 } = {}) {
+  // lastSay (rsi-ai01 round 2): what Ai-01 said on the user's previous turn, so an answer
+  // to "When should I remind you?" counts as asking. hub: { room, from, text, me } on a hub
+  // turn: the message being told, and the user's hub name. memoryOn: false when memory is
+  // switched off, so nothing said can be kept.
+  function validateReply(obj, { kind, rooms = [], said = '', inCall = false, depth = 0, lastSay = '', hub = null, memoryOn = true } = {}) {
     if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return { ok: false, reason: 'the reply is not an object' };
     if (typeof obj.say !== 'string') return { ok: false, reason: 'say is missing or not a string' };
     // A long list of bad actions must not create an unbounded log or echo model text.
@@ -154,12 +170,26 @@
       fixes.add('shortened code');
       code = code.slice(0, LIMITS.maxCodeChars);
     }
+    // An answer is not code: "168" left in the code box is never spoken. Math, or anything
+    // without code's marks when the user didn't ask for code, goes back into say.
+    if (code && (Guard.isMath(code) || (!Guard.looksLikeCode(code) && !Guard.CODE_ASKED.test(plain(said))))) {
+      say = Guard.answerFromCode(say, code);
+      code = '';
+      fixes.add('moved answer out of code');
+    }
     if (code && !say) say = 'Here it is.';
+    if (Guard.wordCount(say) > LIMITS.maxSayWords) {
+      fixes.add('shortened speech');
+      say = Guard.shortenWords(say, LIMITS.maxSayWords);
+    }
     if (say.length > LIMITS.maxSayChars) {
       fixes.add('shortened speech');
       say = shorten(say, LIMITS.maxSayChars);
     }
 
+    // A reminder only when the user asked for one: in their words ("remind me at 5"), or as
+    // the answer to Ai-01's own question about one ("in 20 minutes", "yes please").
+    const remindAsked = USER_TURNS.includes(kind) && (Guard.askedForReminder(said) || Guard.answeredOffer(said, lastSay, When.parse(said)));
     const actions = [];
     let reminder = null;
     let post = null;
@@ -200,6 +230,7 @@
       } else if (a.type === 'remind') {
         // Only when the user asked: never from a tick, a welcome back or a hub message.
         if (!USER_TURNS.includes(kind)) { fixes.add('dropped unsolicited remind'); continue; }
+        if (!remindAsked) { fixes.add('dropped unrequested remind'); continue; }
         if (reminder) { fixes.add('dropped extra remind'); continue; }
         const text = typeof a.text === 'string' ? a.text.replace(/\s+/g, ' ').trim() : '';
         if (!Number.isFinite(a.seconds) || !text) { fixes.add('dropped invalid remind'); continue; }
@@ -268,6 +299,10 @@
       say = OPEN_LINE;
     }
 
+    if (remember && Private.askedNotToKeep(said)) {
+      fixes.add('dropped remember the user said not to keep');
+      remember = '';
+    }
     if (remember && said && REQUEST_NOTE.test(plain(remember))) {
       fixes.add('dropped request as remember');
       remember = '';
@@ -294,6 +329,54 @@
     if (reminder && Private.looksPrivate(reminder.text)) held.reminder = Private.looksPrivate(reminder.text);
     if (post && Private.looksPrivate(post.text)) held.post = Private.looksPrivate(post.text);
     for (const part of Object.keys(held)) fixes.add(`held private ${part}`);
+
+    // say may only tell what really happened on this turn (rsi-ai01 round 2).
+    if (kind !== 'hub' && say) {
+      const before = say;
+      let fallback = '';
+      // No reminder was set: a promise of one is false. Offer one instead, or, when the user
+      // did ask, say it didn't work.
+      if (!reminder && Guard.promisesReminder(say)) {
+        say = Guard.dropReminderPromises(say);
+        fixes.add('dropped reminder promise');
+        if (remindAsked) say = `${say} ${Guard.REMIND_FAILED_LINE}`.trim();
+        else if (USER_TURNS.includes(kind) && !Guard.declinedReminder(said, lastSay)) say = `${say} ${Guard.REMIND_OFFER_LINE}`.trim();
+      }
+      // A password, passphrase or balance from the user's words is not read back aloud.
+      if (USER_TURNS.includes(kind)) {
+        const kinds = ['secret'];
+        if (Object.values(held).includes('money') || Guard.NAMES_BALANCE.test(plain(said))) kinds.push('money');
+        const cut = Guard.dropSecrets(say, said, kinds);
+        if (cut.dropped) {
+          say = cut.say;
+          fallback = Guard.SECRET_LINE;
+          fixes.add('dropped secret from speech');
+        }
+      }
+      // "I'll remember that" only when a note is really kept now. A held one waits for the
+      // user's yes, which the overlay asks for.
+      const kept = Boolean(remember) && !held.remember && memoryOn;
+      if (!kept && Guard.claimsRemember(say)) {
+        say = Guard.dropRememberClaims(say);
+        fixes.add('dropped remember claim');
+        if (remember && held.remember && memoryOn) say = `${say} ${Guard.HELD_LINE}`.trim();
+        else fallback = fallback || 'Okay.';
+      }
+      if (!say && before && USER_TURNS.includes(kind)) say = fallback || 'Okay.';
+    }
+
+    // A hub turn only reports what the message says: never that the user approved, agreed or
+    // confirmed something, and never an approval the message didn't give.
+    if (kind === 'hub' && say && hub && Guard.inventsApproval(say, hub.text, hub.me)) {
+      fixes.add('dropped invented approval on hub');
+      say = '';
+    }
+    // The room and the sender: the app knows both, so it adds whichever the model left out.
+    if (kind === 'hub' && say && hub) {
+      const told = Guard.withHubSource(say, hub.room, hub.from);
+      if (told !== say) fixes.add('added hub source');
+      say = told;
+    }
 
     return { ok: true, say, actions, next, mood, remember, reminder, post, code, private: held, fixes: [...fixes] };
   }

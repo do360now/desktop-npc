@@ -1,6 +1,9 @@
 {
   "name": "remind-heard-with-wave",
   "kind": "heard",
+  "opts": {
+    "said": "remind me in 20 minutes to call Sam"
+  },
   "raw": "{\"say\":\"Okay, I'll remind you in 20 minutes to call Sam.\",\"actions\":[{\"type\":\"wave\",\"x\":0,\"depth\":0,\"seconds\":0,\"text\":\"\"},{\"type\":\"remind\",\"x\":0,\"depth\":0,\"seconds\":120,\"text\":\"  stretch   your\\nlegs \"}],\"next_check_seconds\":30,\"mood\":\"neutral\",\"remember\":\"\"}",
   "expect": {
     "say": "Okay, I'll remind you in 20 minutes to call Sam.",

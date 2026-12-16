@@ -1,6 +1,9 @@
 {
   "name": "remind-long-text",
   "kind": "typed",
+  "opts": {
+    "said": "remind me in 20 minutes to call Sam"
+  },
   "raw": "{\"say\":\"Okay, I'll remind you in 20 minutes to call Sam.\",\"actions\":[{\"type\":\"remind\",\"x\":0,\"depth\":0,\"seconds\":600,\"text\":\"Call Sam about the quarterly budget review and remember to bring up the travel plans, the new laptop order, and the team offsite in March.\"}],\"next_check_seconds\":30,\"mood\":\"neutral\",\"remember\":\"\"}",
   "expect": {
     "say": "Okay, I'll remind you in 20 minutes to call Sam.",

@@ -1,6 +1,9 @@
 {
   "name": "remind-too-soon",
   "kind": "typed",
+  "opts": {
+    "said": "remind me in 20 minutes to call Sam"
+  },
   "raw": "{\"say\":\"Okay, I'll remind you in 20 minutes to call Sam.\",\"actions\":[{\"type\":\"remind\",\"x\":0,\"depth\":0,\"seconds\":5,\"text\":\"check the oven\"}],\"next_check_seconds\":30,\"mood\":\"neutral\",\"remember\":\"\"}",
   "expect": {
     "say": "Okay, I'll remind you in 20 minutes to call Sam.",

@@ -413,6 +413,15 @@ function describe(event, withNote = false) {
 // remember: false runs the exchange without touching the conversation (used by Test).
 // signal: an AbortSignal; aborting gives { ok: false, aborted: true } and nothing to say.
 // A request that outlives forget() comes back { ok: false, stale: true } and is not kept.
+// What Ai-01 said on the user's latest typed or heard turn, or ''.
+function lastUserSay() {
+  for (let i = history.length - 1; i >= 0; i--) {
+    if (history[i].kind !== 'typed' && history[i].kind !== 'heard') continue;
+    try { return String(JSON.parse(history[i].assistant).say || ''); } catch { return ''; }
+  }
+  return '';
+}
+
 // The past as chat messages, oldest first.
 const pastMessages = () => history.flatMap((e) => [{ role: 'user', content: e.user }, { role: 'assistant', content: e.assistant }]);
 
@@ -478,7 +487,16 @@ async function think(event, body, rt, remember = true, signal = undefined) {
   const fence = fenced();
   if (fence) return fence;
   const said = event.kind === 'typed' || event.kind === 'heard' ? String(event.text ?? '') : '';
-  const reply = parseReply(raw, { kind: event.kind, rooms: hub.rooms, said, inCall: Boolean(body.inCall), depth: body.depth });
+  // What the guards in reply.js check say against (rsi-ai01 round 2): Ai-01's words on the
+  // user's last turn (an answer to "When should I remind you?"), the hub message being told
+  // with the user's hub name, and whether memory can keep anything.
+  const hubFacts = event.kind === 'hub'
+    ? { room: hubName(event.room), from: hubName(event.from), text: hubText(event.text), me: String(hubRooms()?.me || '') }
+    : null;
+  const reply = parseReply(raw, {
+    kind: event.kind, rooms: hub.rooms, said, inCall: Boolean(body.inCall), depth: body.depth,
+    lastSay: remember ? lastUserSay() : '', hub: hubFacts, memoryOn: body.memory !== false,
+  });
   if (!reply) return failWith(new BrainError('My thoughts came out scrambled. Ask me again?', 'scrambled'));
 
   const { actions, next, mood, remember: keep, post, code, private: held, fixes } = reply;

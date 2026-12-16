@@ -484,7 +484,7 @@ function loadMemory() {
   memory.notes = Memory.clean(data.notes);
   brain.useMemory(() => (memory.enabled ? Memory.promptBlock(memory.notes) : ''));
   // S22: the rooms a spoken "tell the room ..." may answer (user turns only; brain.js)
-  brain.useHubRooms(() => (hubConfigured() ? { rooms: hubRoomNames(), last: hubLink.last() } : null));
+  brain.useHubRooms(() => (hubConfigured() ? { rooms: hubRoomNames(), last: hubLink.last(), me: hubCfg.me } : null));
 }
 
 function saveMemory() {
@@ -1118,7 +1118,9 @@ ipcMain.handle('npc:chat', async (_e, event, body, requestId) => {
   bus.emit('input', { id: requestId, kind: event.kind, at: started });
   // S19: which app the user is in, only when they allowed it (main decides, not the page).
   // inCall (rsi-ai01): a video call is in front, so ticks stay silent; never sent to the model.
-  body = { x: Number(body?.x) || 0, depth: Number(body?.depth) || 0, app: appContextLine() || undefined, inCall: inCallNow() };
+  // memory: whether a note can be kept at all, so Ai-01 doesn't say "I'll remember that"
+  // with memory off; never sent to the model either.
+  body = { x: Number(body?.x) || 0, depth: Number(body?.depth) || 0, app: appContextLine() || undefined, inCall: inCallNow(), memory: memory.enabled };
   try {
     const result = await brain.think(event, body, rt, true, controller.signal);
     if (result.error) console.warn(`[brain] ${new Date().toISOString().slice(11, 19)} ${event.kind} (${role}) failed: ${result.error.code}`);

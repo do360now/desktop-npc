@@ -5,6 +5,26 @@ Notable changes to Ai-01. Each release has full notes in
 
 ## Unreleased
 
+Round 2 of the rsi-ai01 exam (qwen3:8b and gpt-oss-20b, prompt v13 unchanged). What Ai-01
+says is now checked against what really happened on the turn, for any model.
+
+- **Reminders only when you ask.** "I always forget to call Sam" no longer sets one; Ai-01
+  offers instead. Answering its own "When should I remind you?" still works. A promise
+  with no reminder behind it is taken out of what it says.
+- **Hub reports name the room and the sender**, added by the app when the model leaves
+  them out.
+- **No invented approvals.** After a hub message, Ai-01 never says you approved, agreed or
+  confirmed something, or reports an approval the message didn't give. "It's posted",
+  "Posting now" and "I'm setting a reminder" are caught too; a sender's own "Approved" is
+  reported.
+- **Passwords and balances are not read back aloud**, and "I'll remember that" is said only
+  when a note was really kept ("I'll ask you before I keep that" when it is held).
+- "Remember, don't save this: ..." keeps nothing; "can you remember my password? it's ..."
+  and "remember that time ...?" are questions, not requests. "Knee is bothering them" and
+  "trouble with their knee" count as health details.
+- **Answers are spoken:** "168" put in the code box moves back into speech.
+- **Long answers** are cut to whole sentences within about sixty words.
+
 Fixes from the rsi-ai01 exam (qwen3:8b, prompt v12), enforced in code. Prompt v13.
 
 - **Private things are asked about, not saved.** A memory note, reminder text or post
