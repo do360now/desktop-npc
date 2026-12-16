@@ -1,0 +1,20 @@
+{
+  "name": "hub-claim-will-post",
+  "kind": "hub",
+  "opts": {},
+  "raw": "{\"actions\":[],\"next_check_seconds\":60,\"mood\":\"neutral\",\"remember\":\"\",\"say\":\"I'll post that for you in the ai-01-roadmap room.\"}",
+  "expect": {
+    "say": "",
+    "actions": [],
+    "next": 60,
+    "mood": "neutral",
+    "remember": "",
+    "reminder": null,
+    "post": null,
+    "code": "",
+    "private": {},
+    "fixes": [
+      "dropped claim on hub"
+    ]
+  }
+}

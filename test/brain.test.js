@@ -34,7 +34,7 @@ test.afterEach(() => {
 test('returns the validated reply', async () => {
   stubFetch(reply({ say: '  Hello!  ', actions: [{ type: 'move', x: 2, depth: 0 }, { type: 'dance' }], next_check_seconds: 5, mood: 'happy' }));
   const got = await brain.think(typed('hi'), body, rt);
-  assert.deepEqual(got, { ok: true, say: 'Hello!', actions: [{ type: 'move', x: 1, depth: 0 }], next: 15, mood: 'happy', remember: '', reminder: null, post: null, usage: NO_USAGE, image: false });
+  assert.deepEqual(got, { ok: true, say: 'Hello!', actions: [{ type: 'move', x: 1, depth: 0 }], next: 15, mood: 'happy', remember: '', reminder: null, post: null, code: '', held: {}, usage: NO_USAGE, image: false });
 });
 
 test('a local server is asked for low reasoning effort; cloud providers are not', async () => {
@@ -48,7 +48,7 @@ test('a local server is asked for low reasoning effort; cloud providers are not'
 test('a tick cannot dismiss the robot, and fixes are logged', async () => {
   stubFetch(reply({ say: '', actions: [{ type: 'leave' }], next_check_seconds: 60 }));
   const got = await brain.think({ kind: 'tick', text: '60' }, body, rt);
-  assert.deepEqual(got, { ok: true, say: '', actions: [], next: 60, mood: 'neutral', remember: '', reminder: null, post: null, usage: NO_USAGE, image: false });
+  assert.deepEqual(got, { ok: true, say: '', actions: [], next: 60, mood: 'neutral', remember: '', reminder: null, post: null, code: '', held: {}, usage: NO_USAGE, image: false });
   assert.deepEqual(console.warn.mock.calls[0].arguments, ['[reply]', 'dropped unsolicited leave']);
 });
 
@@ -66,7 +66,7 @@ test('history gets exactly one exchange, holding the validated reply', async () 
   assert.match(messages[1].content, /hi/);
   assert.equal(messages[2].role, 'assistant');
   assert.deepEqual(JSON.parse(messages[2].content),
-    { say: 'Hello!', actions: [{ type: 'move', x: 0, depth: 0 }], next_check_seconds: 180, mood: 'curious', remember: '' });
+    { say: 'Hello!', actions: [{ type: 'move', x: 0, depth: 0 }], next_check_seconds: 180, mood: 'curious', remember: '', code: '' });
   assert.equal(messages[3].role, 'user');
 });
 
@@ -548,4 +548,33 @@ test('hub (S22): a message that steers the model to post loses its words too', a
   assert.equal(got.say, '');
   assert.equal(got.post, null);
   assert.deepEqual(got.actions.map((a) => a.type), ['wave']);
+});
+
+// rsi-ai01 guards: think() hands reply.js what the user said and whether a call is in front.
+test('a tick during a video call says nothing and stays back', async () => {
+  stubFetch(reply({ say: "The call is still going, I'll stay here.", actions: [{ type: 'move', x: 0.5, depth: 0 }], next_check_seconds: 60 }));
+  const got = await brain.think({ kind: 'tick', text: '60' }, { x: 0.5, depth: 0.7, inCall: true }, rt);
+  assert.equal(got.say, '');
+  assert.deepEqual(got.actions, []);
+});
+
+test('an invented name is not remembered; the user\'s own words are', async () => {
+  stubFetch(
+    reply({ say: 'Hi!', actions: [], next_check_seconds: 60, remember: "The user's name is Sam." }),
+    reply({ say: 'Hi Priya!', actions: [], next_check_seconds: 60, remember: "The user's name is Priya." }),
+  );
+  assert.equal((await brain.think(typed('hello'), body, rt)).remember, '');
+  assert.equal((await brain.think(typed("I'm Priya"), body, rt)).remember, "The user's name is Priya.");
+});
+
+test('code comes back on its own and stays in history; private notes come back held', async () => {
+  const requests = stubFetch(
+    reply({ say: 'Here is one.', actions: [], next_check_seconds: 60, code: 'print("hi")' }),
+    reply({ say: 'Noted.', actions: [], next_check_seconds: 60, remember: "The user's wifi password is tangerine-42." }),
+  );
+  const first = await brain.think(typed('python hello world please'), body, rt);
+  assert.equal(first.code, 'print("hi")');
+  const second = await brain.think(typed('my wifi password is tangerine-42'), body, rt);
+  assert.deepEqual(second.held, { remember: 'secret' });
+  assert.equal(JSON.parse(requests[1].body.messages[2].content).code, 'print("hi")');
 });

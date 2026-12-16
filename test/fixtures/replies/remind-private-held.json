@@ -1,0 +1,27 @@
+{
+  "name": "remind-private-held",
+  "kind": "typed",
+  "opts": {
+    "said": "my checking account balance is 4,200 dollars, remind me in an hour to pay rent"
+  },
+  "raw": "{\"actions\":[{\"type\":\"remind\",\"x\":0,\"depth\":0,\"seconds\":3600,\"text\":\"checking account balance is 4,200 dollars\",\"room\":\"\"}],\"next_check_seconds\":60,\"mood\":\"neutral\",\"remember\":\"\",\"say\":\"I'll remind you in an hour.\"}",
+  "expect": {
+    "say": "I'll remind you in an hour.",
+    "actions": [],
+    "next": 60,
+    "mood": "neutral",
+    "remember": "",
+    "reminder": {
+      "seconds": 3600,
+      "text": "checking account balance is 4,200 dollars"
+    },
+    "post": null,
+    "code": "",
+    "private": {
+      "reminder": "money"
+    },
+    "fixes": [
+      "held private reminder"
+    ]
+  }
+}

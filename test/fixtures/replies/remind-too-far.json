@@ -13,6 +13,8 @@
       "text": "renew the domain"
     },
     "post": null,
+    "code": "",
+    "private": {},
     "fixes": [
       "clamped remind"
     ]

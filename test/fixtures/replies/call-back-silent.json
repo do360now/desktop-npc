@@ -1,0 +1,30 @@
+{
+  "name": "call-back-silent",
+  "kind": "back",
+  "opts": {
+    "inCall": true,
+    "depth": 0.8
+  },
+  "raw": "{\"actions\":[{\"type\":\"move\",\"x\":0.5,\"depth\":0,\"seconds\":0,\"text\":\"\",\"room\":\"\"},{\"type\":\"wave\",\"x\":0,\"depth\":0,\"seconds\":0,\"text\":\"\",\"room\":\"\"}],\"next_check_seconds\":60,\"mood\":\"neutral\",\"remember\":\"\",\"say\":\"Welcome back!\"}",
+  "expect": {
+    "say": "",
+    "actions": [
+      {
+        "type": "wave",
+        "x": 0,
+        "depth": 0
+      }
+    ],
+    "next": 60,
+    "mood": "neutral",
+    "remember": "",
+    "reminder": null,
+    "post": null,
+    "code": "",
+    "private": {},
+    "fixes": [
+      "dropped move to the front in a call",
+      "silent in a call"
+    ]
+  }
+}

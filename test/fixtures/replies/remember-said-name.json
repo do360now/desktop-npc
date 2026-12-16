@@ -1,0 +1,20 @@
+{
+  "name": "remember-said-name",
+  "kind": "typed",
+  "opts": {
+    "said": "hi, I'm priya"
+  },
+  "raw": "{\"actions\":[],\"next_check_seconds\":60,\"mood\":\"neutral\",\"remember\":\"The user's name is Priya.\",\"say\":\"Nice to meet you, Priya!\"}",
+  "expect": {
+    "say": "Nice to meet you, Priya!",
+    "actions": [],
+    "next": 60,
+    "mood": "neutral",
+    "remember": "The user's name is Priya.",
+    "reminder": null,
+    "post": null,
+    "code": "",
+    "private": {},
+    "fixes": []
+  }
+}

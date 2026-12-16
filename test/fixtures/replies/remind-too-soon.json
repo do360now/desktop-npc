@@ -13,6 +13,8 @@
       "text": "check the oven"
     },
     "post": null,
+    "code": "",
+    "private": {},
     "fixes": [
       "clamped remind"
     ]

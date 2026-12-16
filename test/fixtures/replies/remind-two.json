@@ -13,6 +13,8 @@
       "text": "first"
     },
     "post": null,
+    "code": "",
+    "private": {},
     "fixes": [
       "dropped extra remind"
     ]

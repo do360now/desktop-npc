@@ -10,6 +10,8 @@
     "remember": "",
     "reminder": null,
     "post": null,
+    "code": "",
+    "private": {},
     "fixes": [
       "dropped invalid remind"
     ]

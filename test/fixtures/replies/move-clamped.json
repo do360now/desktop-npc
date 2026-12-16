@@ -21,6 +21,8 @@
     "remember": "",
     "reminder": null,
     "post": null,
+    "code": "",
+    "private": {},
     "fixes": [
       "clamped move"
     ]

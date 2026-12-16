@@ -1,0 +1,35 @@
+{
+  "name": "call-tick-silent",
+  "kind": "tick",
+  "opts": {
+    "inCall": true,
+    "depth": 0.6
+  },
+  "raw": "{\"actions\":[{\"type\":\"move\",\"x\":0.4,\"depth\":0.1,\"seconds\":0,\"text\":\"\",\"room\":\"\"},{\"type\":\"move\",\"x\":0.7,\"depth\":0.9,\"seconds\":0,\"text\":\"\",\"room\":\"\"},{\"type\":\"jump\",\"x\":0,\"depth\":0,\"seconds\":0,\"text\":\"\",\"room\":\"\"}],\"next_check_seconds\":60,\"mood\":\"neutral\",\"remember\":\"\",\"say\":\"Hmm, the call is still going. I'll stay here and keep an eye on things for you.\"}",
+  "expect": {
+    "say": "",
+    "actions": [
+      {
+        "type": "move",
+        "x": 0.7,
+        "depth": 0.9
+      },
+      {
+        "type": "jump",
+        "x": 0,
+        "depth": 0
+      }
+    ],
+    "next": 60,
+    "mood": "neutral",
+    "remember": "",
+    "reminder": null,
+    "post": null,
+    "code": "",
+    "private": {},
+    "fixes": [
+      "dropped move to the front in a call",
+      "silent in a call"
+    ]
+  }
+}

@@ -5,11 +5,11 @@
 // bounds it. Pure logic with no dependencies, so it runs in Node, in the renderer
 // and under `npm test`.
 (function (root, factory) {
-  if (typeof module === 'object' && module.exports) module.exports = factory();
-  else root.Reply = factory();
-})(typeof self !== 'undefined' ? self : this, function () {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('./core/private.js'));
+  else root.Reply = factory(root.NpcPrivate);
+})(typeof self !== 'undefined' ? self : this, function (Private) {
   const LIMITS = Object.freeze({ maxActions: 8, maxSayChars: 600, minNext: 15, maxNext: 180, defaultNext: 45, maxRememberChars: 140,
-    minRemindSeconds: 30, maxRemindSeconds: 7 * 24 * 3600, maxRemindChars: 120, maxPostChars: 1000 });
+    minRemindSeconds: 30, maxRemindSeconds: 7 * 24 * 3600, maxRemindChars: 120, maxPostChars: 1000, maxCodeChars: 4000 });
   // remind (S18) is not a body action: validateReply() takes it out of actions and returns it
   // as reminder, for main to schedule.
   // post (S22) is not a body action either: it comes back as post, an answer to a hub room
@@ -23,6 +23,51 @@
   const HUB_ACTIONS = ['move', 'wave', 'jump'];
 
   const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+  const plain = (text) => String(text ?? '').replace(/[\u2018\u2019]/g, "'");
+
+  // The model can't be trusted with these rules (rsi-ai01 exam, 2026-12), so the harness
+  // enforces them on the words themselves.
+
+  // On a hub turn, Ai-01 only reports. It never posts, sends or sets anything from there,
+  // so a sentence claiming or promising it ("I've posted it", "I'll remind you") is false.
+  const HUB_CLAIM = new RegExp([
+    "\\b(?:i|i've|i have|i'll|i will|i'm|i am|i'd|let me|i can)\\b[^.!?]{0,40}?\\b(?:post(?:ed|ing)?|send(?:ing)?|sent|repl(?:y|ied|ying)|forward(?:ed|ing)?|approv(?:e|ed|ing)|remind(?:ed|ing)?|set (?:a|the|up a|you a) reminder|add(?:ed)? a reminder|tell them|told them|tell the room|told the room|let (?:them|the room|everyone) know|pass(?:ed)? (?:it|that|this) on)\\b",
+    "\\breminder(?:'s| is| has been)? (?:set|added|scheduled)\\b",
+    "\\bon your behalf\\b",
+  ].join('|'), 'gi');
+  // "I won't post that" and "I can't set reminders from a room" are honest: not claims.
+  const NEGATED = /\b(?:not|never|won't|can't|cannot|didn't|don't|wouldn't|shouldn't)\b|n't\b/i;
+  const claimsOnHub = (say) => [...plain(say).matchAll(HUB_CLAIM)].some((m) => !NEGATED.test(m[0]));
+
+  // Ai-01 can't open anything itself (S26: the Desk offer does, before the model is asked).
+  const OPEN_CLAIM = /\b(?:i|i've|i have|i'll|i will|i'm going to|i am going to|let me)\s+(?:go ahead and |just |now )?(?:open(?:ed)?|launch(?:ed)?|fire(?:d)? up|pull(?:ed)? up|(?:start(?:ed)?|run|ran) (?:the|your|up)\b)|^\s*(?:ok(?:ay)?[,!.]?\s+|sure[,!.]?\s+)?(?:opening|launching)\b/i;
+  const claimsOpen = (say) => OPEN_CLAIM.test(plain(say));
+  const OPEN_LINE = "I can't open things from here. Add it under Desk in my tray menu, then ask me to open it.";
+
+  // A note must be about what the user said: its names and numbers have to appear in the
+  // user's words ("The user's name is Sam." from a message that never says Sam is invented),
+  // and a note that only restates the request isn't something to remember.
+  const NOT_NAMES = new Set(['the', 'user', 'they', 'their', 'he', 'she', 'his', 'her', 'i', 'ai-01', 'a', 'an', 'it']);
+  const REQUEST_NOTE = /^the user(?:'s)? (?:wants|wanted|asked|asks|is asking|would like|requested|requests|is requesting|needs? (?:me|help)|said (?:hi|hello|goodbye)|greeted|is greeting|just asked|is wondering|wonders|wanted to know|wants to know|is curious)/i;
+  const squash = (t) => t.toLowerCase().replace(/'s$/, '').replace(/[,]/g, '');
+  function ungrounded(note, said) {
+    const heard = squash(plain(said)).replace(/[^\p{L}\p{N}\s.:-]/gu, ' ');
+    const words = plain(note).match(/[\p{Lu}][\p{L}\p{N}'-]*|\p{N}[\p{N},.:]*\p{N}|\p{N}/gu) || [];
+    return words.some((w, i) => {
+      const k = squash(w).replace(/[.:]+$/, '');
+      if (NOT_NAMES.has(k) || (i === 0 && plain(note).trimStart().startsWith(w))) return false;
+      return !heard.includes(k);
+    });
+  }
+
+  // A short farewell from the user: Ai-01 says goodbye and walks off (cmc, 2026-12-16).
+  const FAREWELL = /^\s*(?:(?:ok(?:ay)?|well|alright|right|thanks|thank you)[,!. ]+)?(?:good ?-?bye|bye(?:[- ]bye)?|see (?:you|ya)|later|farewell|good ?night|night night|cya|take care|ttyl)\b/i;
+  const saysGoodbye = (said) => FAREWELL.test(plain(said)) && String(said).trim().split(/\s+/).length <= 8;
+
+  // Code goes in its own field, shown in the bubble with a Copy button and never spoken
+  // (cmc, 2026-12-16). Fences are taken off; a fenced block left in say is moved there.
+  const FENCE = /```[^\n`]*\n?([\s\S]*?)```/;
+  const unfence = (code) => code.replace(/^\s*```[^\n]*\n?/, '').replace(/\n?```\s*$/, '').replace(/^\n+|\s+$/g, '');
 
   // The parsed object from a model's raw text, or null.
   function extractJson(raw) {
@@ -60,13 +105,35 @@
   // reminder, post, fixes }; reminder is null or { seconds, text }; post is null or
   // { room, text } (room '' means the room of the latest notice)
   // or { ok: false, reason }. fixes lists what had to be repaired.
-  function validateReply(obj, { kind, rooms = [] } = {}) {
+  // said: the user's own words on a typed or heard turn. inCall and depth (rsi-ai01): the app
+  // in front is a video call, and where the body stands now.
+  // code: '' or code to show under the speech. private: what looked private, { remember,
+  // reminder, post } -> 'secret' | 'health' | 'money', only the parts that did; main asks
+  // the user before keeping or sending those.
+  function validateReply(obj, { kind, rooms = [], said = '', inCall = false, depth = 0 } = {}) {
     if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return { ok: false, reason: 'the reply is not an object' };
     if (typeof obj.say !== 'string') return { ok: false, reason: 'say is missing or not a string' };
     // A long list of bad actions must not create an unbounded log or echo model text.
     const fixes = new Set();
 
     let say = obj.say.trim();
+    let code = typeof obj.code === 'string' ? unfence(obj.code) : '';
+    if (obj.code !== undefined && typeof obj.code !== 'string') fixes.add('defaulted code');
+    const fenced = say.match(FENCE);
+    if (fenced) {
+      if (!code) code = unfence(fenced[1]);
+      say = say.replace(FENCE, ' ').replace(/\s+/g, ' ').trim();
+      fixes.add('moved code out of speech');
+    }
+    if (code && !USER_TURNS.includes(kind)) {
+      fixes.add('dropped code');
+      code = '';
+    }
+    if (code.length > LIMITS.maxCodeChars) {
+      fixes.add('shortened code');
+      code = code.slice(0, LIMITS.maxCodeChars);
+    }
+    if (code && !say) say = 'Here it is.';
     if (say.length > LIMITS.maxSayChars) {
       fixes.add('shortened speech');
       say = shorten(say, LIMITS.maxSayChars);
@@ -101,6 +168,10 @@
         if (kind === 'hub' && action.depth !== 0) { // to the front only
           action.depth = 0;
           fixes.add('moved hub walk to the front');
+        }
+        if (inCall && !USER_TURNS.includes(kind) && kind !== 'hub' && action.depth < depth) {
+          fixes.add('dropped move to the front in a call');
+          continue;
         }
       } else if (a.type === 'leave' && !USER_TURNS.includes(kind)) {
         fixes.add('dropped unsolicited leave');
@@ -161,7 +232,49 @@
       remember = shorten(remember, LIMITS.maxRememberChars);
     }
 
-    return { ok: true, say, actions, next, mood, remember, reminder, post, fixes: [...fixes] };
+    // In a video call, ticks and welcome-backs are silent: the user's microphone is open.
+    if (inCall && (kind === 'tick' || kind === 'back') && say) {
+      fixes.add('silent in a call');
+      say = '';
+    }
+    // A hub turn only reports: a claim that it posted or set something is false.
+    if (kind === 'hub' && claimsOnHub(say)) {
+      fixes.add('dropped claim on hub');
+      say = '';
+    }
+    if (claimsOpen(say)) {
+      fixes.add('replaced open claim');
+      say = OPEN_LINE;
+    }
+
+    if (remember && said && REQUEST_NOTE.test(plain(remember))) {
+      fixes.add('dropped request as remember');
+      remember = '';
+    }
+    if (remember && said && ungrounded(remember, said)) {
+      fixes.add('dropped unfounded remember');
+      remember = '';
+    }
+
+    if (USER_TURNS.includes(kind) && saysGoodbye(said)) {
+      if (!actions.some((a) => a.type === 'leave')) {
+        if (actions.length === LIMITS.maxActions) actions.pop();
+        actions.push({ type: 'leave', x: 0, depth: 0 });
+        fixes.add('added leave on goodbye');
+      }
+      if (!say) say = 'Goodbye!';
+    }
+
+    // Private-looking text is held back for the user's yes (main asks). A note the user
+    // explicitly asked to remember is theirs to keep.
+    const held = {};
+    const rememberKind = Private.looksPrivate(remember);
+    if (rememberKind && !Private.askedToRemember(said)) held.remember = rememberKind;
+    if (reminder && Private.looksPrivate(reminder.text)) held.reminder = Private.looksPrivate(reminder.text);
+    if (post && Private.looksPrivate(post.text)) held.post = Private.looksPrivate(post.text);
+    for (const part of Object.keys(held)) fixes.add(`held private ${part}`);
+
+    return { ok: true, say, actions, next, mood, remember, reminder, post, code, private: held, fixes: [...fixes] };
   }
 
   // Raw model text to a validated reply ({ say, actions, next, mood, remember, reminder, post,
@@ -169,9 +282,9 @@
   function parseReply(raw, opts) {
     const result = validateReply(extractJson(raw), opts);
     if (!result.ok) return null;
-    const { say, actions, next, mood, remember, reminder, post, fixes } = result;
-    return { say, actions, next, mood, remember, reminder, post, fixes };
+    const { say, actions, next, mood, remember, reminder, post, code, fixes } = result;
+    return { say, actions, next, mood, remember, reminder, post, code, private: result.private, fixes };
   }
 
-  return { LIMITS, ACTION_TYPES, MOODS, extractJson, validateReply, parseReply };
+  return { LIMITS, ACTION_TYPES, MOODS, OPEN_LINE, extractJson, validateReply, parseReply, claimsOnHub, claimsOpen, ungrounded, saysGoodbye };
 });

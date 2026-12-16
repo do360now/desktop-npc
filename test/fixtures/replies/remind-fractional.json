@@ -13,6 +13,8 @@
       "text": "tea"
     },
     "post": null,
+    "code": "",
+    "private": {},
     "fixes": [
       "clamped remind"
     ]

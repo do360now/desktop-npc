@@ -26,6 +26,8 @@
     "remember": "",
     "reminder": null,
     "post": null,
+    "code": "",
+    "private": {},
     "fixes": [
       "moved hub walk to the front"
     ]

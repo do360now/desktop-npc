@@ -51,6 +51,8 @@
     "remember": "",
     "reminder": null,
     "post": null,
+    "code": "",
+    "private": {},
     "fixes": [
       "limited actions"
     ]
