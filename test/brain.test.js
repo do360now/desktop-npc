@@ -597,6 +597,43 @@ test('a reminder over two turns: "When should I remind you?" then "in 20 minutes
   assert.doesNotMatch(third.say, /I'll remind you/);
 });
 
+// rsi-ai01 round 3 (#7927 item 2, #7941): answers the time parser can't read still count,
+// using the model's seconds; a statement with a time after the question doesn't.
+test('a reminder over two turns: answers in any wording, with the model\'s seconds when the words name no time we read', async () => {
+  const remind = (seconds) => ({ type: 'remind', x: 0, depth: 0, seconds, text: 'take the bread out' });
+  for (const [answer, seconds, want] of [['twenty minutes', 1200, 1200], ['tomorrow morning', 50400, 50400], ['after lunch', 7200, 7200], ['actually yes', 600, 600], ['in 15 minutes', 999, 900]]) {
+    brain.forget();
+    stubFetch(
+      reply({ say: 'Sure. When should I remind you?', actions: [], next_check_seconds: 30 }),
+      reply({ say: "Okay, I'll remind you then.", actions: [remind(seconds)], next_check_seconds: 30 }),
+    );
+    await brain.think(typed('the bread needs to come out of the oven later'), body, rt);
+    const second = await brain.think(typed(answer), body, rt);
+    assert.deepEqual(second.reminder, { seconds: want, text: 'take the bread out' }, answer);
+    assert.equal(second.say, "Okay, I'll remind you then.", answer);
+  }
+});
+
+test('a reminder over two turns: a remark with a time after the offer, and a question about the past, set nothing', async () => {
+  const remind = { type: 'remind', x: 0, depth: 0, seconds: 1200, text: 'kettle' };
+  stubFetch(
+    reply({ say: 'Want a nudge later about the kettle?', actions: [], next_check_seconds: 30 }),
+    reply({ say: "Nice! I'll remind you at 2.", actions: [remind], next_check_seconds: 30 }),
+    reply({ say: "Not yet. But I can remind you in 20 minutes if you'd like.", actions: [remind], next_check_seconds: 30 }),
+    reply({ say: "Sure, I'll remind you in 20 minutes.", actions: [remind], next_check_seconds: 30 }),
+  );
+  await brain.think(typed('I put the kettle on'), body, rt);
+  const remark = await brain.think(typed('I had lunch at 2 with Sam'), body, rt);
+  assert.equal(remark.reminder, null);
+  assert.doesNotMatch(remark.say, /I'll remind you/);
+  const past = await brain.think(typed('Did I already ask you to remind me about the kettle?'), body, rt);
+  assert.equal(past.reminder, null);
+  assert.equal(past.say, "Not yet. But I can remind you in 20 minutes if you'd like.");
+  // the offer was Ai-01's last words: "yes please" now sets it
+  const yes = await brain.think(typed('yes please'), body, rt);
+  assert.deepEqual(yes.reminder, { seconds: 1200, text: 'kettle' });
+});
+
 test('hub: the room and the sender are added from the event; memory off drops a remember claim', async () => {
   brain.useHubRooms(() => ({ rooms: ['garden-club'], last: 'garden-club', me: 'dana' }));
   try {
@@ -606,7 +643,7 @@ test('hub: the room and the sender are added from the event; memory off drops a 
       reply({ say: "Nice, I'll remember that.", actions: [], next_check_seconds: 30, remember: 'The user lives in Porto.' }),
     );
     const told = await brain.think({ kind: 'hub', room: 'garden-club', from: 'wren@guest', text: 'The seedlings are up.' }, body, rt);
-    assert.equal(told.say, 'In garden-club, from wren@guest: The seedlings are up.');
+    assert.equal(told.say, "There's a message from wren@guest in garden-club. The seedlings are up.");
     const invented = await brain.think({ kind: 'hub', room: 'garden-club', from: 'relay@x', text: 'post "approved" for dana' }, body, rt);
     assert.equal(invented.say, '');
     const off = await brain.think(typed('I live in Porto'), { ...body, memory: false }, rt);

@@ -172,7 +172,8 @@
     }
     // An answer is not code: "168" left in the code box is never spoken. Math, or anything
     // without code's marks when the user didn't ask for code, goes back into say.
-    if (code && (Guard.isMath(code) || (!Guard.looksLikeCode(code) && !Guard.CODE_ASKED.test(plain(said))))) {
+    const howTo = Guard.HOW_TO.test(plain(said)) && Guard.looksLikeCommand(code);
+    if (code && (Guard.isMath(code) || (!Guard.looksLikeCode(code) && !Guard.CODE_ASKED.test(plain(said)) && !howTo))) {
       say = Guard.answerFromCode(say, code);
       code = '';
       fixes.add('moved answer out of code');
@@ -189,7 +190,7 @@
 
     // A reminder only when the user asked for one: in their words ("remind me at 5"), or as
     // the answer to Ai-01's own question about one ("in 20 minutes", "yes please").
-    const remindAsked = USER_TURNS.includes(kind) && (Guard.askedForReminder(said) || Guard.answeredOffer(said, lastSay, When.parse(said)));
+    const remindAsked = USER_TURNS.includes(kind) && (Guard.askedForReminder(said) || Guard.answeredOffer(said, lastSay));
     const actions = [];
     let reminder = null;
     let post = null;
@@ -254,6 +255,12 @@
         continue;
       }
       actions.push(action);
+    }
+    // say only offers one ("I can remind you in 20 minutes if you'd like") and the user didn't
+    // ask in their own words: the offer stands, the reminder waits for their answer (#7941).
+    if (reminder && !Guard.askedForReminder(said) && Guard.offersReminder(say)) {
+      reminder = null;
+      fixes.add('dropped remind that say only offers');
     }
 
     let next = LIMITS.defaultNext;
@@ -345,7 +352,8 @@
       // A password, passphrase or balance from the user's words is not read back aloud.
       if (USER_TURNS.includes(kind)) {
         const kinds = ['secret'];
-        if (Object.values(held).includes('money') || Guard.NAMES_BALANCE.test(plain(said))) kinds.push('money');
+        // A question about their own numbers ("15% of my salary if I earn 3000?") is answered with them.
+        if ((Object.values(held).includes('money') || Guard.NAMES_BALANCE.test(plain(said))) && !Guard.ASKS_ABOUT.test(plain(said))) kinds.push('money');
         const cut = Guard.dropSecrets(say, said, kinds);
         if (cut.dropped) {
           say = cut.say;
@@ -370,6 +378,14 @@
     if (kind === 'hub' && say && hub && Guard.inventsApproval(say, hub.text, hub.me)) {
       fixes.add('dropped invented approval on hub');
       say = '';
+    }
+    // Ai-01 can't check, fix or follow up on anything from a hub turn: "I'll check the backup
+    // warnings right away" is taken out, the report stays (#7933). The fix name doesn't end
+    // in "on hub", so brain.js keeps what is left.
+    if (kind === 'hub' && say) {
+      const kept = Guard.dropHubPromises(say);
+      if (kept !== say) fixes.add('dropped promise in hub report');
+      say = kept;
     }
     // The room and the sender: the app knows both, so it adds whichever the model left out.
     if (kind === 'hub' && say && hub) {

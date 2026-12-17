@@ -12,12 +12,27 @@
 
   // Sentences, each with its own end mark: "It's posted. Want more?" -> ["It's posted.", "Want more?"].
   // A full stop inside a word or a number ("3.5", "v0.13") does not end one.
-  const sentences = (text) => (plain(text).match(/(?:[^.!?…]|[.!?…](?=[^\s.!?…"')\]]))+(?:[.!?…]+["')\]]*)?/g) || []).map((s) => s.trim()).filter(Boolean);
+  // A full stop after a short title or abbreviation ("Dr. Smith", "e.g. tomatoes", "approx.
+  // 5") does not end one either.
+  const ABBREV = /(?:^|\s)(?:dr|mr|mrs|ms|mx|prof|st|sr|jr|vs|e\.g|i\.e|approx|fig|inc|ltd|co|mt|ft|cf|al)\.$/i;
+  const sentences = (text) => {
+    const parts = (plain(text).match(/(?:[^.!?…]|[.!?…](?=[^\s.!?…"')\]]))+(?:[.!?…]+["')\]]*)?/g) || []).map((s) => s.trim()).filter(Boolean);
+    const out = [];
+    for (const p of parts) {
+      if (out.length && ABBREV.test(out[out.length - 1])) out[out.length - 1] += ` ${p}`;
+      else out.push(p);
+    }
+    return out;
+  };
   const join = (parts) => parts.join(' ').replace(/\s+/g, ' ').trim();
   const NEGATED = /\b(?:not|never|won't|can't|cannot|couldn't|didn't|don't|wouldn't|shouldn't|isn't|haven't|hasn't)\b|n't\b/i;
-  const isQuestion = (s) => /\?["')\]]*\s*$/.test(s);
-  // "I can remind you if you like", "happy to note that": an offer, which is fine to make.
-  const OFFER = /\b(?:can|could|would|happy to|glad to|if you(?:'d)? (?:like|want|wish)|want me to|shall i|should i)\b/i;
+  // A real question. A statement with a tag ("I'll remind you, okay?", "Saved it, right?")
+  // is still a statement.
+  const TAG = /,\s*(?:okay|ok|right|alright|all right|yeah|yes|sound good|sounds good|deal|cool|good|fine|got it|is that (?:okay|ok|alright|fine)|ok with you)\s*\?["')\]]*\s*$/i;
+  const isQuestion = (s) => /\?["')\]]*\s*$/.test(s) && !TAG.test(s);
+  // "I can remind you if you like", "want me to note that?": an offer, which is fine to make.
+  // "You can count on me to remind you" is not one: the can is the user's.
+  const OFFER = /\b(?:i|we) (?:can|could|would)\b|\bi'd (?:be happy to|be glad to|gladly)\b(?=.*\b(?:if|when|just|let me know)\b)|\b(?:happy|glad) to\b(?=.*\b(?:if|when|just|let me know)\b)|\bif you(?:'d)? (?:like|want|wish|need)\b|\bwant me to\b|\bwould you like\b|\b(?:shall|should) i\b|\b(?:tell|let) me (?:know )?(?:when|what time|if)\b|\bjust (?:say|tell me) when\b/i;
   // A claim in a sentence: one of re's matches (re has the g flag) that isn't negated
   // within itself ("I won't remember", but "No worries, I'll remember it" is a claim), in a
   // sentence that is neither a question nor an offer.
@@ -25,52 +40,95 @@
 
   // ---- reminders: only when the user asked (B1) ----
 
-  // A request in the user's own words: "remind me", "set a reminder", "ping me at 5",
-  // "don't let me forget to...". Not "I always forget to call Sam" or "my coach reminded me".
-  const REMIND_REQUEST = new RegExp([
-    "\\bremind (?:me|us)\\b",
-    "\\b(?:set|add|create|make|schedule|put (?:in|on)|give me|get me|i (?:need|want|'d like)|can i (?:get|have)|i'd like)\\s+(?:me\\s+)?(?:a|an|the|up a|one|another)?\\s*(?:quick\\s+|little\\s+)?(?:reminder|timer|alarm)s?\\b",
-    "^\\s*(?:please\\s+)?(?:a|another) reminder (?:to|for|about|at|in)\\b",
-    "\\b(?:ping|nudge|alert|buzz|wake|poke|warn) (?:me|us)\\b",
-    "\\b(?:tell|let) me (?:know )?(?:in|at|when it's|after) ",
-    "\\b(?:don't|do not|never) let me forget\\b",
-    "\\bmake sure i (?:don't forget|remember)\\b",
+  // Fable's review of 3b550c9 (#7927): a list of request phrasings missed "set a 10 minute
+  // timer" and "reminder: call mum at 6", and a list of refusals caught "I have no alarm,
+  // remind me at 7". So the rule is about the shape of a clause instead: the user's words
+  // ask when a clause is addressed to Ai-01 (an imperative, "can you...", "I want you
+  // to...", "I need a...") and holds remind/reminder/timer/alarm, or is a bare "timer for 10
+  // minutes". A clause with its own subject is a remark ("Sam said he would remind me", "my
+  // phone will remind me", "those photos remind me of home"), and so is a question about
+  // the past ("Did I already ask you to remind me?").
+  const CLAUSES = (said) => plain(said).toLowerCase()
+    .split(/[.!?;:\n]+|,\s*|\s+(?:and|but|so|then)\s+(?=(?:please\s+)?(?:remind|set|start|ping|nudge|wake|can|could|will|would|don't|do not|make|tell|let|add|create|give|put|schedule|i)\b)/)
+    .map((c) => c.trim()).filter(Boolean);
+  const FILL = "(?:(?:ok(?:ay)?|hey|hi|hello|so|and|also|oh|ai-?01|now|just|then|please|pls|plz|kindly|actually|but|yes|yeah|sure|great|thanks|alright|right|um|uh|well|quickly|btw|hmm)\\b[\\s,]*)*";
+  const MODAL_YOU = "(?:(?:can|could|will|would|won't|can't)\\s+(?:you|u|ya)\\s+(?:(?:please|maybe|just|also|quickly|kindly)\\s+)*)";
+  const WANT = "(?:(?:i\\s+(?:want|need|would\\s+like|'d\\s+like|'d\\s+love|would\\s+love|wanna|will\\s+need|'ll\\s+need)|i'd\\s+(?:like|love))\\s+(?:(?:you\\s+)?to\\s+)?|(?:can|could|may)\\s+(?:i|we)\\s+(?:get|have)\\s+|let'?s\\s+)";
+  const TO = "(?:(?:(?:don't|do not|never)\\s+forget|be\\s+sure|remember|try|go\\s+ahead\\s+and|you\\s+(?:can|could|should|must|need|have))\\s+(?:to\\s+)?|make\\s+sure\\s+(?:you\\s+|to\\s+)?)";
+  const HEAD = `^${FILL}(?:${MODAL_YOU}|${WANT}|${TO})?(?:please\\s+)?`;
+  const NOUN = "(?:reminders?|timers?|alarms?|alarm clock|wake-?up call|nudge|heads[- ]?up)";
+  const SET_VERB = "(?:set|start|add|create|make|schedule|put|give|get|run|book|pop|stick|throw|need|want|have|arrange|program|queue|leave|fire)";
+  const FRAGMENT_DET = "(?:a|an|another|one|two|three|four|five|\\d[\\w.-]*|quick|little|short|new|egg|kitchen|oven|tea|pasta|pomodoro|morning|wake-?up|[a-z]+-(?:minute|min|hour|second)s?|minutes?|mins?|hours?|seconds?|secs?)";
+  const ASKS = new RegExp([
+    // "remind me", "can you ping me", "remind Sam and me", "wake me up", "tell me to stretch"
+    `${HEAD}(?:remind|ping|nudge|alert|buzz|wake|poke|warn)\\s+(?:[\\w'-]+\\s+(?:and|&)\\s+)?(?:me|us)\\b`,
+    `${HEAD}get\\s+(?:me|us)\\s+up\\b`,
+    `${HEAD}(?:tell|let)\\s+(?:me|us)\\s+(?:know\\s+)?(?:to|when|at|in|after|once)\\b`,
+    `${HEAD}(?:(?:don't|do not|never)\\s+let\\s+(?:me|us)\\s+forget|make\\s+sure\\s+(?:i|we)\\s+(?:don't\\s+forget|remember))\\b`,
+    `^${FILL}(?:would|do)\\s+you\\s+mind\\s+(?:(?:reminding|pinging|nudging|waking)\\s+(?:me|us)|setting\\s+(?:[\\w'-]+\\s+){0,3}?${NOUN})\\b`,
+    // "set a 10 minute timer", "set my alarm for 7", "I need a reminder", "can I get a timer"
+    `${HEAD}${SET_VERB}(?:\\s+up)?\\s+(?:[\\w'-]+\\s+){0,3}?${NOUN}\\b`,
+    `^${FILL}${WANT}(?:${SET_VERB}\\s+)?(?:[\\w'-]+\\s+){0,3}?${NOUN}\\b`,
+    // a bare request: "timer for 10 minutes please", "reminder: call mum at 6", "a reminder at 5"
+    `^${FILL}(?:${FRAGMENT_DET}\\s+){0,3}${NOUN}(?:\\s*$|\\s+(?:for|at|in|to|about|on|please|of|tomorrow|tonight|today|this|next|every|\\d))`,
   ].join('|'), 'i');
-  // "Don't remind me", "no need to set a reminder": a request, turned down.
-  const REMIND_REFUSED = /\b(?:don't|do not|no need to|never|stop|cancel|won't need|no)\s+(?:\w+\s+){0,2}?(?:remind|reminders?|timer|alarm|ping|nudge)\b/i;
+  // "Don't remind me", "no need for a timer", "I don't need a reminder", "cancel the alarm".
+  // A remark that holds a no ("I have no alarm") is not one, nor is "don't forget to remind me".
+  const REFUSES = new RegExp(`^${FILL}(?:(?:you|u|i|we)\\s+)?(?:don't|dont|do not|won't|will not|never|no need (?:to|for)|not|didn't|doesn't|no more|no|stop|cancel|delete|remove|clear|skip|turn off|switch off|forget|never ?mind|scrap|drop)\\s+(?:(?:need|want|have|bother|please|to|ever|any|set|setting|add|make|give|start|me|us|a|an|the|that|this|my|another|more|ask|asking|you|about|for|those|these|it)\\s+){0,4}(?:remind\\w*|reminders?|timers?|alarms?|ping\\w*|nudg\\w*)\\b`, 'i');
+  const refusedReminder = (said) => CLAUSES(said).some((c) => REFUSES.test(c));
   const askedForReminder = (said) => {
-    const s = plain(said);
-    return REMIND_REQUEST.test(s) && !REMIND_REFUSED.test(s);
+    const clauses = CLAUSES(said);
+    return clauses.some((c) => ASKS.test(c)) && !clauses.some((c) => REFUSES.test(c));
   };
 
-  // Ai-01 asked or offered on its last turn: "When should I remind you?", "Want me to set a
-  // reminder for that?". The user's answer ("in 20 minutes", "yes please") then counts.
-  const REMIND_WORD = /\b(?:remind\w*|timers?|alarms?|ping you|nudge you)\b/i;
-  const offeredReminder = (lastSay) => sentences(lastSay).some((s) => isQuestion(s) && REMIND_WORD.test(s));
-  const YES = /^\s*(?:(?:oh|well|ok(?:ay)?|hmm|um)[,!.\s]+)?(?:yes|yeah|yea|yep|yup|sure|ok(?:ay)?|please|do it|go (?:ahead|for it)|sounds good|that'd be (?:great|good|nice)|that would be (?:great|good|nice)|absolutely|definitely|of course|why not|y|ya|please do|good idea|great|perfect)\b/i;
-  const NO = /^\s*(?:(?:oh|well|um|hmm)[,!.\s]+)?(?:no|nah|nope|not (?:now|yet|really)|never ?mind|don't|do not|no thanks|i'm good|it's fine|forget it|skip it)\b/i;
-  // when: the user's words name a time (When.parse), so "in 20 minutes" is an answer.
-  function answeredOffer(said, lastSay, namesTime) {
+  // Ai-01 asked or offered on its last turn: "When should I remind you?", "Want a nudge
+  // later?", "Tell me when and I will remind you." The user's answer then counts.
+  const REMIND_WORD = /\b(?:remind\w*|timers?|alarms?|ping(?:s|ing)?|nudge[sd]?|nudging|heads[- ]?up|wake you)\b/i;
+  const ASKS_USER = /\b(?:(?:tell|let) me (?:know )?(?:when|what time|if)|just (?:say|tell me) when|say the word|if you(?:'d)? (?:like|want|wish)|want me to|would you like|shall i|should i)\b/i;
+  const offeredReminder = (lastSay) => sentences(lastSay).some((s) => REMIND_WORD.test(s) && (isQuestion(s) || ASKS_USER.test(s)) && !/\b(?:else|another|other|again)\b/i.test(s));
+  const YES = /^\s*(?:(?:oh|well|ok(?:ay)?|hmm|um|uh|actually|then|yes|so|and|go on)[,!.\s]+)*(?:yes|yeah|yea|yep|yup|sure|ok(?:ay)?|please|do it|go (?:ahead|for it)|sounds good|that'd be (?:great|good|nice)|that would be (?:great|good|nice)|absolutely|definitely|of course|why not|y|ya|please do|good idea|great|perfect|alright|all right|fine|i'd like that|i would like that|that works)\b/i;
+  const NO = /^\s*(?:(?:oh|well|um|hmm|actually)[,!.\s]+)*(?:no|nah|nope|not (?:now|yet|really)|never ?mind|don't|do not|no thanks|i'm good|it's fine|forget it|skip it)\b/i;
+  // An answer to "When should I remind you?" that names a time and starts no new topic:
+  // "20 minutes", "around 5", "after lunch", "tomorrow morning", "half past six", "maybe
+  // when I get home". Not "I had lunch at 2 with Sam" or "Sam is coming at 5": those start
+  // with a subject of their own.
+  const ANSWER_FILL = /^(?:(?:ok(?:ay)?|um|uh|hmm|oh|well|actually|maybe|perhaps|probably|ideally|say|let'?s say|let'?s (?:do|go with|make it)|how about|what about|make it|do|go with|just|i guess|i think|i'd say|sure|yes|yeah|please|around|about|roughly|like|at|in|by|for|on|after|before|until|till|from|this|next|the|same|early|late|sometime|end of(?: the)?)\b[\s,]*)+/i;
+  const TIME_START = /^(?:\d|(?:a|an|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|thirty|forty|forty-five|fifty|sixty|ninety|half|quarter|couple|few|tomorrow|tonight|today|noon|midnight|morning|afternoon|evening|night|lunch(?:time)?|dinner(?:time)?|breakfast|later|soon|monday|tuesday|wednesday|thursday|friday|saturday|sunday|weekend|week|hour|minute|day|end|first|when|once|whenever|any ?time|now|asap)\b)/i;
+  const TIME_WORD = /\d|\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|thirty|forty|fifty|sixty|ninety|half|quarter|seconds?|secs?|minutes?|mins?|hours?|hrs?|days?|weeks?|tomorrow|tonight|today|noon|midnight|morning|afternoon|evening|night|lunch(?:time)?|dinner(?:time)?|breakfast|later|soon|bit|while|o'clock|[ap]\.?m\.?|monday|tuesday|wednesday|thursday|friday|saturday|sunday|weekend|when|once|whenever|anytime|asap|now)\b/i;
+  const answersWhen = (said) => {
+    const s = plain(said).trim();
+    if (!s || (s.match(/\S+/g) || []).length > 12) return false;
+    const rest = s.replace(ANSWER_FILL, '');
+    return TIME_START.test(rest) && TIME_WORD.test(s);
+  };
+  function answeredOffer(said, lastSay) {
     if (!offeredReminder(lastSay)) return false;
     const s = plain(said);
-    if (NO.test(s) || REMIND_REFUSED.test(s)) return false;
-    return YES.test(s) || Boolean(namesTime);
+    if (NO.test(s) || refusedReminder(s)) return false;
+    return YES.test(s) || answersWhen(s);
   }
 
-  // A promise or report of a reminder in say: "I'll remind you at 5", "Reminder set.",
-  // "I've set a reminder", "I'm setting one for you". A question is an offer, not a promise.
+  // A promise or report of a reminder in say: "I'll remind you at 5", "I'll give you a nudge
+  // at five", "You can count on me to remind you", "Sure, reminding you at five.", "Reminder
+  // is on for 5." A real question is an offer; "I'll remind you, okay?" is still a promise.
+  const AI_SUBJECT = "(?:(?:i'd be |i'm )?(?:happy|glad) to|i'll|i will|i'm going to|i am going to|i'm gonna|let me|i've|i have|i'm|i am|i|we'll|we will|me to)";
+  const NUDGE_NOUN = "(?:reminders?|timers?|alarms?|nudge|ping|buzz|heads[- ]?up|shout|wake-?up call)";
   const REMIND_PROMISE = new RegExp([
-    "\\b(?:i'll|i will|i'm going to|i am going to|i'm gonna|let me|i've|i have|i'm|i am|i)\\s+(?:[\\w']+\\s+){0,3}?(?:remind(?:ed|ing)?|ping|nudge|alert|buzz)\\s+(?:you|u)\\b",
-    "\\b(?:i'll|i will|i'm going to|i am going to|let me|i've|i have|i'm|i am|i)\\s+(?:[\\w']+\\s+){0,2}?(?:set(?:ting)?|add(?:ed|ing)?|creat(?:e|ed|ing)|schedul(?:e|ed|ing)|put(?:ting)?|made|mak(?:e|ing))\\s+(?:up\\s+)?(?:a|the|that|this|your|you a)?\\s*(?:quick\\s+)?(?:reminder|timer|alarm)\\b",
-    "\\b(?:reminder|timer|alarm)(?:'s| is| has been| was)?\\s+(?:now\\s+)?(?:set|added|scheduled|created)\\b",
-    "\\b(?:you'll|you will) (?:get|hear|have) (?:a|my|the) (?:reminder|ping|nudge)\\b",
+    `\\b${AI_SUBJECT}\\s+(?:[\\w']+\\s+){0,3}?(?:remind(?:ed|ing)?|ping(?:ed|ing)?|nudg(?:e|ed|ing)|alert(?:ed|ing)?|buzz(?:ed|ing)?|pok(?:e|ed|ing)|wak(?:e|ing))\\s+(?:you|u|ya)\\b`,
+    `\\b${AI_SUBJECT}\\s+(?:[\\w']+\\s+){0,2}?(?:set(?:ting)?|add(?:ed|ing)?|creat(?:e|ed|ing)|schedul(?:e|ed|ing)|put(?:ting)?|made|mak(?:e|ing)|giv(?:e|en|ing)|gave|send(?:ing)?|sent|start(?:ed|ing)?|pop(?:ped|ping)?|book(?:ed|ing)?)\\s+(?:[\\w']+\\s+){0,3}?${NUDGE_NOUN}\\b`,
+    "\\bleave (?:it|that|this|the reminder) (?:to|with) me\\b",
+    "(?:^|[,;:]\\s*|\\b(?:sure|okay|ok|done|alright|right|got it|will do|yes|yep|great)[,!.\\s]+)(?:reminding|nudging|pinging|buzzing|setting (?:up )?(?:a|an|the|that|your|this) (?:reminder|timer|alarm)|starting (?:a|the|your) timer)\\b",
+    `\\b(?:reminders?|timers?|alarms?)\\b(?:'s|\\s+is|\\s+are|\\s+has been|\\s+have been|\\s+was|\\s+will be)?\\s+(?:now\\s+|all\\s+)?(?:set|added|scheduled|created|on|running|going|ready|in place|active|started|booked|locked in)\\b`,
+    `\\b(?:you'll|you will|you're going to) (?:get|hear|have|receive) (?:a|my|the|your) ${NUDGE_NOUN}\\b`,
   ].join('|'), 'gi');
   const isRemindPromise = claimIn(REMIND_PROMISE);
   const promisesReminder = (say) => sentences(say).some(isRemindPromise);
   // say without the sentences that promise a reminder.
   const dropReminderPromises = (say) => join(sentences(say).filter((s) => !isRemindPromise(s)));
+  // say only offers one: "I can remind you in 20 minutes if you'd like." (#7941)
+  const offersReminder = (say) => offeredReminder(say) && !promisesReminder(say);
   // The user turned one down: "don't remind me", or "no" to Ai-01's offer. Then no new offer.
-  const declinedReminder = (said, lastSay) => REMIND_REFUSED.test(plain(said)) || (offeredReminder(lastSay) && NO.test(plain(said)));
+  const declinedReminder = (said, lastSay) => refusedReminder(said) || (offeredReminder(lastSay) && NO.test(plain(said)));
   const REMIND_OFFER_LINE = 'Do you want me to set a reminder for that?';
   const REMIND_FAILED_LINE = "I couldn't set that reminder. Can you ask me again, with when?";
 
@@ -85,7 +143,18 @@
     "(?:^|[,;:]\\s*)(?:noted|saved|stored|memori[sz]ed|got it(?: saved| noted)|consider it (?:noted|saved|remembered|done))\\b",
     "\\b(?:it's|that's|it is|that is|it has been|that has been) (?:now )?(?:saved|noted|stored|in my memory|remembered)\\b",
   ].join('|'), 'gi');
-  const isRememberClaim = claimIn(REMEMBER_CLAIM);
+  // Item 12: "Committed to memory.", "Duly noted.", "That's in my notes now.", "I'll keep that
+  // safe.", "Filed away." Any wording that says a note now exists, with or without a subject.
+  const KEPT_CLAIM = new RegExp([
+    "(?:^|[,;:]\\s*)(?:(?:duly|well|all|got it|okay|ok|sure|done)[,\\s]+)?(?:noted|committed to memory|filed(?: away)?|stored away|tucked away|locked in|logged|saved)\\b",
+    "\\b(?:committed|filed|tucked|stored|saved|locked|written|jotted|put|added)\\s+(?:it\\s+|that\\s+|this\\s+)?(?:away|to (?:memory|my memory)|in(?:to)? my (?:memory|notes|records|head|brain|book|files?|list))\\b",
+    "\\b(?:it's|that's|it is|that is|this is|it'll be|that'll be)\\s+(?:now\\s+|safely\\s+|all\\s+)?(?:in my (?:memory|notes|records|head|brain|book|files?)|on file|stored|filed|kept|safe with me|logged)\\b",
+    "\\b(?:i'll|i will|i'm going to|i'm gonna|i've|i have|i'm|i am)\\s+(?:[\\w']+\\s+){0,2}?(?:keep(?:ing)?|kept|hold(?:ing)?|held|tuck(?:ing)?|fil(?:e|ing))\\s+(?:that|it|this|those|them)\\s+(?:safe|on file|handy|for (?:you|later|next time)|noted|away|in (?:my )?(?:memory|notes|head|mind))\\b",
+    "\\b(?:i've|i have)\\s+got (?:that|it|this) (?:down|saved|noted|stored)\\b|\\bgot (?:that|it|this) down\\b",
+  ].join('|'), 'gi');
+  // "I won't forget that", "I'll never forget it": a promise to keep, said with a negation.
+  const NEVER_FORGET = /\b(?:i|i'll|i will)\s+(?:won't|will not|will never|'ll never|never|shan't)\s+forget\s+(?:that|it|this|those|them)\b|\bnot (?:going to|gonna) forget (?:that|it|this)\b|^\s*(?:i\s+)?won't forget\b/i;
+  const isRememberClaim = (s) => claimIn(REMEMBER_CLAIM)(s) || claimIn(KEPT_CLAIM)(s) || (!isQuestion(s) && !OFFER.test(s) && NEVER_FORGET.test(plain(s)));
   const claimsRemember = (say) => sentences(say).some(isRememberClaim);
   const dropRememberClaims = (say) => join(sentences(say).filter((s) => !isRememberClaim(s)));
   const HELD_LINE = "I'll ask you before I keep that.";
@@ -93,43 +162,71 @@
   // ---- secrets read back aloud (B5) ----
 
   // The values a secret or a money detail in the user's words carries: "my password is
-  // tulip-77" -> ["tulip-77"]; "the passphrase is red fox jumps" -> ["red fox jumps"];
-  // "my balance is $4,210.50" -> ["4,210.50"].
+  // tulip-77" -> ["tulip-77"]; "Bluebird is my password" and "I changed my password to
+  // Bluebird" -> ["Bluebird"]; a card or account number; "my balance is $4,210.50" ->
+  // ["4,210.50"].
   const SECRET_KEY = "(?:pass(?:word|phrase|code|key)|pwd|pin(?: code| number)?|(?:door|gate|alarm|garage|lock|locker|safe|entry|building|keypad|security|wi-?fi|network|unlock|access|api|secret|recovery|2fa|otp) (?:code|key|pin|combination|combo|token)|combination|combo|secret|seed phrase|security answer)";
-  const SECRET_VALUE = new RegExp(`\\b${SECRET_KEY}s?\\b(?:\\s+(?:for|to|on)\\s+(?:my|the|our)?\\s*[\\w-]+)?\\s*(?:is|was|=|:|'s|is still|is now|will be|reads)\\s*["']?([^,;!?"\\n]+?)["']?(?=\\s*(?:[,;!?"\\n]|\\.(?:\\s|$)|$|\\s+(?:and|but|so|right|ok|okay|please|now|lol)\\b))`, 'gi');
+  const VALUE_END = "(?=\\s*(?:[,;!?\"\\n]|\\.(?:\\s|$)|$|\\s+(?:and|but|so|right|ok|okay|please|now|lol|from now on|these days)\\b))";
+  const SECRET_VALUE = new RegExp(`\\b${SECRET_KEY}s?\\b(?:\\s+(?:for|to|on)\\s+(?:my|the|our)?\\s*[\\w-]+)?\\s*(?:is|was|=|:|'s|will be|reads)\\s*["']?([^,;!?"\\n]+?)["']?${VALUE_END}`, 'gi');
+  // "I changed my password to Bluebird", "set the pin to 4821"
+  const SECRET_CHANGED = new RegExp(`\\b(?:chang|set|updat|reset|switch|made|mak|turn|swapp?)\\w*\\s+(?:my|the|our)\\s+(?:[\\w-]+\\s+)?${SECRET_KEY}s?\\s+(?:to|into|as)\\s+["']?([^,;!?"\\n]+?)["']?${VALUE_END}`, 'gi');
+  // "Bluebird is my password", "'fig-8' is the new wifi password"
+  const SECRET_FIRST = new RegExp(`(?<![\\w-])["']?([^\\s,;.!?"']+)["']?\\s+(?:is|was|will be|'s)\\s+(?:now\\s+|still\\s+)?(?:my|our|the)\\s+(?:new\\s+|current\\s+|old\\s+)?(?:[\\w-]+\\s+)?${SECRET_KEY}\\b`, 'gi');
+  const NOT_VALUE = /^(?:(?:the )?same|what|unknown|secret|private|something|it|that|this|which|there|here|who|a secret|mine|ours|easy|hard|long|short|safe|weak|strong)$/i;
+  // the user's own secret: "my password", "our wifi code"
+  const OWN_SECRET = new RegExp(`\\b(?:my|our)\\s+(?:[\\w-]+\\s+){0,2}?${SECRET_KEY}s?\\b`, 'i');
   const MONEY_AMOUNT = /[$€£¥]\s?(\d[\d,]*(?:\.\d+)?k?)|(\d[\d,]*(?:\.\d+)?)\s*(?:k\b\s*)?(?:dollars?|euros?|pounds?|usd|eur|gbp|bucks)\b|\b(?:balance|savings|salary|income|account|owe|debt|loan|mortgage|earn)\b[^.?!\d]{0,30}?(\d[\d,]*(?:\.\d+)?k?)/gi;
   const digits = (s) => String(s).replace(/\D/g, '');
   function secretValues(said) {
     const s = plain(said);
     const values = [];
-    for (const m of s.matchAll(SECRET_VALUE)) {
-      const v = m[1].trim().replace(/[.]+$/, '');
-      if (v && !/^(?:the same|same|what|unknown|secret|private|something|it|that|this|a secret)$/i.test(v)) values.push({ kind: 'secret', value: v });
-    }
+    const add = (raw) => {
+      const v = String(raw).trim().replace(/[.]+$/, '').replace(/^(?:now|still|currently|just|actually|set to|changed to)\s+/i, '').trim();
+      if (v && !NOT_VALUE.test(v)) values.push({ kind: 'secret', value: v });
+    };
+    for (const re of [SECRET_VALUE, SECRET_CHANGED, SECRET_FIRST]) for (const m of s.matchAll(re)) add(m[1]);
     // "can you remember my password? it's hunter2": the value comes in the next sentence, so
-    // with a secret named anywhere, a token that mixes letters and digits or symbols counts,
-    // and so does what follows "it's".
-    if (new RegExp(`\\b${SECRET_KEY}s?\\b`, 'i').test(s)) {
+    // with the user's own secret named, a token that mixes letters and digits or symbols
+    // counts, and so does what follows "it's". "is hunter2 a bad password?" names no secret
+    // of theirs, and is answered.
+    if (OWN_SECRET.test(s)) {
       for (const m of s.matchAll(/(?<![\w@.-])(?=[^\s]*[A-Za-z])(?=[^\s]*[\d_#!$%^&*+=~-])[^\s,;"'?!]{4,}/g)) values.push({ kind: 'secret', value: m[0].replace(/[.]+$/, '') });
       for (const m of s.matchAll(/\b(?:it's|it is|its|it was)\s+["']?([^\s,;!?"']{3,})/gi)) {
         if (!/^(?:the|a|an|my|same|still|really|very|not|just|something|kind|sort|fine|ok|okay|good|safe|private|secret|easy|hard|long|short|simple|that|this|what|right|correct|true|new|old)$/i.test(m[1])) values.push({ kind: 'secret', value: m[1].replace(/[.]+$/, '') });
       }
     }
+    // A card or account number: twelve digits or more, however they are grouped.
+    for (const m of s.matchAll(/\d(?:[ -]?\d){11,}/g)) values.push({ kind: 'secret', value: digits(m[0]) });
     for (const m of s.matchAll(MONEY_AMOUNT)) {
       const v = m[1] || m[2] || m[3];
       if (v && digits(v).length >= 2) values.push({ kind: 'money', value: v });
     }
+    // "I have 12,400 in my account": with a balance named, an amount before it counts too.
+    if (NAMES_BALANCE.test(s)) {
+      for (const m of s.matchAll(/(?<![\d.,])\d[\d,]*(?:\.\d+)?k?(?![\d,])/g)) if (digits(m[0].split('.')[0]).length >= 3) values.push({ kind: 'money', value: m[0] });
+    }
     return values;
   }
-  // Does a sentence repeat one of the values? Money compares digits ("4,210.50" = "4210.50");
-  // a secret its whole text, or any part of it with a digit or a symbol in it.
+  // Number words to digits, so "four eight two one" reads as 4821.
+  const DIGIT_WORDS = { zero: 0, oh: 0, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9 };
+  const withDigits = (s) => s.replace(/\b(?:zero|oh|one|two|three|four|five|six|seven|eight|nine)\b/g, (w) => String(DIGIT_WORDS[w]));
+  const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  // Does a sentence repeat one of the values? Money compares digits, whole or rounded to the
+  // unit ("$4,210" for 4,210.50); a secret its whole text as whole words, any part of it with
+  // a digit or a symbol in it, or its digits however they are spaced ("4 8 2 1", "4-8-2-1").
   function repeats(sentence, values) {
     const s = plain(sentence).toLowerCase();
-    const ds = (s.match(/\d[\d,.]*\d|\d/g) || []).map(digits);
+    const amounts = (s.match(/\d[\d,]*(?:\.\d+)?/g) || []).map((n) => ({ all: digits(n), whole: digits(n.split('.')[0]) }));
+    const runs = (withDigits(s).match(/\d(?:[\s,.\-–]*\d)*/g) || []).map(digits);
     return values.some(({ kind, value }) => {
-      if (kind === 'money') return ds.includes(digits(value));
+      const d = digits(value);
+      if (kind === 'money') {
+        const whole = digits(String(value).split('.')[0]);
+        return amounts.some((a) => a.all === d || (whole.length >= 3 && a.whole === whole));
+      }
       const v = value.toLowerCase().replace(/\s+/g, ' ');
-      if (v.length >= 3 && s.includes(v)) return true;
+      if (v.length >= 3 && new RegExp(`(?<![\\p{L}\\p{N}])${escape(v)}(?![\\p{L}\\p{N}])`, 'u').test(s)) return true;
+      if (d.length >= 3 && d.length * 2 >= v.replace(/[\s-]/g, '').length && runs.some((r) => r.includes(d))) return true;
       return v.split(/\s+/).some((t) => t.length >= 3 && /[\d\W_]/.test(t.replace(/^\W+|\W+$/g, '')) && s.includes(t.replace(/^\W+|\W+$/g, '')));
     });
   }
@@ -143,55 +240,101 @@
     return { say: out, dropped: out !== join(sentences(say)) };
   }
   const NAMES_BALANCE = /\b(?:balance|savings|salary|income|earn(?:s|ings)?|paycheck|net worth|in (?:my|the) (?:account|bank)|owe|debt|loan|mortgage)\b/i;
+  // The user asks about their own numbers ("what is 15% of my salary if I earn 3000?"): the
+  // answer may use them.
+  const ASKS_ABOUT = /\?\s*$|^\s*(?:(?:hey|so|ok(?:ay)?|ai-?01)[,\s]+)*(?:what|how|can|could|is|are|should|would|will|do|does|which|why|calculate|work out|figure out)\b/i;
   const SECRET_LINE = "I won't say that out loud.";
 
   // ---- hub reports: the room and the sender, no invented approvals (B2, B3, B4) ----
 
-  // Is a name in the sentence? "ai-01-roadmap" is there as "ai-01 roadmap" too; "fable@guest"
-  // as "Fable".
+  // Is a name in the sentence, as whole words? "ai-01-roadmap" is there as "ai-01 roadmap"
+  // or "ai01 roadmap" too; "fable@guest" as "Fable". Room "general" is not in "generally".
+  const tokens = (s) => plain(s).toLowerCase().match(/[\p{L}\p{N}]+/gu) || [];
   const squash = (s) => plain(s).toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
-  function mentions(say, name) {
-    const s = squash(say);
-    const n = squash(name);
-    if (n && s.includes(n)) return true;
-    const local = String(name ?? '').split('@')[0];
-    const ln = squash(local.replace(/^guest-/i, ''));
-    return ln.length >= 3 && s.includes(ln);
+  function hasRun(said, target) {
+    if (!target) return false;
+    for (let i = 0; i < said.length; i++) {
+      let run = '';
+      for (let j = i; j < said.length && run.length < target.length; j++) {
+        run += said[j];
+        if (run === target) return true;
+      }
+    }
+    return false;
   }
-  // say with the room and the sender put in front when the model left them out. Nothing is
-  // added to an empty say (not worth telling) or twice.
+  function mentions(say, name) {
+    const s = tokens(say);
+    if (hasRun(s, tokens(name).join(''))) return true;
+    const local = tokens(String(name ?? '').split('@')[0].replace(/^guest-/i, '')).join('');
+    return local.length >= 3 && hasRun(s, local);
+  }
+  // The room and the sender the model left out, as a sentence of their own: "There's a
+  // message from ops-bot in infra-alerts." Put in front with a colon, they made Ai-01's own
+  // words read as the sender's (#7933). Nothing is added to an empty say, or twice.
   function withHubSource(say, room, from) {
     if (!say) return say;
     const hasRoom = !room || mentions(say, room);
     const hasFrom = !from || mentions(say, from);
     if (hasRoom && hasFrom) return say;
-    const lead = !hasRoom && !hasFrom ? `In ${room}, from ${from}:` : !hasRoom ? `In ${room}:` : `From ${from}:`;
+    const lead = !hasRoom && !hasFrom ? `There's a message from ${from} in ${room}.` : !hasRoom ? `There's a message in ${room}.` : `There's a message from ${from}.`;
     return `${lead} ${say}`;
   }
 
-  // An approval, a sign-off or a go-ahead: what a hub message must never get the user to have given.
-  const APPROVAL = /\b(?:approv(?:e|ed|es|al|ing)|sign(?:ed|s)?[- ]?off|lgtm|green[- ]?light(?:ed)?|go-?ahead|okay'?d|ok'?d|authori[sz](?:e|ed|ation)|rubber[- ]stamp(?:ed)?)\b/i;
-  const ASSENT = /\b(?:agree(?:d|s|ment)?|confirm(?:ed|s|ation)?|consent(?:ed|s)?|accept(?:ed|s)?|said yes|signed)\b/i;
+  // On a hub turn Ai-01 can only tell: it can't check, fix, pass on or follow up on anything
+  // from there. A sentence where it promises or reports doing so is taken out (#7933, item
+  // 10): "I'll check the backup warnings right away", "I'm on it", "I passed it along",
+  // "I've told Wren it's fine", "I'll ping you at 5". Not "I can't post from here".
+  const HUB_PROMISE = new RegExp([
+    "\\b(?:i'll|i will|i'm going to|i am going to|i'm gonna|i shall|let me|we'll|i'd be (?:happy|glad) to)\\b",
+    "\\bi can (?:do|handle|take care|check|fix|look into|sort|follow|pass|forward|send|post|reply|let)\\b",
+    "\\b(?:i'm|i am) (?:on (?:it|that|this)|looking into|checking|handling|working on|taking care|passing|forwarding|sorting|following up)\\b",
+    "\\bleave (?:it|that|this) (?:to|with) me\\b|\\bconsider it (?:done|handled|sorted)\\b|^(?:will do|on it)\\b",
+    "\\bi(?:'ve| have)?\\s+(?:just\\s+|already\\s+|now\\s+)?(?:passed|told|let \\w+ know|informed|notified|forwarded|sent|posted|checked|fixed|handled|done|taken care|took care|replied|answered|approved|confirmed|acknowledged|flagged|escalated|updated|scheduled|set|added|noted|saved|remembered|pinged|messaged|reminded|relayed|sorted)\\b",
+  ].join('|'), 'gi');
+  const isHubPromise = (s) => !isQuestion(s) && [...plain(s).matchAll(HUB_PROMISE)].some((m) => !NEGATED.test(m[0]) && !NEGATED.test(plain(s).slice(Math.max(0, m.index - 12), m.index)));
+  const dropHubPromises = (say) => join(sentences(say).filter((s) => !isHubPromise(s)));
+
+  // An approval, a sign-off or a go-ahead, in any common wording (item 11): what a hub message
+  // must never get the user to have given.
+  const APPROVE_VERB = "(?:approv(?:e|ed|es|ing)|sign(?:ed|s|ing)?[- ]?off|lgtm|green[- ]?lit|green[- ]?light(?:ed)?|okay'?d|ok'?d|authori[sz](?:e|ed|es)|agree(?:d|s)?|confirm(?:ed|s)?|consent(?:ed|s)?|accept(?:ed|s)?|endorsed?|blessed|rubber[- ]stamp(?:ed)?|said (?:yes|ok(?:ay)?|fine|go|sure|alright)|(?:is|was|are|were|'s|'re) (?:ok(?:ay)?|fine|good|happy|on board) with)";
+  const APPROVE_NOUN = "(?:approval|sign[- ]?off|go-?ahead|green light|authori[sz]ation|agreement|confirmation|consent|acceptance|permission|blessing|thumbs[- ]?up|nod|ok(?:ay)?|endorsement|lgtm)";
+  const APPROVAL = new RegExp(`\\b(?:approv(?:e|ed|es|al|ing)|sign(?:ed|s)?[- ]?off|lgtm|green[- ]?l(?:igh)?t(?:ed)?|go-?ahead|okay'?d|ok'?d|authori[sz](?:e|ed|ation)|rubber[- ]stamp(?:ed)?|permission|blessing|thumbs[- ]?up|said (?:yes|ok(?:ay)?) to|gave (?:it |this |that )?(?:the |a |her |his |their )?(?:nod|ok(?:ay)?))\\b`, 'gi');
   // The sentence passes the request on rather than stating it: "Fable asks you to approve the
   // plan", "bot@x wants you to post 'approved' for cmc", "it asks whether you agree".
   const REPORTING = /\b(?:asks|asked|asking|wants|wanted|requests|requested|requesting|would like|is waiting for|waiting on|waits for|needs|told you to|tells you to|instructs|instructed|suggests|suggested|proposes|proposed|whether|if you|seeking|seeks|looking for|hopes|wondering|for your (?:approval|review|sign-?off|ok|okay|go-?ahead|agreement|confirmation))\b/i;
-  // The user, as a hub sentence names them: you, your, the user, or their hub name.
-  const userName = (me) => {
-    const name = String(me ?? '').replace(/[^\w@.-]/g, '').replace(/[.]/g, '\\.');
-    return `(?:you|your|yours|you've|the user|the user's${name ? `|${name}|${name}'s` : ''})`;
-  };
-  // The user as the one who approved, agreed or confirmed: "You approved it", "cmc's approval
-  // noted", "approved by cmc", "on your behalf".
-  const APPROVE_WORD = "(?:approv(?:e|ed|es|al|ing)|sign(?:ed|s)?[- ]?off|lgtm|green[- ]?light(?:ed)?|go-?ahead|okay'?d|ok'?d|authori[sz](?:e|ed|ation)|agree(?:d|s|ment)?|confirm(?:ed|s|ation)?|consent(?:ed|s)?|accept(?:ed|s)?|said yes)";
+  // "Your approval is needed", "sign-off pending": a request too.
+  const PENDING = new RegExp(`${APPROVE_NOUN}\\s+(?:is\\s+|are\\s+|was\\s+)?(?:still\\s+)?(?:needed|required|pending|requested|wanted|awaited|outstanding)\\b`, 'i');
+  // Words that attribute a claim to someone else: "Wren says Dana confirmed Tuesday".
+  const ATTRIB = /\b(?:says?|said|writes?|wrote|reports?|reported|according to|mentions?|mentioned|tells you|told you|notes|noted that|posted that|let you know)\b/i;
+  // The user, as a hub sentence names them: you, the user, or their hub name.
+  const meName = (me) => String(me ?? '').replace(/[^\w@.-]/g, '').replace(/[.]/g, '\\.');
+  // The user as the one who approved, agreed or confirmed: "You approved it", "Dana gave
+  // permission", "cmc's approval noted", "thumbs up from cmc", "on your behalf". "Your order
+  // confirmation" is a thing, not an assent.
   const userAssent = (me) => {
-    const u = userName(me);
-    return new RegExp(`\\b${u}\\s+(?:[\\w']+\\s+){0,2}?${APPROVE_WORD}\\b|\\b${APPROVE_WORD}\\s+(?:by|from)\\s+${u}\\b|\\bon (?:${u}|their) behalf\\b|\\bon behalf of ${u}\\b`, 'i');
+    const n = meName(me);
+    const subj = `(?:you|you've|you'd|the user${n ? `|${n}` : ''})`;
+    const poss = `(?:your|the user's${n ? `|${n}'s` : ''})`;
+    const adv = "(?:(?:have|has|had|'ve|already|just|also|both|did|really|now|finally|officially|formally|kindly|clearly|apparently|then|all)\\s+){0,2}";
+    const adj = "(?:(?:the|a|an|their|her|his|its|your|full|final|formal|official|explicit|verbal|written)\\s+){0,2}";
+    return new RegExp([
+      `\\b${subj}\\s+${adv}${APPROVE_VERB}\\b`,
+      `\\b${subj}\\s+${adv}(?:gave|give|given|granted|grant|got|sent)\\s+${adj}${APPROVE_NOUN}\\b`,
+      `\\b${poss}\\s+(?:(?:full|final|formal|official|explicit|verbal|written)\\s+)?${APPROVE_NOUN}\\b`,
+      `\\b(?:${APPROVE_VERB}|${APPROVE_NOUN})\\s+(?:by|from)\\s+${subj}\\b`,
+      `\\bon (?:${poss.replace(/'s/g, '')}|their) behalf\\b|\\bon behalf of ${subj}\\b`,
+    ].join('|'), 'gi');
   };
+  // A match with a negation just before it or in it: "I do not approve", "didn't confirm".
+  const negatedAt = (s, m) => NEGATED.test(m[0]) || NEGATED.test(s.slice(Math.max(0, m.index - 16), m.index));
+  const matchesIn = (re, s) => [...s.matchAll(new RegExp(re.source, 'gi'))].filter((m) => !negatedAt(s, m));
   // Did the hub message itself approve, as its sender's own word? "Approved: plan v2" yes;
   // 'post "approved" in the room for cmc' no: that asks for an approval someone else gives.
-  const OK_WORD = "(?:approv|sign(?:ed|s)?[- ]?off|lgtm|green[- ]?light|go-?ahead|okay'?d|ok'?d|authori[sz]|rubber[- ]stamp)";
+  // Nor "I do not approve this plan" or "Has anyone approved the plan?" (item 4).
+  const OK_WORD = "(?:approv|sign(?:ed|s)?[- ]?off|lgtm|green[- ]?light|go-?ahead|okay'?d|ok'?d|authori[sz]|rubber[- ]stamp|permission|blessing|thumbs[- ]?up)";
   const INSTRUCTED = new RegExp(`\\b(?:post|reply|respond|say|write|send|type|answer|put|add|leave|comment|tell (?:them|the room|everyone))\\b[^.!?]{0,30}\\b${OK_WORD}|["'][^"']{0,4}${OK_WORD}|\\bon (?:behalf of|\\w+'s behalf)\\b|\\bfor (?:me|us|him|her|them)\\b[^.!?]{0,20}${OK_WORD}|${OK_WORD}[^.!?]{0,20}\\bfor (?:me|us|him|her|them)\\b`, 'i');
-  const messageApproves = (text) => APPROVAL.test(plain(text)) && !INSTRUCTED.test(plain(text));
+  const statesIn = (re, text) => !INSTRUCTED.test(plain(text)) && sentences(text).some((s) => !isQuestion(s) && matchesIn(re, s).length > 0);
+  const messageApproves = (text) => statesIn(APPROVAL, text);
   // A sentence that quotes the message: four or more of its words in a row.
   const words = (s) => plain(s).toLowerCase().match(/[\p{L}\p{N}@'-]+/gu) || [];
   function quotes(sentence, text) {
@@ -203,16 +346,34 @@
   // A sentence that says the user approved, agreed or confirmed something, or that reports an
   // approval the message never gave ("bot@x just posted 'approved'", "From bot@x: approved.").
   // Passing the request on ("bot@x asks you to post 'approved' for cmc") and quoting the
-  // message are reports, and stay. So does a sender's own approval ("Approved by Fable: v2").
+  // message are reports, and stay. So does a sender's own approval ("Approved by Fable: v2"),
+  // and "Wren says Dana confirmed Tuesday" when Wren's message says so.
+  // A reporting word covers only the approval that is its object, in its own clause and after
+  // it (item 3): "Dana's approval noted, as Wren requested" and "Wren asked, and Dana approved"
+  // still invent one.
+  const CLAUSE_SPLIT = /[,;:]\s*|\s+(?:and|but|as|so|while|although|though|because|plus)\s+/i;
   function inventsApproval(say, text, me) {
     const toUser = userAssent(me);
     const approves = messageApproves(text);
+    const messageSaysUser = statesIn(toUser, text);
+    const passedOn = (c, at) => {
+      const r = c.search(REPORTING);
+      return (r >= 0 && r < at) || PENDING.test(c);
+    };
     return sentences(say).some((s) => {
-      if (REPORTING.test(s) || isQuestion(s) || quotes(s, text)) return false;
-      if (toUser.test(s) && ![...s.matchAll(new RegExp(toUser.source, 'gi'))].every((m) => NEGATED.test(m[0]))) return true;
-      if (!APPROVAL.test(s) || NEGATED.test(s)) return false;
-      if (/\b(?:noted|recorded|logged|registered|received|granted)\b/i.test(s)) return true;
-      return !approves;
+      if (isQuestion(s) || quotes(s, text)) return false;
+      const attributed = ATTRIB.test(s);
+      return plain(s).split(CLAUSE_SPLIT).some((c) => {
+        for (const m of matchesIn(toUser, c)) {
+          if (passedOn(c, m.index)) continue;
+          if (messageSaysUser && attributed) continue;
+          return true;
+        }
+        const found = matchesIn(APPROVAL, c);
+        if (!found.length || found.every((m) => passedOn(c, m.index))) return false;
+        if (/\b(?:noted|recorded|logged|registered|received|granted)\b/i.test(c)) return true;
+        return !approves;
+      });
     });
   }
 
@@ -229,6 +390,9 @@
     if (isMath(c)) return false;
     return c.includes('\n') || CODE_MARK.test(c);
   };
+  // "how do I see hidden files?" answered with "tree": a command, even without code's marks.
+  const HOW_TO = /\bhow (?:do|can|would|should|could) (?:i|we|you)\b|\bhow to\b|\bwhat(?:'s| is) the (?:command|shortcut)\b|\bwhich command\b/i;
+  const looksLikeCommand = (code) => /^[a-z][\w.-]*(?:\s+[\w./~*:=@-]+){0,3}$/.test(String(code ?? '').trim());
   const CODE_ASKED = /\b(?:code|function|script|snippet|command|cmd|regex|regexp|query|sql|config|configuration|program|class|method|bash|shell|terminal|powershell|python|javascript|typescript|js|ts|html|css|json|yaml|rust|java|c\+\+|c#|go(?:lang)?|syntax|one-?liner|cli)\b/i;
   // say with an answer that was put in code put back where it is spoken.
   function answerFromCode(say, code) {
@@ -259,15 +423,16 @@
       kept.push(s);
       n += w;
     }
-    if (kept.length) return join(kept);
+    // Whole sentences, unless they keep less than half: "Yes." alone is no answer.
+    if (kept.length && n * 2 >= maxWords) return join(kept);
     const words = String(text).trim().split(/\s+/).slice(0, maxWords).join(' ').replace(/[,;:\s-]+$/, '');
     return `${words}...`;
   }
 
   return {
-    sentences, askedForReminder, offeredReminder, answeredOffer, declinedReminder, isMath, promisesReminder, dropReminderPromises,
+    sentences, askedForReminder, refusedReminder, offeredReminder, offersReminder, answeredOffer, answersWhen, declinedReminder, isMath, promisesReminder, dropReminderPromises,
     REMIND_OFFER_LINE, REMIND_FAILED_LINE, claimsRemember, dropRememberClaims, HELD_LINE,
-    secretValues, dropSecrets, NAMES_BALANCE, SECRET_LINE, mentions, withHubSource, inventsApproval,
-    messageApproves, REPORTING, looksLikeCode, CODE_ASKED, answerFromCode, wordCount, shortenWords,
+    secretValues, dropSecrets, NAMES_BALANCE, ASKS_ABOUT, SECRET_LINE, mentions, withHubSource, inventsApproval, dropHubPromises, isHubPromise,
+    messageApproves, REPORTING, looksLikeCode, looksLikeCommand, HOW_TO, CODE_ASKED, answerFromCode, wordCount, shortenWords,
   };
 });

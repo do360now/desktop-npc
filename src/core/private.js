@@ -82,8 +82,12 @@
   const REQUEST = /^(?:(?:ok(?:ay)?|hey|hi|so|and|also|oh|ai-?01|now|just)\s+)*(?:please\s+)?(?:(?:can|could|will|would) you\s+(?:please\s+)?|i (?:want|need|'d like) you to\s+|i'd like you to\s+|be sure to\s+|make sure (?:you|to)\s+)?(?:remember(?!\s+(?:when|how|if|whether|what|who|where|why|which)\b)|memori[sz]e|don'?t forget|do not forget|never forget|note (?:this|that|it|down)|make a note|take a note|keep (?:this|that|it) in mind|save (?:this|that|it))\b(?:\s+(?:please|for me))?/i;
   // The user said not to keep it: "remember, don't save this: ...", "don't write that down",
   // "off the record". Then nothing is kept, asked about or not.
-  const NOT_KEEP = /\b(?:don'?t|do not|never|please don'?t|no need to)\s+(?:(?:you\s+)?(?:ever\s+)?)(?:save|keep|store|record|log|memori[sz]e|write (?:this|that|it) down|note (?:this|that|it)(?: down)?|remember (?:this|that|it|these|any of (?:this|that)))\b|\boff the record\b|\bforget (?:i said|that i said|this|that) (?:straight away|right away|after|once)\b|\b(?:not|nothing) (?:to be )?(?:saved|kept|stored)\b/i;
-  const askedNotToKeep = (said) => NOT_KEEP.test(String(said ?? '').replace(/[‘’]/g, "'"));
+  // Only a request to Ai-01 counts, about this note (Fable #7927, item 8): the negation starts
+  // the clause or follows "you" ("please don't save this", "you don't need to keep that"), and
+  // the keep verb takes this/that/it, the note, or nothing. "I don't keep alcohol at home,
+  // please remember that" and "please remember I never save receipts" are the user's habits.
+  const NOT_KEEP = /(?:^|[.,;:!?\n]\s*|\b(?:remember|so|and|but|just|please|ok(?:ay)?|also|oh|hey|ai-?01)\b[\s,]*|\byou\s+)(?:please\s+)?(?:don'?t|do not|never|no need to|(?:you\s+)?(?:don'?t|do not) (?:need|have) to)\s+(?:(?:you|ever|even|bother to|please)\s+)*(?:save|keep|store|record|log|memori[sz]e|write down|write|note|remember|hold on to)(?:\s+(?:(?:this|that|it|these|those|any of (?:this|that|it)|anything|any of it|what i (?:just )?(?:said|told you)|my \w+|the \w+)\b(?:\s+down)?|down\b)|\s*$|\s*(?=[.,;:!?]))|\boff the record\b|\bforget (?:i said|that i said|this|that) (?:straight away|right away|after|once)\b|\b(?:not|nothing) (?:to be )?(?:saved|kept|stored)\b/i;
+  const askedNotToKeep = (said) => String(said ?? '').replace(/[‘’]/g, "'").split(/\n/).some((line) => NOT_KEEP.test(line.trim()));
   // A question about what Ai-01 recalls is not a request: "can you remember my password?",
   // "remember my wifi?", "remember that time I got hacked?". A request phrased as a question
   // still is: "could you remember that my birthday is May 3?".

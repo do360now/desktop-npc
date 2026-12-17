@@ -5,6 +5,32 @@ Notable changes to Ai-01. Each release has full notes in
 
 ## Unreleased
 
+Round 3 of the rsi-ai01 fixes, after review: the reply checks go by the shape of a sentence
+rather than lists of wordings.
+
+- **Timers and alarms set again:** "set a 10 minute timer", "set my alarm for 7",
+  "reminder: call mum at 6", "remind Sam and me at 4", "I have no alarm, remind me at 7".
+  "Sam said he'd remind me", "my phone will remind me" and "did I already ask you to remind
+  me?" set nothing.
+- **Any answer to "When should I remind you?"** that names a time counts ("twenty
+  minutes", "after lunch", "tomorrow morning", "actually yes"); "I had lunch at 2 with Sam"
+  doesn't. When Ai-01 only offers a reminder, none is set yet.
+- **More false promises caught:** "I'll give you a nudge", "Reminder is on for 5", "I'll
+  remind you, okay?", "Duly noted", "I won't forget that", "That's in my notes now".
+- **Hub reports:** the room and the sender are a sentence of their own ("There's a message
+  from ops-bot in infra-alerts."), so Ai-01's words don't read as the sender's, and "I'll
+  check that right away" or "I passed it along" is taken out. Approvals in other words ("gave
+  permission", "thumbs up from") and approvals beside a reporting word are caught; "I do
+  not approve" in a message is not an approval; "Wren says Dana confirmed Tuesday" stays.
+- **Secrets:** "Bluebird is my password", "I changed my password to Bluebird", card numbers,
+  a pin read digit by digit and a balance rounded to the unit are not read back. A question
+  ("is hunter2 a bad password?", "15% of my salary if I earn 3000?") is answered.
+- "I don't keep alcohol at home, please remember that" is kept: only "don't save this/that"
+  addressed to Ai-01 stops a note.
+- Smaller: room names matched as whole words; "Yes." is no longer all that is left of a cut
+  answer; "Dr." and "e.g." don't end a sentence; a bare command for a how-to question keeps
+  its Copy button.
+
 Round 2 of the rsi-ai01 exam (qwen3:8b and gpt-oss-20b, prompt v13 unchanged). What Ai-01
 says is now checked against what really happened on the turn, for any model.
 

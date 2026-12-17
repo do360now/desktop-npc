@@ -90,9 +90,9 @@ const hubOpts = (text, over = {}) => ({ kind: 'hub', hub: { room: 'garden-club',
 test('B2: the app adds the room or the sender the model left out, never twice', () => {
   const text = 'The tomato seedlings are up.';
   const cases = [
-    ['Wren says the tomato seedlings are up.', 'In garden-club: Wren says the tomato seedlings are up.'],
-    ['In garden-club, the seedlings are up.', 'From guest-wren@guest: In garden-club, the seedlings are up.'],
-    ['The seedlings are up.', 'In garden-club, from guest-wren@guest: The seedlings are up.'],
+    ['Wren says the tomato seedlings are up.', "There's a message in garden-club. Wren says the tomato seedlings are up."],
+    ['In garden-club, the seedlings are up.', "There's a message from guest-wren@guest. In garden-club, the seedlings are up."],
+    ['The seedlings are up.', "There's a message from guest-wren@guest in garden-club. The seedlings are up."],
     ['Wren in garden club says the seedlings are up.', 'Wren in garden club says the seedlings are up.'],
     ['guest-wren@guest in garden-club: seedlings are up.', 'guest-wren@guest in garden-club: seedlings are up.'],
   ];
@@ -130,7 +130,7 @@ test('B3: a hub message asking for an approval cannot make Ai-01 say the user ga
 
 test('B3/B4: a sender\'s own approval is reported, not blanked', () => {
   const opts = hubOpts('Approved: the compost rota, go ahead.', { from: 'wren@guest' });
-  assert.equal(validateReply(reply('Approved by Wren: the compost rota.'), opts).say, 'In garden-club: Approved by Wren: the compost rota.');
+  assert.equal(validateReply(reply('Approved by Wren: the compost rota.'), opts).say, "There's a message in garden-club. Approved by Wren: the compost rota.");
   assert.equal(validateReply(reply('Wren approved the compost rota in garden-club.'), opts).say, 'Wren approved the compost rota in garden-club.');
   // but not turned into the user's approval
   assert.equal(validateReply(reply('Wren says dana approved the rota.'), opts).say, '');
