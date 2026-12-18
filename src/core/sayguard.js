@@ -385,15 +385,10 @@
   // sentence the sender speaks ("From juno: I fixed the login bug"). A whole sentence that
   // is the message's words with no speaker is put in quotation marks first
   // (quoteHubWords). Only what is left is Ai-01's promise.
-  // A single quote may hold "I'll" or "don't": an apostrophe between two letters doesn't end it.
-  // The apostrophe of a clipped word or year ("'em", "'Cause", "'90s") opens no quote, and a
-  // plural possessive ("the admins' list") closes none (#8010).
-  const QUOTE_SPAN = /"[^"]*"|“[^”]*”|(?:^|\s)'(?:[^']|(?<=\p{L})'(?=\p{L}))*'(?=[\s.,;:!?]|$)/gu;
-  const CLIPPED = /^\s*'(?:\d|(?:em|cause|cos|coz|cuz|til|tis|twas|bout|round|nother|n|ere|ow)\b)/i;
-  const POSSESSIVE = /s'$/i;
-  const quoteSpans = (s) => [...s.matchAll(QUOTE_SPAN)]
-    .filter((q) => !(q[0].trim()[0] === "'" && (CLIPPED.test(q[0]) || (POSSESSIVE.test(q[0]) && /^\s+[\p{L}\d]/u.test(s.slice(q.index + q[0].length))))))
-    .map((q) => [q.index, q.index + q[0].length]);
+  // A single quote holds no apostrophe (#8014): "'Kay, I'll ... runnin'" is no quote, and a
+  // single-quoted "I'll" is cut as before. Double and curly marks hold anything.
+  const QUOTE_SPAN = /"[^"]*"|“[^”]*”|(?:^|\s)'[^']*'(?=[\s.,;:!?]|$)/g;
+  const quoteSpans = (s) => [...s.matchAll(QUOTE_SPAN)].map((q) => [q.index, q.index + q[0].length]);
   const hasQuote = (s) => quoteSpans(plain(s)).length > 0;
   // Every sentence of the quote is word for word in the message: the sender's words, not a
   // quote Ai-01 or the model made up (#8010).
@@ -404,8 +399,9 @@
     const parts = sentences(inner).map(bare).filter((w) => w.length);
     return parts.length > 0 && parts.every((w) => own.includes(` ${w.join(' ')} `));
   }
-  // The quotation marks in s that hold the message's own words.
-  const senderSpans = (s, text) => quoteSpans(s).filter(([a, b]) => messageQuote(s.slice(a, b).trim().slice(1, -1), text));
+  // The double or curly quotation marks in s that hold the message's own words. A single
+  // quote is never one unit across sentences: it reads as at fbb5a13 (#8014).
+  const senderSpans = (s, text) => quoteSpans(s).filter(([a, b]) => s.slice(a, b).trim()[0] !== "'" && messageQuote(s.slice(a, b).trim().slice(1, -1), text));
   // A quotation of the message is one unit on a hub turn (#8001): sentences, but never split
   // inside it, so 'kai writes: "The build is red. I'll look at it."' is one when kai wrote
   // both, and the second sentence of the quote is still the sender's. Any other quote, and a

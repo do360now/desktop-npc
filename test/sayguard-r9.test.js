@@ -14,12 +14,11 @@ const SRC = "There's a message from mira@vault in night-shift.";
 
 // ---- the sentences of a hub say ----
 test('a quotation is one sentence unit on a hub turn', () => {
-  // round 10 (#8010): only a quote of the message's own words is one unit, so the message is passed
+  // round 10 (#8010): only a quote of the message's own words is one unit, so the message is
+  // passed. Round 11 (#8014): a single-quoted "I'll" is cut again, so that case went to r11.
   const msg = "The disk is full. I'll clear it at noon. Disk full. Clearing it. Back soon.";
   assert.deepEqual(Guard.hubSentences('mira wrote: "The disk is full. I\'ll clear it at noon." Anything else?', msg),
     ['mira wrote: "The disk is full. I\'ll clear it at noon."', 'Anything else?']);
-  assert.deepEqual(Guard.hubSentences("mira wrote: 'The disk is full. I'll clear it at noon.' Anything else?", msg),
-    ["mira wrote: 'The disk is full. I'll clear it at noon.'", 'Anything else?']);
   assert.deepEqual(Guard.hubSentences('mira wrote: “Disk full. Clearing it. Back soon.” Okay.', msg),
     ['mira wrote: "Disk full. Clearing it. Back soon."', 'Okay.']);
   // a mark that never closes splits as it always did
@@ -55,9 +54,9 @@ test('a quote of two or three sentences written by the model is left as it is', 
   for (const say of [
     'mira@vault wrote in night-shift: "The certs expire Friday. I\'ll renew them tomorrow morning."',
     'In night-shift, mira@vault says: "The certs expire Friday. I\'ll renew them tomorrow morning. I\'ve already told Theo."',
-    "mira@vault in night-shift wrote 'The certs expire Friday. I'll renew them tomorrow morning.'",
     `${SRC} She wrote: "I'll renew them tomorrow morning. I've already told Theo."`,
     'mira@vault posted in night-shift: “The certs expire Friday. I’ll renew them tomorrow morning.”',
+    // round 11 (#8014): the single-quoted form is cut again, see sayguard-r11
   ]) {
     const got = hub(say, text);
     assert.equal(got.say, say.replace(/[“”]/g, '"').replace(/’/g, "'"), say);

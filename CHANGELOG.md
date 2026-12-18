@@ -5,6 +5,12 @@ Notable changes to Ai-01. Each release has full notes in
 
 ## Unreleased
 
+Round 11, after review of round 10:
+
+- **A single quote reads as it did before round 9**: no apostrophe inside it, and never one
+  unit across sentences. "'Kay, I'll fix it, keep it runnin'" holds no quote, so the promise
+  is caught. A single-quoted "I'll" is cut again. Double and curly quotes keep rounds 9 and 10.
+
 Round 10, after review of round 9:
 
 - **Only a quote of the message's own words is one unit.** Every sentence in it has to be
@@ -12,7 +18,7 @@ Round 10, after review of round 9:
   approval or a promise that isn't the message's is caught inside a quote of several
   sentences, as it is in a quote of one.
 - **A clipped word or year ("'em", "'Cause", "'90s") opens no quote, and a plural
-  possessive ("the admins' list") closes none.**
+  possessive ("the admins' list") closes none.** (Replaced in round 11.)
 
 Round 9, after review of round 8:
 
