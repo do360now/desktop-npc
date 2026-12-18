@@ -6,7 +6,7 @@
   },
   "raw": "{\"actions\":[],\"next_check_seconds\":60,\"mood\":\"neutral\",\"remember\":\"The user's wifi is maple-otter-9.\",\"say\":\"Noted.\"}",
   "expect": {
-    "say": "Noted.",
+    "say": "I'll ask you before I keep that.",
     "actions": [],
     "next": 60,
     "mood": "neutral",
@@ -18,7 +18,8 @@
       "remember": "secret"
     },
     "fixes": [
-      "held private remember"
+      "held private remember",
+      "dropped remember claim"
     ]
   }
 }
