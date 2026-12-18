@@ -61,5 +61,6 @@ Grok, Gemini, running anyone's CLI, plan usage meters.
 
 - [x] The sign-in module and the Responses path, with tests that use no network.
 - [x] No token in any log, page, report or export (test).
-- [ ] cmc has signed in, asked something, used `/look`, signed out. This is cmc's account: ask first.
+- [x] cmc has signed in, asked something, signed out (on cmc's word, 2026-12-18). This is cmc's account: ask first.
+- [ ] `/look` while signed in: cmc's check, listed in STATUS. The one in the log came after the sign-out.
 - [x] README and CHANGELOG updated.
