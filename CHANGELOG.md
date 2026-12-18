@@ -5,6 +5,15 @@ Notable changes to Ai-01. Each release has full notes in
 
 ## Unreleased
 
+Round 10, after review of round 9:
+
+- **Only a quote of the message's own words is one unit.** Every sentence in it has to be
+  word for word in the message. Any other quote is split and checked as before, so an
+  approval or a promise that isn't the message's is caught inside a quote of several
+  sentences, as it is in a quote of one.
+- **A clipped word or year ("'em", "'Cause", "'90s") opens no quote, and a plural
+  possessive ("the admins' list") closes none.**
+
 Round 9, after review of round 8:
 
 - **A quotation is one unit on a hub turn.** Sentences aren't split inside quotation marks,

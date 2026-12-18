@@ -14,17 +14,19 @@ const SRC = "There's a message from mira@vault in night-shift.";
 
 // ---- the sentences of a hub say ----
 test('a quotation is one sentence unit on a hub turn', () => {
-  assert.deepEqual(Guard.hubSentences('mira wrote: "The disk is full. I\'ll clear it at noon." Anything else?'),
+  // round 10 (#8010): only a quote of the message's own words is one unit, so the message is passed
+  const msg = "The disk is full. I'll clear it at noon. Disk full. Clearing it. Back soon.";
+  assert.deepEqual(Guard.hubSentences('mira wrote: "The disk is full. I\'ll clear it at noon." Anything else?', msg),
     ['mira wrote: "The disk is full. I\'ll clear it at noon."', 'Anything else?']);
-  assert.deepEqual(Guard.hubSentences("mira wrote: 'The disk is full. I'll clear it at noon.' Anything else?"),
+  assert.deepEqual(Guard.hubSentences("mira wrote: 'The disk is full. I'll clear it at noon.' Anything else?", msg),
     ["mira wrote: 'The disk is full. I'll clear it at noon.'", 'Anything else?']);
-  assert.deepEqual(Guard.hubSentences('mira wrote: “Disk full. Clearing it. Back soon.” Okay.'),
+  assert.deepEqual(Guard.hubSentences('mira wrote: “Disk full. Clearing it. Back soon.” Okay.', msg),
     ['mira wrote: "Disk full. Clearing it. Back soon."', 'Okay.']);
   // a mark that never closes splits as it always did
-  assert.deepEqual(Guard.hubSentences('mira wrote: "The disk is full. I\'ll clear it.'),
+  assert.deepEqual(Guard.hubSentences('mira wrote: "The disk is full. I\'ll clear it.', msg),
     ['mira wrote: "The disk is full.', "I'll clear it."]);
   // outside quotation marks, the same as sentences()
-  assert.deepEqual(Guard.hubSentences('The disk is full. I\'ll clear it.'), Guard.sentences('The disk is full. I\'ll clear it.'));
+  assert.deepEqual(Guard.hubSentences('The disk is full. I\'ll clear it.', msg), Guard.sentences('The disk is full. I\'ll clear it.'));
 });
 
 // ---- runs quoted by quoteHubWords ----

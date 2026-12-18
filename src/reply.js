@@ -56,13 +56,13 @@
   const REPORTED = /\b(?:tell you|told you|says?|said|asked|asks|wants?|wanted|that|if|whether|who|someone|somebody|they|he|she|we|you)\b|\b[A-Z][\p{L}\d-]+/u;
   // hub: { text, from, room } of the message, when known. A claim that is the sender's own
   // words passed on ("From juno: I already sent the report") is a report, not Ai-01's claim.
-  // What is in quotation marks is the message's ('kai writes: "Done. Sent it."'), not a claim.
+  // What the message says, in quotation marks ('kai writes: "Done. Sent it."'), is not a claim.
   function claimsOnHub(say, hub) {
     const text = plain(say);
-    const own = Guard.unquoted(text);
+    const own = Guard.unquoted(text, hub && hub.text);
     if (BARE_CLAIM.test(own) || DONE_CLAIM.test(own) || DOING_CLAIM.test(own)) return true;
     // "Reminder set." claims it; "Wren wants a reminder set for you" passes the request on.
-    if (Guard.hubSentences(own).some((s) => OTHER_CLAIM.test(s) && !Guard.REPORTING.test(s))) return true;
+    if (Guard.hubSentences(own, hub && hub.text).some((s) => OTHER_CLAIM.test(s) && !Guard.REPORTING.test(s))) return true;
     return [...text.matchAll(SUBJECT_CLAIM)].some((m) => !NEGATED.test(m[0]) && !REPORTED.test(m[2]) && !(hub && Guard.sendersOwn(text, m, hub.text, hub)));
   }
 

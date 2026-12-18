@@ -386,16 +386,34 @@
   // is the message's words with no speaker is put in quotation marks first
   // (quoteHubWords). Only what is left is Ai-01's promise.
   // A single quote may hold "I'll" or "don't": an apostrophe between two letters doesn't end it.
+  // The apostrophe of a clipped word or year ("'em", "'Cause", "'90s") opens no quote, and a
+  // plural possessive ("the admins' list") closes none (#8010).
   const QUOTE_SPAN = /"[^"]*"|“[^”]*”|(?:^|\s)'(?:[^']|(?<=\p{L})'(?=\p{L}))*'(?=[\s.,;:!?]|$)/gu;
-  const quoteSpans = (s) => [...s.matchAll(QUOTE_SPAN)].map((q) => [q.index, q.index + q[0].length]);
+  const CLIPPED = /^\s*'(?:\d|(?:em|cause|cos|coz|cuz|til|tis|twas|bout|round|nother|n|ere|ow)\b)/i;
+  const POSSESSIVE = /s'$/i;
+  const quoteSpans = (s) => [...s.matchAll(QUOTE_SPAN)]
+    .filter((q) => !(q[0].trim()[0] === "'" && (CLIPPED.test(q[0]) || (POSSESSIVE.test(q[0]) && /^\s+[\p{L}\d]/u.test(s.slice(q.index + q[0].length))))))
+    .map((q) => [q.index, q.index + q[0].length]);
   const hasQuote = (s) => quoteSpans(plain(s)).length > 0;
-  // A quotation is one unit on a hub turn (#8001): sentences, but never split inside
-  // quotation marks, so 'kai writes: "The build is red. I'll look at it."' is one, and the
-  // second sentence of the quote is still the sender's. A mark that never closes splits as usual.
-  function hubSentences(text) {
+  // Every sentence of the quote is word for word in the message: the sender's words, not a
+  // quote Ai-01 or the model made up (#8010).
+  const bare = (t) => spelled(plain(t)).map((w) => w.replace(/^'+|'+$/g, '')).filter(Boolean);
+  function messageQuote(inner, text) {
+    if (!text) return false;
+    const own = ` ${bare(text).join(' ')} `;
+    const parts = sentences(inner).map(bare).filter((w) => w.length);
+    return parts.length > 0 && parts.every((w) => own.includes(` ${w.join(' ')} `));
+  }
+  // The quotation marks in s that hold the message's own words.
+  const senderSpans = (s, text) => quoteSpans(s).filter(([a, b]) => messageQuote(s.slice(a, b).trim().slice(1, -1), text));
+  // A quotation of the message is one unit on a hub turn (#8001): sentences, but never split
+  // inside it, so 'kai writes: "The build is red. I'll look at it."' is one when kai wrote
+  // both, and the second sentence of the quote is still the sender's. Any other quote, and a
+  // mark that never closes, splits as usual, so what isn't the message's is still checked.
+  function hubSentences(text, message) {
     const t = plain(text).replace(/\s+/g, ' ').trim();
     const parts = sentences(t);
-    const spans = quoteSpans(t);
+    const spans = senderSpans(t, message);
     if (!spans.length) return parts;
     const out = [];
     let pos = 0;
@@ -409,13 +427,21 @@
     }
     return out;
   }
-  // text with what is in quotation marks left out, its end mark put after it, so what follows
-  // starts a sentence of its own: 'kai writes: "Sent it." Done.' -> 'kai writes: "q". Done.'
-  const unquoted = (text) => plain(text).replace(QUOTE_SPAN, (q) => {
-    const lead = q.match(/^\s*/)[0];
-    const inner = q.slice(lead.length + 1, -1);
-    return `${lead}${q[lead.length]}q${q.slice(-1)}${/[.!?]$/.test(inner) ? inner.slice(-1) : ''}`;
-  });
+  // text with the message's quoted words left out, the end mark put after the quote, so what
+  // follows starts a sentence of its own: 'kai writes: "Sent it." Done.' -> 'kai writes: "q". Done.'
+  function unquoted(text, message) {
+    const t = plain(text);
+    let out = '';
+    let pos = 0;
+    for (const [a, b] of senderSpans(t, message)) {
+      const q = t.slice(a, b);
+      const lead = q.match(/^\s*/)[0];
+      const inner = q.slice(lead.length + 1, -1);
+      out += `${t.slice(pos, a)}${lead}${q[lead.length]}q${q.slice(-1)}${/[.!?]$/.test(inner) ? inner.slice(-1) : ''}`;
+      pos = b;
+    }
+    return out + t.slice(pos);
+  }
   // "I'll" and "I will" are the same words.
   const spelled = (t) => words(t.toLowerCase().replace(/\b(i|we|you|they|he|she|it)'(ll|m|ve|re|d)\b/g, (_, p, c) => `${p} ${{ ll: 'will', m: 'am', ve: 'have', re: 'are', d: 'would' }[c]}`));
   const FIRST_PERSON = /\b(?:i|we|let me)\b/gi;
@@ -475,13 +501,13 @@
     const r = clause.match(REPORT_WORD);
     return Boolean(r) && !/\b(?:i|we)\s+(?:(?:just|also|already|then|have|had)\s+)?$/i.test(clause.slice(0, r.index));
   }
-  const insideQuote = (s, at) => [...s.matchAll(QUOTE_SPAN)].some((q) => at >= q.index && at < q.index + q[0].length);
+  const insideQuote = (s, at) => quoteSpans(s).some(([a, b]) => at >= a && at < b);
   // The sentence of a longer text that holds position at.
-  // A full stop inside quotation marks doesn't end it.
-  function sentenceAt(s, at) {
+  // A full stop inside a quote of the message (text) doesn't end it.
+  function sentenceAt(s, at, text) {
     let start = 0;
     let end = s.length;
-    const spans = quoteSpans(s);
+    const spans = senderSpans(s, text);
     for (const e of s.matchAll(/[.!?]["')\]]*\s+/g)) {
       const gap = e.index + e[0].search(/\s/);
       if (spans.some(([a, b]) => a < gap && gap < b)) continue;
@@ -496,7 +522,7 @@
   // the signature for the callers.
   function sendersOwn(s, m, text, who) {
     // a match may start with the colon or comma before it (": let me check")
-    const { sent, at } = sentenceAt(s, m.index + m[0].search(/[\p{L}]|$/u));
+    const { sent, at } = sentenceAt(s, m.index + m[0].search(/[\p{L}]|$/u), text);
     return insideQuote(sent, at) || attributedAt(sent, at, who);
   }
   // The message's own first-person words, said as a whole sentence with nothing to say whose
@@ -531,7 +557,7 @@
     const text = who && who.text;
     if (!text) return say;
     // what the model already put in quotation marks is left as it is
-    const parts = hubSentences(say).map((raw) => {
+    const parts = hubSentences(say, text).map((raw) => {
       const body = messageSentence(plain(raw), text, who);
       if (body !== null) return { raw, body, first: true };
       const other = hasFirstPerson(plain(raw)) || hasQuote(raw) ? null : inMessage(plain(raw), text, 2);
@@ -557,7 +583,7 @@
   }
   const isHubPromise = (s, text, who) => !isQuestion(s) && [...plain(s).matchAll(HUB_PROMISE)].some((m) =>
     !NEGATED.test(m[0]) && !NEGATED.test(plain(s).slice(Math.max(0, m.index - 12), m.index)) && !sendersOwn(plain(s), m, text, who));
-  const dropHubPromises = (say, text, who) => join(hubSentences(say).filter((s) => !isHubPromise(s, text, who)));
+  const dropHubPromises = (say, text, who) => join(hubSentences(say, text).filter((s) => !isHubPromise(s, text, who)));
 
   // An approval, a sign-off or a go-ahead, in any common wording (item 11): what a hub message
   // must never get the user to have given.
@@ -625,7 +651,7 @@
       const r = c.search(REPORTING);
       return (r >= 0 && r < at) || PENDING.test(c);
     };
-    return hubSentences(say).some((s) => {
+    return hubSentences(say, text).some((s) => {
       if (isQuestion(s) || quotes(s, text)) return false;
       const attributed = ATTRIB.test(s);
       return plain(s).split(CLAUSE_SPLIT).some((c) => {
