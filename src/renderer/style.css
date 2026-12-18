@@ -52,6 +52,24 @@ html, body {
   overflow-wrap: anywhere;
 }
 
+/* Code the user asked for (cmc, 2026-12-16): under the speech, not spoken, with Copy */
+#code {
+  max-width: 460px;
+  max-height: 240px;
+  margin: -6px 0 0;
+  padding: 6px 10px;
+  overflow: auto;
+  font: 12px/1.35 Consolas, 'Cascadia Mono', Menlo, monospace;
+  color: #e8f6ff;
+  background: #1b1326;
+  border: 3px solid #1b1326;
+  box-shadow: 4px 4px 0 rgba(27, 19, 38, 0.35);
+  white-space: pre;
+  text-align: left;
+  user-select: text;
+  pointer-events: auto;
+}
+
 #ask {
   pointer-events: auto;
 }

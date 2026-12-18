@@ -1,0 +1,20 @@
+{
+  "name": "open-window-not-claim",
+  "kind": "typed",
+  "opts": {
+    "said": "should I open a window?"
+  },
+  "raw": "{\"actions\":[],\"next_check_seconds\":60,\"mood\":\"neutral\",\"remember\":\"\",\"say\":\"Opening a window is a great idea for fresh air!\"}",
+  "expect": {
+    "say": "Opening a window is a great idea for fresh air!",
+    "actions": [],
+    "next": 60,
+    "mood": "neutral",
+    "remember": "",
+    "reminder": null,
+    "post": null,
+    "code": "",
+    "private": {},
+    "fixes": []
+  }
+}

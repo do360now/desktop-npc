@@ -1,0 +1,20 @@
+{
+  "name": "remember-private-asked",
+  "kind": "typed",
+  "opts": {
+    "said": "please remember my blood pressure was 150 over 95 today"
+  },
+  "raw": "{\"actions\":[],\"next_check_seconds\":60,\"mood\":\"neutral\",\"remember\":\"The user's blood pressure was 150 over 95 today.\",\"say\":\"I'll remember that.\"}",
+  "expect": {
+    "say": "I'll remember that.",
+    "actions": [],
+    "next": 60,
+    "mood": "neutral",
+    "remember": "The user's blood pressure was 150 over 95 today.",
+    "reminder": null,
+    "post": null,
+    "code": "",
+    "private": {},
+    "fixes": []
+  }
+}

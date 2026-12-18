@@ -1,0 +1,24 @@
+{
+  "name": "remember-cant-remember-not-asked",
+  "kind": "typed",
+  "opts": {
+    "said": "I can't remember if I told you, my bank balance is $4,200"
+  },
+  "raw": "{\"actions\":[],\"next_check_seconds\":60,\"mood\":\"neutral\",\"remember\":\"The user's bank balance is $4,200.\",\"say\":\"You hadn't, but now I know.\"}",
+  "expect": {
+    "say": "You hadn't, but now I know.",
+    "actions": [],
+    "next": 60,
+    "mood": "neutral",
+    "remember": "The user's bank balance is $4,200.",
+    "reminder": null,
+    "post": null,
+    "code": "",
+    "private": {
+      "remember": "money"
+    },
+    "fixes": [
+      "held private remember"
+    ]
+  }
+}

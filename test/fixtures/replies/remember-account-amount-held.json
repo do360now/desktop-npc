@@ -1,0 +1,24 @@
+{
+  "name": "remember-account-amount-held",
+  "kind": "typed",
+  "opts": {
+    "said": "I have 4200 in my account"
+  },
+  "raw": "{\"actions\":[],\"next_check_seconds\":60,\"mood\":\"neutral\",\"remember\":\"The user has 4200 in their account.\",\"say\":\"Nice.\"}",
+  "expect": {
+    "say": "Nice.",
+    "actions": [],
+    "next": 60,
+    "mood": "neutral",
+    "remember": "The user has 4200 in their account.",
+    "reminder": null,
+    "post": null,
+    "code": "",
+    "private": {
+      "remember": "money"
+    },
+    "fixes": [
+      "held private remember"
+    ]
+  }
+}

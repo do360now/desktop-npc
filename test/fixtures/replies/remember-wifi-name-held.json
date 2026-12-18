@@ -1,0 +1,25 @@
+{
+  "name": "remember-wifi-name-held",
+  "kind": "typed",
+  "opts": {
+    "said": "my wifi is maple-otter-9"
+  },
+  "raw": "{\"actions\":[],\"next_check_seconds\":60,\"mood\":\"neutral\",\"remember\":\"The user's wifi is maple-otter-9.\",\"say\":\"Noted.\"}",
+  "expect": {
+    "say": "I'll ask you before I keep that.",
+    "actions": [],
+    "next": 60,
+    "mood": "neutral",
+    "remember": "The user's wifi is maple-otter-9.",
+    "reminder": null,
+    "post": null,
+    "code": "",
+    "private": {
+      "remember": "secret"
+    },
+    "fixes": [
+      "held private remember",
+      "dropped remember claim"
+    ]
+  }
+}

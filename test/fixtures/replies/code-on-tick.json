@@ -1,0 +1,20 @@
+{
+  "name": "code-on-tick",
+  "kind": "tick",
+  "opts": {},
+  "raw": "{\"actions\":[],\"next_check_seconds\":60,\"mood\":\"neutral\",\"remember\":\"\",\"say\":\"\",\"code\":\"rm -rf /tmp/x\"}",
+  "expect": {
+    "say": "",
+    "actions": [],
+    "next": 60,
+    "mood": "neutral",
+    "remember": "",
+    "reminder": null,
+    "post": null,
+    "code": "",
+    "private": {},
+    "fixes": [
+      "dropped code"
+    ]
+  }
+}

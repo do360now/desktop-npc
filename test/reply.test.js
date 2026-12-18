@@ -14,8 +14,9 @@ test('reply fixtures match the current prompt version', () => {
 });
 
 for (const file of fs.readdirSync(replies).filter((name) => name.endsWith('.json'))) {
-  const { name, kind, raw, expect } = JSON.parse(fs.readFileSync(path.join(replies, file), 'utf8'));
-  test(name, () => assert.deepEqual(parseReply(raw, { kind }), expect));
+  // opts (optional): what else the harness knows on that turn: said, inCall, depth, rooms.
+  const { name, kind, opts, raw, expect } = JSON.parse(fs.readFileSync(path.join(replies, file), 'utf8'));
+  test(name, () => assert.deepEqual(parseReply(raw, { kind, ...opts }), expect));
 }
 
 test('non-finite JS numbers cannot steer the robot or its clock', () => {

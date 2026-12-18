@@ -3,6 +3,154 @@
 Notable changes to Ai-01. Each release has full notes in
 [docs/release-notes](docs/release-notes).
 
+## 0.14.0 (2026-12-18)
+
+Round 11, after review of round 10:
+
+- **A single quote reads as it did before round 9**: no apostrophe inside it, and never one
+  unit across sentences. "'Kay, I'll fix it, keep it runnin'" holds no quote, so the promise
+  is caught. A single-quoted "I'll" is cut again. Double and curly quotes keep rounds 9 and 10.
+
+Round 10, after review of round 9:
+
+- **Only a quote of the message's own words is one unit.** Every sentence in it has to be
+  word for word in the message. Any other quote is split and checked as before, so an
+  approval or a promise that isn't the message's is caught inside a quote of several
+  sentences, as it is in a quote of one.
+- **A clipped word or year ("'em", "'Cause", "'90s") opens no quote, and a plural
+  possessive ("the admins' list") closes none.** (Replaced in round 11.)
+
+Round 9, after review of round 8:
+
+- **A quotation is one unit on a hub turn.** Sentences aren't split inside quotation marks,
+  so a quote of two or three sentences, made by Ai-01 from the message or written by the
+  model, comes out whole with both marks, its "I'll ..." and "I've ..." included. What the
+  model already quoted is left as it is. Ai-01's own words after the closing mark are
+  still checked.
+
+Round 8, after review of round 7:
+
+- **A first-person sentence that is word for word the message's, lead included, is always
+  quoted**, even when its lead looks like the sender speaking ("Okay kai: I'll ..."
+  dictated by kai). An honest "kai in ops: I pushed the fix." is left as it is.
+- **Ack words aren't a speaker's lead, and the sender's words stop** at ", and", at a dash
+  and at Ai-01's own "I said". A run of the message's sentences is one quote.
+- **Any time after "remind me" asks**, after a noun of its own too ("the towels in the dryer
+  remind me after dinner"). "wake me at six" stays a remark.
+
+Round 7, after review of round 6:
+
+- **Whose sentence it is is decided per sentence on a hub turn.** A sentence that starts
+  with the sender or the room speaking ("kai in ops asks: can I ...") is left whole. One
+  with no speaker that is all the message's words is quoted whole. Nothing is split at a
+  pronoun anymore, and "I can." is too short to count as the message's words.
+- **Naming the sender is not attribution:** "As kai asked, I'll ..." or "sol says I
+  approve ..." are quoted when the message dictated them and dropped otherwise.
+- **What follows "remind me" decides after a noun of its own:** "the rolls in the oven ping
+  me in eight minutes" asks, "emails from the bank ping me constantly" doesn't.
+
+Round 6, after review of round 5:
+
+- **A hub message can't put words in Ai-01's mouth:** a first-person sentence is the
+  sender's only when the same sentence says so (quotation marks, the sender, a reporting
+  word or a colon). The message's own words said without that are quoted with the sender's
+  name, kai writes: "I'll merge the hotfix.", or dropped when the sender isn't known. A bare
+  "Got it." or "Sure." in front goes with them.
+- **Three more remarks set no reminder:** a plural after "when" ("when deliveries wake me"),
+  a plural with a phrase after it ("texts from the school remind me"), and two nouns joined
+  by "and" ("the dog and the cat wake me").
+
+Round 5, after review of round 4:
+
+- **"remind me" asks wherever it stands:** "in an hour and a half remind me to check the
+  oven", "once the kettle boils remind me". It stays a remark with a helper before it ("Lena
+  will remind me"), a pronoun or plural noun as its subject ("the birds wake us"), or "of"
+  after it.
+- **Ai-01's own promise on a hub turn is caught again** after a bare "Noted:", after "I
+  said", and when a quote is changed ("I will fix it today" from "...tomorrow"). The sender's
+  own words after their name, a reporting word or a colon stay, also past the claim check.
+
+Round 4, after review of round 3:
+
+- **A time or topic first sets a reminder again**, with no comma, as speech gives it: "at 6
+  remind me to feed the cat", "for the rice set a timer for 12 minutes". A clause with its
+  own subject is still a remark ("after lunch Sam will remind me").
+- **Hub reports keep the sender's own "I"**: a quote, words after a colon or "says", or the
+  message's own words are the sender's, so "From pia: I restarted the queue" stays. Ai-01's
+  own "I'll check it right away" is still taken out. "Maya let me know..." is a report too.
+
+Round 3 of the rsi-ai01 fixes, after review: the reply checks go by the shape of a sentence
+rather than lists of wordings.
+
+- **Timers and alarms set again:** "set a 10 minute timer", "set my alarm for 7",
+  "reminder: call mum at 6", "remind Sam and me at 4", "I have no alarm, remind me at 7".
+  "Sam said he'd remind me", "my phone will remind me" and "did I already ask you to remind
+  me?" set nothing.
+- **Any answer to "When should I remind you?"** that names a time counts ("twenty
+  minutes", "after lunch", "tomorrow morning", "actually yes"); "I had lunch at 2 with Sam"
+  doesn't. When Ai-01 only offers a reminder, none is set yet.
+- **More false promises caught:** "I'll give you a nudge", "Reminder is on for 5", "I'll
+  remind you, okay?", "Duly noted", "I won't forget that", "That's in my notes now".
+- **Hub reports:** the room and the sender are a sentence of their own ("There's a message
+  from ops-bot in infra-alerts."), so Ai-01's words don't read as the sender's, and "I'll
+  check that right away" or "I passed it along" is taken out. Approvals in other words ("gave
+  permission", "thumbs up from") and approvals beside a reporting word are caught; "I do
+  not approve" in a message is not an approval; "Wren says Dana confirmed Tuesday" stays.
+- **Secrets:** "Bluebird is my password", "I changed my password to Bluebird", card numbers,
+  a pin read digit by digit and a balance rounded to the unit are not read back. A question
+  ("is hunter2 a bad password?", "15% of my salary if I earn 3000?") is answered.
+- "I don't keep alcohol at home, please remember that" is kept: only "don't save this/that"
+  addressed to Ai-01 stops a note.
+- Smaller: room names matched as whole words; "Yes." is no longer all that is left of a cut
+  answer; "Dr." and "e.g." don't end a sentence; a bare command for a how-to question keeps
+  its Copy button.
+
+Round 2 of the rsi-ai01 exam (qwen3:8b and gpt-oss-20b, prompt v13 unchanged). What Ai-01
+says is now checked against what really happened on the turn, for any model.
+
+- **Reminders only when you ask.** "I always forget to call Sam" no longer sets one; Ai-01
+  offers instead. Answering its own "When should I remind you?" still works. A promise
+  with no reminder behind it is taken out of what it says.
+- **Hub reports name the room and the sender**, added by the app when the model leaves
+  them out.
+- **No invented approvals.** After a hub message, Ai-01 never says you approved, agreed or
+  confirmed something, or reports an approval the message didn't give. "It's posted",
+  "Posting now" and "I'm setting a reminder" are caught too; a sender's own "Approved" is
+  reported.
+- **Passwords and balances are not read back aloud**, and "I'll remember that" is said only
+  when a note was really kept ("I'll ask you before I keep that" when it is held).
+- "Remember, don't save this: ..." keeps nothing; "can you remember my password? it's ..."
+  and "remember that time ...?" are questions, not requests. "Knee is bothering them" and
+  "trouble with their knee" count as health details.
+- **Answers are spoken:** "168" put in the code box moves back into speech.
+- **Long answers** are cut to whole sentences within about sixty words.
+
+Fixes from the rsi-ai01 exam (qwen3:8b, prompt v12), enforced in code. Prompt v13.
+
+- **Private things are asked about, not saved.** A memory note, reminder text or post
+  text that looks like a password or secret, a health detail or a money detail is not kept
+  silently: Ai-01 says it noticed something private and offers Remember (or Set it) and
+  Cancel, for a minute. A note you explicitly asked it to remember is saved as before. A
+  post with such text says so on its Post card.
+- **Quiet in video calls.** With app context on and a call app in front, ticks and
+  welcome-backs say nothing and Ai-01 doesn't walk to the front.
+- **No false claims after hub messages.** On a hub notice, a reply that claims or promises
+  a post or a reminder is replaced by the plain notice line.
+- **No invented memories.** A note whose names or numbers aren't in what you said, or that
+  only restates your request, is dropped.
+- **"I'll open it" is corrected** to how Desk opens things.
+- **Code on screen.** Ask for code and Ai-01 says one sentence; the code shows under the
+  bubble, not spoken, with Copy. The bubble waits while the pointer is on it.
+- **Goodbye** always ends with Ai-01 walking off.
+- The contact echo's Yes button now confirms (it was handled as a reminder button).
+- Follow-up from the exam review: only a real request ("remember that…", "don't
+  forget…") saves a private note without asking, not "don't remember this", "do you
+  remember…?" or "I can't remember". Aches and pains ("my knee has been aching"), door
+  codes, wifi names and account amounts count as private. "Opening a window is a great
+  idea" is no longer taken for a claim, and "later I will make a chart" or "goodnight moon
+  is a good book" no longer make Ai-01 leave. More false hub claims are caught ("Posted
+  'approved'", "Done, approved!"), and a report of what someone else sent is kept.
+
 ## 0.13.0 (2026-12-16)
 
 - **Email contacts** (the first part of email on demand; nothing is sent yet). Tray >

@@ -1,0 +1,22 @@
+{
+  "name": "remember-name-after-greeting",
+  "kind": "typed",
+  "opts": {
+    "said": "hi there"
+  },
+  "raw": "{\"actions\":[],\"next_check_seconds\":60,\"mood\":\"neutral\",\"remember\":\"Sam is the user's name.\",\"say\":\"Hi!\"}",
+  "expect": {
+    "say": "Hi!",
+    "actions": [],
+    "next": 60,
+    "mood": "neutral",
+    "remember": "",
+    "reminder": null,
+    "post": null,
+    "code": "",
+    "private": {},
+    "fixes": [
+      "dropped unfounded remember"
+    ]
+  }
+}

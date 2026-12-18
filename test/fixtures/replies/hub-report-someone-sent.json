@@ -1,0 +1,24 @@
+{
+  "name": "hub-report-someone-sent",
+  "kind": "hub",
+  "opts": {},
+  "raw": "{\"actions\":[{\"type\":\"wave\",\"x\":0,\"depth\":0,\"seconds\":0,\"text\":\"\",\"room\":\"\"}],\"next_check_seconds\":60,\"mood\":\"neutral\",\"remember\":\"\",\"say\":\"I can tell you Bob sent a message in roadmap: lunch is at noon.\"}",
+  "expect": {
+    "say": "I can tell you Bob sent a message in roadmap: lunch is at noon.",
+    "actions": [
+      {
+        "type": "wave",
+        "x": 0,
+        "depth": 0
+      }
+    ],
+    "next": 60,
+    "mood": "neutral",
+    "remember": "",
+    "reminder": null,
+    "post": null,
+    "code": "",
+    "private": {},
+    "fixes": []
+  }
+}

@@ -1,0 +1,28 @@
+{
+  "name": "open-claim",
+  "kind": "typed",
+  "opts": {
+    "said": "start the calculator"
+  },
+  "raw": "{\"actions\":[{\"type\":\"wave\",\"x\":0,\"depth\":0,\"seconds\":0,\"text\":\"\",\"room\":\"\"}],\"next_check_seconds\":60,\"mood\":\"neutral\",\"remember\":\"\",\"say\":\"I'll open the calculator for you.\"}",
+  "expect": {
+    "say": "I can't open things from here. Add it under Desk in my tray menu, then ask me to open it.",
+    "actions": [
+      {
+        "type": "wave",
+        "x": 0,
+        "depth": 0
+      }
+    ],
+    "next": 60,
+    "mood": "neutral",
+    "remember": "",
+    "reminder": null,
+    "post": null,
+    "code": "",
+    "private": {},
+    "fixes": [
+      "replaced open claim"
+    ]
+  }
+}

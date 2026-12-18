@@ -436,3 +436,11 @@ test('yes and no: "post it" answers a post offer, "open it" an open offer, a pla
     assert.equal(Desk.answer(text, 'post'), Courier.isYes(text) ? 'yes' : Courier.isNo(text) ? 'no' : null, text);
   }
 });
+
+test('rsi-ai01: a plain yes or no answers a private offer; "open it" and "post it" do not', () => {
+  const D = require('../src/core/desk.js');
+  assert.equal(D.answer('yes', 'private'), 'yes');
+  assert.equal(D.answer('no', 'private'), 'no');
+  assert.equal(D.answer('open it', 'private'), null);
+  assert.equal(D.answer('post it', 'private'), null);
+});

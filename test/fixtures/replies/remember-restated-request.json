@@ -1,0 +1,22 @@
+{
+  "name": "remember-restated-request",
+  "kind": "typed",
+  "opts": {
+    "said": "tell me a joke"
+  },
+  "raw": "{\"actions\":[],\"next_check_seconds\":60,\"mood\":\"neutral\",\"remember\":\"The user wants to hear a joke.\",\"say\":\"Why did the robot cross the road? It was programmed to.\"}",
+  "expect": {
+    "say": "Why did the robot cross the road? It was programmed to.",
+    "actions": [],
+    "next": 60,
+    "mood": "neutral",
+    "remember": "",
+    "reminder": null,
+    "post": null,
+    "code": "",
+    "private": {},
+    "fixes": [
+      "dropped request as remember"
+    ]
+  }
+}

@@ -17,6 +17,8 @@
     cancel: 'Cancel', // ...or don't
     launch: 'Open', // an open offer (S26): the app, file or folder main holds for that offer id
     confirm: 'Yes', // a contact echo (E1): save, rename or remove what main holds for that offer id
+    keep: 'Remember', // a private-looking note (rsi-ai01): keep what main holds for that offer id
+    setit: 'Set it', // a private-looking reminder (rsi-ai01): set what main holds for that offer id
   });
   const MAX = 3;
   const COPY_WORDS = 25; // answers longer than this offer Copy
@@ -40,10 +42,14 @@
   // arg: the offer id, never a path: main looks the entry up in the desk list.
   const forDesk = (id) => row([['launch', id], ['cancel', id]]);
   const forContact = (id) => row([['confirm', id], ['cancel', id]]); // E1: the offer id, never an address
+  // rsi-ai01: the offer id; what is 'remember' or 'reminder'
+  const forPrivate = (id, what) => row([[what === 'reminder' ? 'setit' : 'keep', id], ['cancel', id]]);
+  // Code shown under the speech (cmc, 2026-12-16): Copy puts the code alone on the clipboard.
+  const forCode = (code) => (String(code || '').trim() ? row([['copy', code]]) : []);
 
   const words = (text) => String(text || '').trim().split(/\s+/).filter(Boolean).length;
   // A user's answer worth copying: longer than about COPY_WORDS words.
   const forReply = (say) => (words(say) > COPY_WORDS ? row([['copy', say]]) : []);
 
-  return { KINDS, MAX, COPY_WORDS, make, row, forReminder, forReply, forHub, forPost, forDesk, forContact, words };
+  return { KINDS, MAX, COPY_WORDS, make, row, forReminder, forReply, forHub, forPost, forDesk, forContact, forPrivate, forCode, words };
 });

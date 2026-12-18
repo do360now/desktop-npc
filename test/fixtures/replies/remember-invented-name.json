@@ -1,0 +1,22 @@
+{
+  "name": "remember-invented-name",
+  "kind": "typed",
+  "opts": {
+    "said": "what can you do?"
+  },
+  "raw": "{\"actions\":[],\"next_check_seconds\":60,\"mood\":\"neutral\",\"remember\":\"The user's name is Sam.\",\"say\":\"I can chat, walk around and set reminders.\"}",
+  "expect": {
+    "say": "I can chat, walk around and set reminders.",
+    "actions": [],
+    "next": 60,
+    "mood": "neutral",
+    "remember": "",
+    "reminder": null,
+    "post": null,
+    "code": "",
+    "private": {},
+    "fixes": [
+      "dropped unfounded remember"
+    ]
+  }
+}

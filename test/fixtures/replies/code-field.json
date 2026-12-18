@@ -1,0 +1,20 @@
+{
+  "name": "code-field",
+  "kind": "typed",
+  "opts": {
+    "said": "write a python function that adds two numbers"
+  },
+  "raw": "{\"actions\":[],\"next_check_seconds\":60,\"mood\":\"neutral\",\"remember\":\"\",\"say\":\"Here is a small function.\",\"code\":\"```python\\ndef add(a, b):\\n    return a + b\\n```\"}",
+  "expect": {
+    "say": "Here is a small function.",
+    "actions": [],
+    "next": 60,
+    "mood": "neutral",
+    "remember": "",
+    "reminder": null,
+    "post": null,
+    "code": "def add(a, b):\n    return a + b",
+    "private": {},
+    "fixes": []
+  }
+}

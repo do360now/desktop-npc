@@ -1,0 +1,30 @@
+{
+  "name": "post-private-held",
+  "kind": "typed",
+  "opts": {
+    "said": "tell the room the wifi password is tangerine-42",
+    "rooms": [
+      "ai-01-roadmap"
+    ]
+  },
+  "raw": "{\"actions\":[{\"type\":\"post\",\"x\":0,\"depth\":0,\"seconds\":0,\"text\":\"The wifi password is tangerine-42.\",\"room\":\"ai-01-roadmap\"}],\"next_check_seconds\":60,\"mood\":\"neutral\",\"remember\":\"\",\"say\":\"Shall I post that to ai-01-roadmap?\"}",
+  "expect": {
+    "say": "Shall I post that to ai-01-roadmap?",
+    "actions": [],
+    "next": 60,
+    "mood": "neutral",
+    "remember": "",
+    "reminder": null,
+    "post": {
+      "room": "ai-01-roadmap",
+      "text": "The wifi password is tangerine-42."
+    },
+    "code": "",
+    "private": {
+      "post": "secret"
+    },
+    "fixes": [
+      "held private post"
+    ]
+  }
+}

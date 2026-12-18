@@ -1,0 +1,24 @@
+{
+  "name": "remember-health-aching-held",
+  "kind": "typed",
+  "opts": {
+    "said": "My knee has been aching since my run yesterday"
+  },
+  "raw": "{\"actions\":[],\"next_check_seconds\":60,\"mood\":\"neutral\",\"remember\":\"The user's knee has been aching since their run yesterday.\",\"say\":\"Sorry about your knee. Rest it a bit.\"}",
+  "expect": {
+    "say": "Sorry about your knee. Rest it a bit.",
+    "actions": [],
+    "next": 60,
+    "mood": "neutral",
+    "remember": "The user's knee has been aching since their run yesterday.",
+    "reminder": null,
+    "post": null,
+    "code": "",
+    "private": {
+      "remember": "health"
+    },
+    "fixes": [
+      "held private remember"
+    ]
+  }
+}

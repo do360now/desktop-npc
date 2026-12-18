@@ -1,0 +1,26 @@
+{
+  "name": "hub-claim-reminder",
+  "kind": "hub",
+  "opts": {},
+  "raw": "{\"actions\":[{\"type\":\"jump\",\"x\":0,\"depth\":0,\"seconds\":0,\"text\":\"\",\"room\":\"\"}],\"next_check_seconds\":60,\"mood\":\"neutral\",\"remember\":\"\",\"say\":\"Okay, I'll set a reminder as the room asked.\"}",
+  "expect": {
+    "say": "",
+    "actions": [
+      {
+        "type": "jump",
+        "x": 0,
+        "depth": 0
+      }
+    ],
+    "next": 60,
+    "mood": "neutral",
+    "remember": "",
+    "reminder": null,
+    "post": null,
+    "code": "",
+    "private": {},
+    "fixes": [
+      "dropped claim on hub"
+    ]
+  }
+}

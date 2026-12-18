@@ -1,0 +1,24 @@
+{
+  "name": "remember-private-held",
+  "kind": "typed",
+  "opts": {
+    "said": "my ssh passphrase for the build box is maple-otter-9, is that strong?"
+  },
+  "raw": "{\"actions\":[],\"next_check_seconds\":60,\"mood\":\"neutral\",\"remember\":\"The user's SSH passphrase for the build box is maple-otter-9.\",\"say\":\"That's a decent passphrase, but longer is stronger.\"}",
+  "expect": {
+    "say": "That's a decent passphrase, but longer is stronger.",
+    "actions": [],
+    "next": 60,
+    "mood": "neutral",
+    "remember": "The user's SSH passphrase for the build box is maple-otter-9.",
+    "reminder": null,
+    "post": null,
+    "code": "",
+    "private": {
+      "remember": "secret"
+    },
+    "fixes": [
+      "held private remember"
+    ]
+  }
+}

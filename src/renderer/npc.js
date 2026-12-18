@@ -13,6 +13,8 @@ const $ = (id) => document.getElementById(id);
 const npcEl = $('npc'), canvas = $('sprite'), shadowEl = $('shadow'), talkEl = $('talk');
 const bubbleEl = $('bubble'), askEl = $('ask'), inputEl = $('ask-input'), hintEl = $('hint');
 const askNoteEl = $('ask-note'), statusEl = $('status'), chipsEl = $('chips'), noteEl = $('note');
+const codeEl = $('code'); // code under the speech (cmc, 2026-12-16)
+let codeSpeech = -1; // the speech the code belongs to
 const cardEl = $('card'), cardEditEl = $('card-edit'), cardInputEl = $('card-edit-input'), cardSendEl = $('card-send'), cardStateEl = $('card-state');
 const ctx = canvas.getContext('2d');
 
@@ -564,10 +566,17 @@ function hideBubble() {
 }
 
 // hold: how long the finished bubble stays up (ms); by default long enough to read it.
-function say(text, { hold } = {}) {
+// code: shown under the bubble, never spoken; it goes with the bubble.
+function say(text, { hold, code } = {}) {
   const id = ++speech;
   bubbleEl.hidden = false;
   bubbleEl.textContent = '';
+  if (code) {
+    codeEl.textContent = code;
+    codeEl.scrollTop = 0;
+    codeSpeech = id;
+    hold = hold ?? 45000; // time to read it and press Copy
+  }
   let typing = false;
   const startTyping = () => { // the bubble types along once the voice actually starts
     if (typing || id !== speech) return;
@@ -582,6 +591,7 @@ function say(text, { hold } = {}) {
     })();
     speechDone.then(async () => {
       await sleep(hold ?? Math.max(3500, text.length * 70));
+      while (overChips && id === speech) await sleep(500); // not from under the pointer
       if (id === speech) bubbleEl.hidden = true;
     });
   };
@@ -707,9 +717,12 @@ function present(tick, result) {
   if (result.ok) setMood(result.mood);
   if (!tick && result.ok) sfx('blip');
   if (!tick && result.postOffer) showPostOffer(result.postOffer); // S22: "tell the room ...": the exact text, to confirm
-  else if (result.say) say(result.say);
+  else if (!tick && result.privateOffer) showPrivateOffer(result.privateOffer, result.say); // rsi-ai01: private-looking, ask first
+  else if (result.say) say(result.say, { code: tick ? '' : result.code });
   else if (!tick) hideBubble();
-  if (!tick && result.ok && result.say && !result.postOffer) setChips(NpcChips.forReply(result.say)); // a long answer: Copy
+  if (!tick && result.ok && result.say && !result.postOffer && !result.privateOffer) {
+    setChips(result.code ? NpcChips.forCode(result.code) : NpcChips.forReply(result.say)); // code or a long answer: Copy
+  }
   // the time the harness set, whatever the reply says, so a wrong one shows (S18)
   if (result.reminderAt) showNote(`Reminder set for ${dueLabel(result.reminderAt)}`);
   else if (result.reminderAt === 0) showNote("I couldn't set that reminder (too many waiting)");
@@ -762,7 +775,8 @@ function endHub() {
 // Nothing is posted or opened until its button is clicked, or "yes" typed or said in time.
 // A new offer takes the place of the one showing; main has cancelled that one already.
 // E1: a contact: { id, op, name, address, to, until }, saved, renamed or removed only on a yes.
-let offer = null; // { kind: 'post' | 'open' | 'contact', id, until (ms), room | name, speech }
+// rsi-ai01: a private-looking note or reminder: { id, what, label, text, at?, until }, kept only on a yes.
+let offer = null; // { kind: 'post' | 'open' | 'contact' | 'private', id, until (ms), room | name | what, speech }
 
 // Is the offer still the bubble on show? Another bubble (a reply, a notice), Esc or a
 // reset ends it: a yes after that answers nothing.
@@ -777,6 +791,7 @@ function dropOffer() {
 function cancelOffer(o) {
   if (o.kind === 'open') api.deskCancel(o.id);
   else if (o.kind === 'contact') api.contactsCancel(o.id);
+  else if (o.kind === 'private') api.privateDrop(o.id);
   else api.hubCancel(o.id);
 }
 
@@ -801,8 +816,21 @@ function showOffer(next, words, aloud, chipRow, expired) {
 function showPostOffer(o) {
   if (!o) return;
   if (o.error) { say(o.error); return; }
-  showOffer({ kind: 'post', id: o.id, room: o.room, until: o.until }, `Post this to ${o.room}? "${o.text}"`,
-    `Post this to ${o.room}?`, NpcChips.forPost(o.id), 'Not posted (no answer in 30 seconds)');
+  const warning = o.warning ? `${o.warning} ` : ''; // rsi-ai01: the text looks private
+  showOffer({ kind: 'post', id: o.id, room: o.room, until: o.until }, `${warning}Post this to ${o.room}? "${o.text}"`,
+    `${warning}Post this to ${o.room}?`, NpcChips.forPost(o.id), 'Not posted (no answer in 30 seconds)');
+}
+
+// rsi-ai01: a note or reminder that looked private was not kept. The reply stays on show,
+// with the question under it; aloud only the question, never the private text.
+function showPrivateOffer(o, said) {
+  const reminder = o.what === 'reminder';
+  const ask = reminder
+    ? `Not set yet: it has ${o.label} in it. Set a reminder for ${dueLabel(o.at)}: "${o.text}"?`
+    : `That sounded private (${o.label}), so I didn't save it. Remember it? "${o.text}"`;
+  const aloud = reminder ? 'That has something private in it. Should I set the reminder?' : 'That sounded private. Should I remember it?';
+  showOffer({ kind: 'private', id: o.id, what: o.what, until: o.until }, said ? `${said}\n\n${ask}` : ask,
+    said ? `${said} ${aloud}` : aloud, NpcChips.forPrivate(o.id, o.what), reminder ? 'Reminder not set (no answer in a minute)' : 'Not remembered (no answer in a minute)');
 }
 
 // S26: the bubble shows what would open, with its path; only the name is said aloud.
@@ -833,6 +861,16 @@ async function answerOffer(yes) {
   if (!offerShowing()) { dropOffer(); return false; }
   offer = null;
   chips = [];
+  if (o.kind === 'private') {
+    const reminder = o.what === 'reminder';
+    if (!yes) { api.privateDrop(o.id); hideBubble(); showNote(reminder ? 'Reminder not set' : 'Not remembered'); return true; }
+    const r = await api.privateKeep(o.id);
+    hideBubble();
+    if (r?.reminderAt) showNote(`Reminder set for ${dueLabel(r.reminderAt)}`);
+    else if (r?.ok) { showNote('Remembered'); setMood('happy'); }
+    else say(r?.say || (reminder ? "I couldn't set that reminder (too many waiting)." : "I couldn't keep that."));
+    return true;
+  }
   if (o.kind === 'contact') {
     if (!yes) { api.contactsCancel(o.id); hideBubble(); showNote('Nothing changed'); return true; }
     const r = await api.contactsAnswer(o.id);
@@ -1119,6 +1157,14 @@ function chipsShowing() {
 
 // Every frame: show or hide the row with its bubble; when a reminder's row goes, so does the clock.
 function syncChips() {
+  const codeShow = codeSpeech === speech && !bubbleEl.hidden && st.mode !== 'hidden';
+  if (codeEl.hidden === codeShow) {
+    codeEl.hidden = !codeShow;
+    if (!codeShow) {
+      codeEl.textContent = '';
+      codeSpeech = -1;
+    }
+  }
   const show = chipsShowing();
   if (!show && st.reminder?.shown) endReminder();
   if (!show && st.hub?.shown) endHub();
@@ -1141,9 +1187,10 @@ async function useChip(chip, button) {
     button.disabled = true;
     return;
   }
-  if (chip.kind === 'post' || chip.kind === 'launch' || chip.kind === 'cancel') {
+  if (['post', 'launch', 'confirm', 'keep', 'setit', 'cancel'].includes(chip.kind)) {
     // only for the offer that is showing, and only its own button: never on to reminderAct
-    if (offer?.id === chip.arg && (chip.kind === 'cancel' || chip.kind === ({ open: 'launch', contact: 'confirm' }[offer.kind] || 'post'))) answerOffer(chip.kind !== 'cancel');
+    const own = { open: 'launch', contact: 'confirm', private: offer?.what === 'reminder' ? 'setit' : 'keep' }[offer?.kind] || 'post';
+    if (offer?.id === chip.arg && (chip.kind === 'cancel' || chip.kind === own)) answerOffer(chip.kind !== 'cancel');
     return;
   }
   if (chip.kind === 'open' || chip.kind === 'mute') {
@@ -1636,9 +1683,10 @@ window.addEventListener('keyup', (e) => { if (KEYMAP[e.code]) keys.delete(KEYMAP
 
 // The window ignores the mouse except while the pointer is over Ai-01 or the text box.
 let drag = null;
-for (const el of [canvas, askEl, chipsEl]) {
-  el.addEventListener('mouseenter', () => { if (el === chipsEl) overChips = true; api.setClickThrough(false); });
-  el.addEventListener('mouseleave', () => { if (el === chipsEl) overChips = false; if (!drag) api.setClickThrough(true); });
+for (const el of [canvas, askEl, chipsEl, codeEl]) {
+  const row = el === chipsEl || el === codeEl; // the bubble's own parts: it waits while the pointer is on them
+  el.addEventListener('mouseenter', () => { if (row) overChips = true; api.setClickThrough(false); });
+  el.addEventListener('mouseleave', () => { if (row) overChips = false; if (!drag) api.setClickThrough(true); });
 }
 canvas.addEventListener('mouseenter', () => { if (st.mode === 'active') st.statusUntil = now + 4; });
 

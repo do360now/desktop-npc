@@ -1,0 +1,20 @@
+{
+  "name": "goodbye-not-farewell",
+  "kind": "typed",
+  "opts": {
+    "said": "how do I say goodbye in Spanish?"
+  },
+  "raw": "{\"actions\":[],\"next_check_seconds\":60,\"mood\":\"neutral\",\"remember\":\"\",\"say\":\"You say adiós.\"}",
+  "expect": {
+    "say": "You say adiós.",
+    "actions": [],
+    "next": 60,
+    "mood": "neutral",
+    "remember": "",
+    "reminder": null,
+    "post": null,
+    "code": "",
+    "private": {},
+    "fixes": []
+  }
+}

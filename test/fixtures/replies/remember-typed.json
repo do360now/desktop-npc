@@ -10,6 +10,8 @@
     "remember": "The user's name is Sam.",
     "reminder": null,
     "post": null,
+    "code": "",
+    "private": {},
     "fixes": []
   }
 }

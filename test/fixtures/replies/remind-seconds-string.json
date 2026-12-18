@@ -1,17 +1,23 @@
 {
   "name": "remind-seconds-string",
   "kind": "typed",
+  "opts": {
+    "said": "remind me in 20 minutes to call Sam"
+  },
   "raw": "{\"say\":\"Okay, I'll remind you in 20 minutes to call Sam.\",\"actions\":[{\"type\":\"remind\",\"x\":0,\"depth\":0,\"seconds\":\"600\",\"text\":\"call Sam\"}],\"next_check_seconds\":30,\"mood\":\"neutral\",\"remember\":\"\"}",
   "expect": {
-    "say": "Okay, I'll remind you in 20 minutes to call Sam.",
+    "say": "I couldn't set that reminder. Can you ask me again, with when?",
     "actions": [],
     "next": 30,
     "mood": "neutral",
     "remember": "",
     "reminder": null,
     "post": null,
+    "code": "",
+    "private": {},
     "fixes": [
-      "dropped invalid remind"
+      "dropped invalid remind",
+      "dropped reminder promise"
     ]
   }
 }

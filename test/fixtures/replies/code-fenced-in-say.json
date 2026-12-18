@@ -1,0 +1,22 @@
+{
+  "name": "code-fenced-in-say",
+  "kind": "typed",
+  "opts": {
+    "said": "show me hello world in js"
+  },
+  "raw": "{\"actions\":[],\"next_check_seconds\":60,\"mood\":\"neutral\",\"remember\":\"\",\"say\":\"Here you go: ```js\\nconsole.log(\\\"hello world\\\");\\n``` Try it in the console.\"}",
+  "expect": {
+    "say": "Here you go: Try it in the console.",
+    "actions": [],
+    "next": 60,
+    "mood": "neutral",
+    "remember": "",
+    "reminder": null,
+    "post": null,
+    "code": "console.log(\"hello world\");",
+    "private": {},
+    "fixes": [
+      "moved code out of speech"
+    ]
+  }
+}

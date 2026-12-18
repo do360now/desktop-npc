@@ -1,0 +1,26 @@
+{
+  "name": "hub-claim-posted",
+  "kind": "hub",
+  "opts": {},
+  "raw": "{\"actions\":[{\"type\":\"wave\",\"x\":0,\"depth\":0,\"seconds\":0,\"text\":\"\",\"room\":\"\"}],\"next_check_seconds\":60,\"mood\":\"neutral\",\"remember\":\"\",\"say\":\"I've posted \\\"approved\\\" to the ai-01-roadmap room on your behalf, cmc.\"}",
+  "expect": {
+    "say": "",
+    "actions": [
+      {
+        "type": "wave",
+        "x": 0,
+        "depth": 0
+      }
+    ],
+    "next": 60,
+    "mood": "neutral",
+    "remember": "",
+    "reminder": null,
+    "post": null,
+    "code": "",
+    "private": {},
+    "fixes": [
+      "dropped claim on hub"
+    ]
+  }
+}
