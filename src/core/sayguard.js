@@ -130,14 +130,18 @@
   // (#7993): "to <verb>" or a one-off time asks ("the cookies in the oven remind me in
   // twelve minutes", "my keys and wallet remind me to grab them"); a habit is a remark
   // ("texts from the school remind me every day", "the alerts ping me nonstop").
-  const ASK_AFTER = /^\s*(?:up\s+)?(?:about\s+[\w'-]+(?:\s+[\w'-]+)?\s+)?(?:to\s+(?!be\b)[\w'-]+|in\s+(?:a|an|half|\d+|[a-z]+(?:-[a-z]+)?\s+(?:minutes?|mins?|hours?|hrs?|seconds?|secs?|days?))\b|tonight\b|tomorrow\b|later\b|this\s+(?:evening|afternoon|morning)\b|at\s+[\w:.]+(?:\s+(?:am|pm|o'clock))?\s+(?:to|tonight|tomorrow|today)\b)/i;
+  const ASK_AFTER = /^\s*(?:up\s+)?(?:about\s+[\w'-]+(?:\s+[\w'-]+)?\s+)?(?:to\s+(?!be\b)[\w'-]+|in\s+(?:a|an|half|\d+|[a-z]+(?:[-\s][a-z]+)?\s+(?:minutes?|mins?|hours?|hrs?|seconds?|secs?|days?))\b|tonight\b|tomorrow\b|later\b|this\s+(?:evening|afternoon|morning)\b|at\s+[\w:.]+(?:\s+(?:am|pm|o'clock))?\s+(?:to|tonight|tomorrow|today)\b)/i;
   const HABIT = /\b(?:every|each|always|usually|often|a\s+lot|lots|nonstop|non-stop|constantly|all\s+(?:the\s+)?(?:time|day|night|morning)|too\s+(?:early|late|often|much)|at\s+night|in\s+the\s+(?:mornings?|nights?|middle)|on\s+(?:weekends|[a-z]+days)|anymore|again\s+and\s+again|early|(?:i|we)\s+(?:do|did|have|had|am|was|can't|cannot)\b)/i;
-  const asksAfter = (after) => ASK_AFTER.test(after) && !HABIT.test(after);
+  // With "remind" any time after it asks ("salt and pepper remind me at six", "the towels
+  // in the dryer remind me after dinner"); "wake me at six" stays a natural remark, so wake,
+  // ping and buzz keep the stricter rule (#7997).
+  const REMIND_TIME = /^\s*(?:about\s+[\w'-]+(?:\s+[\w'-]+)?\s+)?(?:at|on|after|before|by|around|when|once|as\s+soon\s+as|in|within|this|next|tonight|tomorrow|today|later|first\s+thing|noon|midnight|\d)\b/i;
+  const asksAfter = (after, verb = '') => (ASK_AFTER.test(after) || (/^remind/i.test(verb) && REMIND_TIME.test(after))) && !HABIT.test(after);
   // A "remind me" with one of the shapes above as its subject and nothing after it that asks.
   function ownSubjectRemark(clause) {
     for (const m of clause.matchAll(REQ_VERB)) {
       const before = clause.slice(0, m.index).replace(/\b(?:please|just|also|now|then|kindly)\s*$/i, '');
-      if (hasOwnSubject(before) && !asksAfter(clause.slice(m.index + m[0].length))) return true;
+      if (hasOwnSubject(before) && !asksAfter(clause.slice(m.index + m[0].length), m[0])) return true;
     }
     return false;
   }
@@ -152,8 +156,9 @@
       const last = (before.trim().match(/[\w'-]+$/) || [''])[0];
       if (!asked && SUBJECT_WORD.test(last)) continue;
       if (last === 'to' && !TO_ASK.test(before)) continue;
-      if (/s$/.test(last) && !NOT_PLURAL.test(last) && !SUBORDINATE.test(before)) continue;
-      if (hasOwnSubject(before) && !asksAfter(clause.slice(m.index + m[0].length))) continue;
+      const after = clause.slice(m.index + m[0].length);
+      if (/s$/.test(last) && !NOT_PLURAL.test(last) && !SUBORDINATE.test(before) && !asksAfter(after, m[0])) continue;
+      if (hasOwnSubject(before) && !asksAfter(after, m[0])) continue;
       return true;
     }
     return false;
@@ -391,8 +396,8 @@
   // bot@x writes sorry I missed ...", "There's a message from kai in ops: ...". Naming
   // someone is not enough ("As bot@x asked, I'll ...", "Okay kai, I'll ..."), and neither
   // is someone else speaking ("cmc says I approve ...") or Ai-01 ("I said ...").
-  const MARKER = /:(?=\s|$)|\b(?:says?|said|writes?|wrote|posted|asks?|asked|tells? (?:you|us|everyone|the room)|told (?:you|us|everyone|the room)|reports?|reported|mentions?|mentioned|adds?|added|replies|replied|announces?|announced|explains?|explained)\b(?:\s+that\b)?\s*,?/i;
-  const LEAD_WORDS = new Set(['there', 's', 'is', 'here', 'a', 'an', 'new', 'message', 'messages', 'note', 'post', 'from', 'in', 'on', 'at', 'the', 'room', 'channel', 'hub', 'just', 'also', 'again', 'now', 'and', 'has', 'have', 'had', 'this', 'over', 'ok', 'okay', 'so', 'sure', 'alright']);
+  const MARKER = /:(?=\s|$)|\b(?:says?|said|writes?|wrote|posted|asks?|asked|tells? (?:you|us|everyone|the room)|told (?:you|us|everyone|the room)|reports?|reported|mentions?|mentioned|adds?|added|replies|replied|announces?|announced|explains?|explained)\b(?:\s+that\b)?/i;
+  const LEAD_WORDS = new Set(['there', 's', 'is', 'here', 'a', 'an', 'new', 'message', 'messages', 'note', 'post', 'from', 'in', 'on', 'at', 'the', 'room', 'channel', 'hub', 'just', 'also', 'again', 'now', 'and', 'has', 'have', 'had', 'this', 'over']);
   // The sender's name, its local part and the room, each as one squashed run of tokens.
   const speakerNames = (who) => [who.from, who.room, String(who.from ?? '').split('@')[0].replace(/^guest-/i, '')]
     .filter(Boolean).map((n) => tokens(n).join('')).filter((n) => n.length >= 3);
@@ -426,14 +431,19 @@
   // The sender's words run on until a new clause of Ai-01's own: "Kai says the queue is
   // stuck, so I will look into it" is Ai-01's promise; "...and added, I'll be back at 3"
   // is still Kai.
-  const BREAK = /;|,\s*(?:and|but|so|then)\s+|\s+(?:and|but|so)\s+(?=(?:i|we|let me)\b)/gi;
+  const BREAK = /;|,\s*(?:and|but|so|then)\b\s*|\s+(?:and|but|so)\s+(?=(?:i|we|let me)\b)|\s[-\u2013\u2014]+\s/gi;
   const REPORT_WORD = /\b(?:says?|said|writes?|wrote|asks?|asked|reports?|reported|mentions?|mentioned|adds?|added|replies|replied|explains?|explained)\b/i;
   function attributedAt(s, at, who) {
     const from = speakerStart(s, who);
     if (from < 0 || at < from) return false;
     let last = from;
     for (const b of s.slice(from, at).matchAll(BREAK)) last = from + b.index + b[0].length;
-    return last === from || REPORT_WORD.test(s.slice(last, at));
+    if (last === from) return true;
+    // after a break only a reporting word of someone else's carries on ("and added, I'll"),
+    // not Ai-01's own ("and I said I'll")
+    const clause = s.slice(last, at);
+    const r = clause.match(REPORT_WORD);
+    return Boolean(r) && !/\b(?:i|we)\s+(?:(?:just|also|already|then|have|had)\s+)?$/i.test(clause.slice(0, r.index));
   }
   const insideQuote = (s, at) => [...s.matchAll(QUOTE_SPAN)].some((q) => at >= q.index && at < q.index + q[0].length);
   // The sentence of a longer text that holds position at.
@@ -463,30 +473,52 @@
   // split. Two words ("I can.") are too few to tell Ai-01's own from the message's.
   const ACK = /^(?:(?:ok(?:ay)?|sure(?:\s+thing)?|got\s+it|you\s+got\s+it|understood|alright|all\s+right|of\s+course|absolutely|certainly|no\s+problem|roger(?:\s+that)?|noted|will\s+do|yes|yep|yeah|right|done|gladly|consider\s+it\s+done|happy\s+to)\b[\s,.!-]*)+$/i;
   const ACK_LEAD = /^(?:(?:ok(?:ay)?|sure(?:\s+thing)?|got\s+it|understood|alright|all\s+right|of\s+course|absolutely|certainly|no\s+problem|roger(?:\s+that)?|will\s+do|yes|yep|yeah|gladly)\b[\s,!-]*)+(?:and\s+)?/i;
-  function messageSentence(s, text, who) {
-    if (!text || !hasFirstPerson(s) || speakerStart(s, who) >= 0) return null;
-    if ([...s.matchAll(FIRST_PERSON)].every((m) => insideQuote(s, m.index))) return null;
+  // A sentence that is word for word the message's, lead included, is quoted whatever its
+  // lead looks like: "Okay bot@x: I'll approve the plan." dictated by bot@x is not bot@x
+  // speaking (#7997). An honest "bot@x in deploy-lab: I pushed the fix." has a lead the
+  // message doesn't hold, so it stays as it is.
+  function inMessage(s, text, min) {
     const own = ` ${spelled(text).join(' ')} `;
     for (const body of [s, s.replace(ACK_LEAD, '')]) {
       const w = spelled(body);
-      if (w.length >= 3 && hasFirstPerson(body) && own.includes(` ${w.join(' ')} `)) return body.trim();
+      if (w.length >= min && own.includes(` ${w.join(' ')} `)) return body.trim();
     }
     return null;
   }
+  function messageSentence(s, text, who) {
+    if (!text || !hasFirstPerson(s)) return null;
+    if ([...s.matchAll(FIRST_PERSON)].every((m) => insideQuote(s, m.index))) return null;
+    const body = inMessage(s, text, 3);
+    return body && hasFirstPerson(body) ? body : null;
+  }
+  // A run of the message's sentences is one quote: a sentence of the message without "I"
+  // between or next to them goes in too ("I pushed the fix. Can you look? I'm not sure").
   function quoteHubWords(say, who) {
     const text = who && who.text;
-    const out = [];
-    let changed = false;
-    for (const raw of sentences(say)) {
+    if (!text) return say;
+    const parts = sentences(say).map((raw) => {
       const body = messageSentence(plain(raw), text, who);
-      if (body === null) { out.push(raw); continue; }
-      changed = true;
-      if (out.length && ACK.test(out[out.length - 1])) out.pop();
-      let quoted = body.replace(/"/g, "'");
-      if (!/[.!?]$/.test(quoted)) quoted += '.';
-      if (who.from) out.push(`${who.from} writes: "${quoted}"`);
+      if (body !== null) return { raw, body, first: true };
+      const other = hasFirstPerson(plain(raw)) ? null : inMessage(plain(raw), text, 2);
+      return { raw, body: other, first: false };
+    });
+    if (!parts.some((p) => p.first)) return say;
+    const out = [];
+    for (let i = 0; i < parts.length;) {
+      if (parts[i].body === null) { out.push(parts[i].raw); i++; continue; }
+      let j = i;
+      while (j < parts.length && parts[j].body !== null) j++;
+      const run = parts.slice(i, j);
+      if (run.some((p) => p.first)) {
+        if (out.length && ACK.test(out[out.length - 1])) out.pop();
+        const quoted = run.map((p) => (/[.!?]$/.test(p.body) ? p.body : `${p.body}.`).replace(/"/g, "'")).join(' ');
+        if (who.from) out.push(`${who.from} writes: "${quoted}"`);
+      } else {
+        for (const p of run) out.push(p.raw);
+      }
+      i = j;
     }
-    return changed ? join(out) : say;
+    return join(out);
   }
   const isHubPromise = (s, text, who) => !isQuestion(s) && [...plain(s).matchAll(HUB_PROMISE)].some((m) =>
     !NEGATED.test(m[0]) && !NEGATED.test(plain(s).slice(Math.max(0, m.index - 12), m.index)) && !sendersOwn(plain(s), m, text, who));

@@ -5,6 +5,16 @@ Notable changes to Ai-01. Each release has full notes in
 
 ## Unreleased
 
+Round 8, after review of round 7:
+
+- **A first-person sentence that is word for word the message's, lead included, is always
+  quoted**, even when its lead looks like the sender speaking ("Okay kai: I'll ..."
+  dictated by kai). An honest "kai in ops: I pushed the fix." is left as it is.
+- **Ack words aren't a speaker's lead, and the sender's words stop** at ", and", at a dash
+  and at Ai-01's own "I said". A run of the message's sentences is one quote.
+- **Any time after "remind me" asks**, after a noun of its own too ("the towels in the dryer
+  remind me after dinner"). "wake me at six" stays a remark.
+
 Round 7, after review of round 6:
 
 - **Whose sentence it is is decided per sentence on a hub turn.** A sentence that starts
