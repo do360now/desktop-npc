@@ -444,3 +444,155 @@ test('rsi-ai01: a plain yes or no answers a private offer; "open it" and "post i
   assert.equal(D.answer('open it', 'private'), null);
   assert.equal(D.answer('post it', 'private'), null);
 });
+
+// ---- S32: what's in a folder, bring an app to the front ----
+const PROJECTS = entry('d20', 'Projects', true, 'folder', 'D:\\projects');
+const PAD = entry('d21', 'Notepad', true, 'app', 'C:\\Windows\\notepad.exe');
+const DESK = [NOTES, PROJECTS, PAD];
+
+test('matchList: "what\'s in <name>" gives a ticked folder and nothing else', () => {
+  for (const text of ["what's in projects", 'What’s in Projects?', 'what is in projects.', '/list projects', 'please what is in projects',
+    "Please what's in projects!", "what's in my projects", "what's in the projects?", "  what's   in   projects "]) {
+    assert.equal(Desk.matchList(typed(text), DESK), PROJECTS, text);
+    assert.equal(Desk.matchList({ kind: 'heard', text }, DESK), PROJECTS, text);
+    assert.equal(Desk.match(typed(text), DESK), null, text);
+    assert.equal(Desk.matchFront(typed(text), DESK), null, text);
+  }
+  for (const text of ["what's in projects please", "what's in projects\nnow", "what's in projects and notepad", "what's in", "what's in D:\\projects",
+    'list projects', 'whats in projects', "tell me what's in projects", "what's in projects..", "what's in projects today", 'open projects', '', null]) {
+    assert.equal(Desk.matchList(typed(text), DESK), null, String(text));
+  }
+  assert.equal(Desk.matchList(typed("what's in projects"), [{ ...PROJECTS, on: false }]), null);
+  assert.equal(Desk.matchList(typed("what's in projects"), null), null);
+});
+
+test('matchFront: "bring <name> to the front" gives a ticked app and nothing else', () => {
+  for (const text of ['bring notepad to the front', 'Bring Notepad to the front.', 'bring notepad', '/front notepad', '/front notepad to the front',
+    'please bring my notepad to the front!', 'please /front notepad?', 'bring the notepad to the front']) {
+    assert.equal(Desk.matchFront(typed(text), DESK), PAD, text);
+    assert.equal(Desk.matchFront({ kind: 'heard', text }, DESK), PAD, text);
+    assert.equal(Desk.match(typed(text), DESK), null, text);
+    assert.equal(Desk.matchList(typed(text), DESK), null, text);
+  }
+  for (const text of ['bring notepad to the front please', 'bring notepad forward', 'bring', 'bring to the front', 'front notepad', 'bring notepad\nto the front',
+    'bring it', 'bring it to the front', 'bring C:\\Windows\\notepad.exe to the front', 'bring notepad to the front and type hello', 'open notepad', '', null]) {
+    assert.equal(Desk.matchFront(typed(text), DESK), null, String(text));
+  }
+  assert.equal(Desk.matchFront(typed('bring notepad'), [{ ...PAD, on: false }]), null);
+});
+
+test('open still matches only open, and no sentence matches two verbs', () => {
+  assert.equal(Desk.match(typed('open notes'), DESK), NOTES);
+  assert.equal(Desk.match(typed('open projects'), DESK), PROJECTS);
+  for (const text of ['open notes', 'open projects', 'open notepad', "what's in notes", "what's in projects", '/list notepad', 'bring notes', 'bring notepad to the front', '/front projects',
+    "open what's in projects", 'bring open notepad', "what's in bring notepad"]) {
+    const hits = [Desk.asks, Desk.listAsks, Desk.frontAsks].filter((f) => f(text) !== null);
+    assert.equal(hits.length, 1, text);
+  }
+});
+
+test('the wrong kind is a fixed refusal without the path; an unticked name is nothing', () => {
+  assert.equal(Desk.matchList(typed("what's in notepad"), DESK), null);
+  assert.equal(Desk.matchList(typed("what's in notes"), DESK), null);
+  assert.equal(Desk.matchFront(typed('bring projects to the front'), DESK), null);
+  assert.equal(Desk.matchFront(typed('bring notes to the front'), DESK), null);
+  assert.deepEqual(Desk.refuseList(typed("what's in notepad"), DESK), { name: 'Notepad', say: "Notepad is an app. I can only list what's in a folder." });
+  assert.deepEqual(Desk.refuseList(typed("what's in notes"), DESK), { name: 'Notes', say: "Notes is a file. I can only list what's in a folder." });
+  assert.deepEqual(Desk.refuseFront(typed('bring projects to the front'), DESK), { name: 'Projects', say: 'Projects is a folder. I can only bring an app to the front.' });
+  assert.equal(Desk.refuseList(typed("what's in projects"), DESK), null);
+  assert.equal(Desk.refuseFront(typed('bring notepad'), DESK), null);
+  assert.equal(Desk.refuseList(typed("what's in notes"), [{ ...NOTES, on: false }]), null);
+  assert.equal(Desk.refuseList(typed("what's in a margarita"), DESK), null);
+});
+
+test('list and front: only what the user typed or said', () => {
+  for (const kind of ['tick', 'back', 'reminder', 'hub', 'reply', '', undefined]) {
+    for (const f of [Desk.matchList, Desk.refuseList, Desk.matchFront, Desk.refuseFront]) {
+      for (const text of ["what's in projects", "what's in notes", 'bring notepad', 'bring projects']) assert.equal(f({ kind, text }, DESK), null, `${kind} ${text}`);
+    }
+  }
+  assert.equal(Desk.matchList(typed("@cmc what's in projects"), DESK), null);
+  assert.equal(Desk.matchList(null, DESK), null);
+  assert.equal(Desk.matchFront(null, DESK), null);
+});
+
+test('listNames: no dot names, no paths, sorted without case, at most 30', () => {
+  assert.deepEqual(Desk.listNames(['b.txt', 'A.txt', '.git', 'c', 'a\\b', 'a/b', '..', '', null, 7, 'B2']), ['A.txt', 'b.txt', 'B2', 'c']);
+  const many = Array.from({ length: 31 }, (_, i) => `f${String(i).padStart(2, '0')}`).reverse();
+  assert.deepEqual(Desk.listNames(many), [...many].reverse().slice(0, 30)); // sorted before it is cut
+  assert.equal(many[0], 'f30'); // the given array is left alone
+  for (const bad of [null, undefined, 'x', {}, []]) assert.deepEqual(Desk.listNames(bad), []);
+  assert.equal(Desk.listText('Projects', ['b', 'a', '.x']), 'In Projects: a, b');
+  assert.match(Desk.listText('Projects', many), /f29, and 1 more$/);
+  assert.equal(Desk.listText('Projects', ['.x']), "There's nothing in Projects that I can show.");
+  assert.equal(Desk.listText('Projects', ['a\nb']), 'In Projects: a b');
+  assert.equal(Desk.listText('Projects', ['x'.repeat(200)]), `In Projects: ${'x'.repeat(39)}…`);
+  assert.equal(Desk.listSpoken('Projects'), "Here's what's in Projects."); // no file name aloud
+});
+
+test('list: reads the stored folder once, opens nothing, and refuses without the path', async () => {
+  const read = [];
+  const deps = (w, over = {}) => ({ ...w.deps, readdir: async (...args) => { read.push(args); return ['b', 'a']; }, ...over });
+  const w = world({ dirs: [PROJECTS.path] });
+  assert.deepEqual(await Desk.list(PROJECTS, deps(w)), { ok: true, names: ['b', 'a'] });
+  assert.deepEqual(read, [[PROJECTS.path]]);
+  assert.deepEqual(w.calls.open, []);
+
+  read.length = 0;
+  const share = { ...PROJECTS, path: '\\\\server\\share' };
+  for (const [e, world1, why] of [
+    [PROJECTS, world(), Desk.WHY.gone], [PROJECTS, world({ files: [PROJECTS.path] }), Desk.WHY.notFolder],
+    [PAD, world({ files: [PAD.path] }), Desk.WHY.notFolder], [null, world(), Desk.WHY.notFolder],
+    [share, world({ dirs: [share.path] }), Desk.WHY.notLocal],
+    [PROJECTS, world({ dirs: [PROJECTS.path], real: '\\\\server\\share' }), Desk.WHY.notLocal],
+  ]) noPath(Object.assign(await Desk.list(e, deps(world1)), { expected: why }), PROJECTS.path), assert.equal((await Desk.list(e, deps(world1))).why, why);
+  assert.deepEqual(read, []);
+  const denied = await Desk.list(PROJECTS, deps(w, { readdir: async () => { throw new Error(`EPERM ${PROJECTS.path}`); } }));
+  assert.equal(denied.why, Desk.WHY.unread);
+  noPath(denied, PROJECTS.path);
+});
+
+test('a front offer: its own words, the same ids and checks as an open', () => {
+  const c = Desk.createConfirm({ now: () => 5 });
+  const o = c.propose({ ...PAD, front: true });
+  assert.equal(o.front, true);
+  assert.equal(Desk.offerSpoken(o), 'Bring Notepad to the front?');
+  assert.equal(Desk.offerText(o), 'Bring Notepad to the front? (app: C:\\Windows\\notepad.exe)');
+  assert.equal(Desk.stillTicked(c.take(o.id), PAD), true);
+  assert.equal('front' in c.propose({ ...PAD, front: false }), false);
+});
+
+test('"bring it" answers a front offer, "open it" an open offer, "send it" neither', () => {
+  for (const yes of ['bring it', 'Bring it.', 'bring it please', 'bring it to the front']) {
+    assert.equal(Desk.answer(yes, 'front'), 'yes', yes);
+    for (const other of ['open', 'post', 'contact', 'private', 'screen']) assert.equal(Desk.answer(yes, other), null, `${yes} ${other}`);
+  }
+  for (const no of ["don't bring it", "don't bring"]) {
+    assert.equal(Desk.answer(no, 'front'), 'no', no);
+    assert.equal(Desk.answer(no, 'open'), null, no);
+  }
+  for (const other of ['open it', "don't open it", 'post it', 'post', 'send it', 'send', "don't send it", 'bring notepad']) assert.equal(Desk.answer(other, 'front'), null, other);
+  assert.equal(Desk.answer('send it', 'open'), null);
+  for (const which of ['front', 'open', 'post']) {
+    assert.equal(Desk.answer('yes', which), 'yes');
+    assert.equal(Desk.answer('no', which), 'no');
+  }
+  assert.equal(Desk.cleanName('Bring it'), ''); // a word that answers is not a name
+});
+
+test('a reply that claims to have opened, listed or raised something loses the claim', () => {
+  const G = require('../src/core/sayguard.js');
+  const { parseReply, OPEN_LINE } = require('../src/reply.js');
+  const say = (text, kind = 'typed') => parseReply(JSON.stringify({ say: text, actions: [], next: 30, mood: 'neutral' }), { kind }).say;
+  assert.equal(say('I opened it.'), OPEN_LINE);
+  for (const t of ['I listed it.', "I've listed them for you.", 'I just listed the files in your notes folder.', 'I looked in your notes folder: a.txt and b.txt.',
+    "Here's what's in your notes folder: a.txt.", 'Here are the files in your folder: a.txt, b.txt.', 'Listing the files now.', "I'll list the folder's contents."]) {
+    assert.equal(say(t), G.LIST_LINE, t);
+  }
+  for (const t of ['I brought Notepad to the front.', "I've brought it to the front.", 'Bringing Notepad to the front now.', "I'll bring the window to the front."]) {
+    assert.equal(say(t), G.FRONT_LINE, t);
+  }
+  for (const t of ["I can't list folders.", 'I listed three ideas earlier.', "I'll list a few options: tea, coffee.", "Here's what's in a margarita: tequila and lime.",
+    "I haven't looked in your notes folder.", "I'll come to the front.", "I'll bring myself to the front.", 'You brought it to the front.', "I can't bring it to the front.",
+    G.LIST_LINE, G.FRONT_LINE]) assert.equal(say(t), t, t);
+});

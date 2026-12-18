@@ -1,5 +1,6 @@
-// Desk verbs (S26): "open notes" for an app, a file or a folder the user added and ticked
-// under Desk in the tray. Pure logic, no Electron: main.js hands in what touches the disk
+// Desk verbs: "open notes" (S26) for an app, a file or a folder the user added and ticked
+// under Desk in the tray; "what's in notes" for a folder and "bring notes to the front" for
+// an app (S32). Each has a matcher of its own: no sentence means two of them. Pure logic, no Electron: main.js hands in what touches the disk
 // and the shell. Loads with require() and with a <script> tag (after courier.js).
 //
 // The promises it keeps:
@@ -7,6 +8,7 @@
 //   open() passes that entry's path, and nothing else, to the one function that opens.
 // - Only text the user typed or said can match: every other event kind gives null.
 // - One action, open, with no arguments: no command line, no URL, no network share.
+//   Bringing an app to the front is that same open; a list is names only, never contents.
 // - A refusal is a fixed sentence. It never carries the path or what the system answered.
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory(require('./courier.js'));
@@ -39,6 +41,7 @@
     notFolder: 'that is not a folder',
     notFile: 'that is a folder, not a file',
     failed: 'the system could not open it',
+    unread: 'the system could not read it',
   });
 
   const clean = (s) => String(s == null ? '' : s).replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim();
@@ -46,13 +49,16 @@
 
   // ---- yes and no ----
   // "post it" belongs to a post offer and "open it" to an open offer; a plain yes or no
-  // answers whichever is showing. which: 'post' | 'open' | 'contact' (E1: saving, renaming
+  // answers whichever is showing; "bring it" belongs to a front offer (S32).
+  // which: 'post' | 'open' | 'front' | 'contact' (E1: saving, renaming
   // or removing an email contact). Returns 'yes', 'no' or null. "send it" answers none of
   // them (E1): it is an email's word. 'screen' (S30: a picture of the front window) is the
   // one exception: there "send it" is the yes, and "send the email" still is not.
   const POST_ONLY = /^(?:post|post it)(?:,? please)?[.!]*$|^(?:don't post(?: it)?|don't send(?: it)?)[.!]*$/i;
   const OPEN_YES = /^open it(?:,? please)?[.!]*$/i;
   const OPEN_NO = /^don't open(?: it)?[.!]*$/i;
+  const FRONT_YES = /^bring it(?: to the front)?(?:,? please)?[.!]*$/i;
+  const FRONT_NO = /^don't bring(?: it)?(?: to the front)?[.!]*$/i;
   const SCREEN_YES = /^send(?: it)?(?:,? please)?[.!]*$/i;
   const SCREEN_NO = /^don't send(?: it)?[.!]*$/i;
   function answer(text, which) {
@@ -66,6 +72,10 @@
       if (OPEN_YES.test(t)) return 'yes';
       if (OPEN_NO.test(t)) return 'no';
       if (POST_ONLY.test(t)) return null;
+    } else if (which === 'front') {
+      if (FRONT_YES.test(t)) return 'yes';
+      if (FRONT_NO.test(t)) return 'no';
+      if (POST_ONLY.test(t) || OPEN_YES.test(t) || OPEN_NO.test(t)) return null;
     } else if (which === 'contact' || which === 'private' || which === 'screen') { // rsi-ai01: a plain yes or no keeps or drops a private note
       if (POST_ONLY.test(t) || OPEN_YES.test(t) || OPEN_NO.test(t)) return null;
     } else if (which !== 'post') return null;
@@ -73,7 +83,7 @@
     if (Courier.isNo(t)) return 'no';
     return null;
   }
-  const isAnswer = (text) => answer(text, 'post') !== null || answer(text, 'open') !== null;
+  const isAnswer = (text) => ['post', 'open', 'front'].some((which) => answer(text, which) !== null);
 
   // ---- the list ----
   // A name as kept: one line, 1 to 40 characters, not a yes or a no. '' when it can't be one.
@@ -172,7 +182,10 @@
   function match(event, entries) {
     if (!event || (event.kind !== 'typed' && event.kind !== 'heard')) return null;
     const rest = asks(event.text);
-    if (rest === null) return null;
+    return rest === null ? null : named(rest, entries);
+  }
+  // The ticked entry a sentence names, or null. The name only picks: it is never a path.
+  function named(rest, entries) {
     const ticked = (Array.isArray(entries) ? entries : []).filter((e) => e && e.on === true);
     const find = (name) => ticked.find((e) => key(e.name) === name) || null;
     const said = [...new Set([key(rest), key(rest.trim().replace(/[.!?]$/, ''))])].filter(Boolean);
@@ -186,6 +199,85 @@
       if (entry) return entry;
     }
     return null;
+  }
+
+  // ---- what's in it, and bring it to the front (S32) ----
+  // "what's in notes", "what is in notes?", "/list notes" -> the name; "bring notes to the
+  // front", "bring notes", "/front notes" -> the name. One line, as open.
+  const LIST_ASK = /^(?:please\s+)?(?:what(?:['\u2019]s|\s+is)\s+in|\/list)\s+(\S.*)$/i;
+  const FRONT_ASK = /^(?:please\s+)?(?:bring|\/front)\s+(\S.*)$/i;
+  const oneLine = (text) => {
+    const t = String(text == null ? '' : text);
+    return /[\r\n]/.test(t) ? '' : t.trim();
+  };
+  function listAsks(text) {
+    const m = LIST_ASK.exec(oneLine(text));
+    return m ? m[1] : null;
+  }
+  function frontAsks(text) {
+    const m = FRONT_ASK.exec(oneLine(text));
+    return m ? m[1].replace(/(\S)\s+to\s+the\s+front\s*([.!?]?)$/i, '$1$2') : null;
+  }
+  const fromUser = (event) => Boolean(event) && (event.kind === 'typed' || event.kind === 'heard');
+  const listNamed = (event, entries) => {
+    const rest = fromUser(event) ? listAsks(event.text) : null;
+    return rest === null ? null : named(rest, entries);
+  };
+  const frontNamed = (event, entries) => {
+    const rest = fromUser(event) ? frontAsks(event.text) : null;
+    return rest === null ? null : named(rest, entries);
+  };
+  // The ticked folder to list, or the ticked app to bring forward; null for anything else.
+  function matchList(event, entries) {
+    const entry = listNamed(event, entries);
+    return entry && entry.kind === 'folder' ? entry : null;
+  }
+  function matchFront(event, entries) {
+    const entry = frontNamed(event, entries);
+    return entry && entry.kind === 'app' ? entry : null;
+  }
+  // A ticked name of the wrong kind: { name, say }, a fixed sentence, or null.
+  const A_KIND = { app: 'an app', file: 'a file', folder: 'a folder' };
+  function refuseList(event, entries) {
+    const entry = listNamed(event, entries);
+    return entry && entry.kind !== 'folder'
+      ? { name: entry.name, say: `${entry.name} is ${A_KIND[entry.kind]}. I can only list what's in a folder.` } : null;
+  }
+  function refuseFront(event, entries) {
+    const entry = frontNamed(event, entries);
+    return entry && entry.kind !== 'app'
+      ? { name: entry.name, say: `${entry.name} is ${A_KIND[entry.kind]}. I can only bring an app to the front.` } : null;
+  }
+
+  // The names in a folder as they may be shown: no dot names, nothing that is not a plain
+  // name, sorted without case, at most LIST_MAX.
+  const LIST_MAX = 30;
+  const LIST_NAME_MAX = 40; // a longer one is cut in the bubble
+  const showable = (names) => (Array.isArray(names) ? names : [])
+    .filter((n) => typeof n === 'string' && n && n[0] !== '.' && !/[\\/]/.test(n));
+  function listNames(names) {
+    const low = (n) => n.toLowerCase();
+    return showable(names)
+      .sort((a, b) => (low(a) < low(b) ? -1 : low(a) > low(b) ? 1 : a < b ? -1 : a > b ? 1 : 0))
+      .slice(0, LIST_MAX);
+  }
+  // The bubble's words for a list.
+  function listText(name, names) {
+    const shown = listNames(names);
+    if (!shown.length) return `There's nothing in ${name} that I can show.`;
+    const more = showable(names).length - shown.length;
+    const cut = (n) => { const c = [...clean(n)]; return c.length > LIST_NAME_MAX ? `${c.slice(0, LIST_NAME_MAX - 1).join('')}…` : c.join(''); };
+    return `In ${name}: ${shown.map(cut).join(', ')}${more ? `, and ${more} more` : ''}`;
+  }
+  const listSpoken = (name) => `Here's what's in ${name}.`; // never the names aloud: a cloud voice would send them away
+
+  // Check the entry as before an open, then read the folder's names: readdir(path) -> the
+  // raw names. Gives { ok: true, names } or { ok: false, why }.
+  async function list(entry, deps = {}) {
+    if (!entry || entry.kind !== 'folder') return { ok: false, why: WHY.notFolder };
+    const verdict = await check(entry, deps);
+    if (!verdict.ok) return verdict;
+    try { return { ok: true, names: await deps.readdir(entry.path) }; } catch { return { ok: false, why: WHY.unread }; }
   }
 
   // ---- what may be opened ----
@@ -279,17 +371,18 @@
   // ---- the offer ----
   // One open offer at a time, 30 s, taken once: the same rules as a post offer, with ids
   // of its own (o1, o2...), so an id for one can never take the other.
-  const keep = (e) => ({ entryId: String(e.id), name: String(e.name), kind: String(e.kind), path: String(e.path) });
+  const keep = (e) => ({ entryId: String(e.id), name: String(e.name), kind: String(e.kind), path: String(e.path), ...(e.front === true ? { front: true } : {}) }); // front (S32): asked as "bring it to the front"
   const createConfirm = (options = {}) => Courier.createConfirm({ ...options, prefix: 'o', keep });
 
   // The bubble shows what would open, path included: it is the user's own screen.
-  const offerText = (offer) => `Open ${offer.name}? (${offer.kind}: ${offer.path})`;
-  const offerSpoken = (offer) => `Open ${offer.name}?`; // never the path aloud
+  const offerSpoken = (offer) => (offer.front ? `Bring ${offer.name} to the front?` : `Open ${offer.name}?`); // never the path aloud
+  const offerText = (offer) => `${offerSpoken(offer)} (${offer.kind}: ${offer.path})`;
 
   return {
     MAX, NAME_MAX, KINDS, REFUSED, WHY,
     answer, isAnswer, cleanName, normalize, suggestName, add, rename, remove, tick,
-    asks, match, isLocal, extension, allowed, isShortcut, stillTicked, check, open,
+    asks, match, listAsks, frontAsks, matchList, matchFront, refuseList, refuseFront,
+    LIST_MAX, listNames, listText, listSpoken, list, isLocal, extension, allowed, isShortcut, stillTicked, check, open,
     createConfirm, offerText, offerSpoken,
   };
 });

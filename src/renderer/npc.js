@@ -797,6 +797,7 @@ function endHub() {
 }
 
 // ---------- the one showing offer: answering a room (S22), or opening something (S26) ----------
+// S32: { front: true } on an open offer asks to bring an app to the front; the yes opens it.
 // main made the offer and holds what it is about; here it is shown and answered by id.
 // A post: { id, room, text, until } with the text exactly as it will be posted, or
 // { error }. An open: { id, name, kind, path, until } for a name ticked under Desk.
@@ -805,7 +806,7 @@ function endHub() {
 // E1: a contact: { id, op, name, address, to, until }, saved, renamed or removed only on a yes.
 // rsi-ai01: a private-looking note or reminder: { id, what, label, text, at?, until }, kept only on a yes.
 // S30: a picture of the front window: { id, app, image, question, until }, sent only on a yes.
-let offer = null; // { kind: 'post' | 'open' | 'contact' | 'private' | 'screen', id, until (ms), room | name | what, speech }
+let offer = null; // { kind: 'post' | 'open' | 'front' | 'contact' | 'private' | 'screen', id, until (ms), room | name | what, speech }
 
 // Is the offer still the bubble on show? Another bubble (a reply, a notice), Esc or a
 // reset ends it: a yes after that answers nothing.
@@ -818,7 +819,7 @@ function dropOffer() {
   offer = null;
 }
 function cancelOffer(o) {
-  if (o.kind === 'open') api.deskCancel(o.id);
+  if (o.kind === 'open' || o.kind === 'front') api.deskCancel(o.id);
   else if (o.kind === 'contact') api.contactsCancel(o.id);
   else if (o.kind === 'private') api.privateDrop(o.id);
   else if (o.kind === 'screen') api.screenCancel(o.id);
@@ -864,9 +865,22 @@ function showPrivateOffer(o, said) {
 }
 
 // S26: the bubble shows what would open, with its path; only the name is said aloud.
+// S32: a front offer has a kind of its own, so "open it" doesn't answer it.
 function showOpenOffer(o) {
-  showOffer({ kind: 'open', id: o.id, name: o.name, until: o.until }, NpcDesk.offerText(o),
-    NpcDesk.offerSpoken(o), NpcChips.forDesk(o.id), 'Not opened (no answer in 30 seconds)');
+  showOffer({ kind: o.front ? 'front' : 'open', id: o.id, name: o.name, until: o.until }, NpcDesk.offerText(o),
+    NpcDesk.offerSpoken(o), o.front ? NpcChips.forFront(o.id) : NpcChips.forDesk(o.id),
+    `${o.front ? 'Not brought to the front' : 'Not opened'} (no answer in 30 seconds)`);
+}
+
+// S32: the names in a folder, on the screen only: aloud is the short line, never a name.
+function showList(o) {
+  dropOffer();
+  const id = ++speech;
+  speaker.stop();
+  if (st.voice && !st.quiet) speaker.say(o.aloud);
+  bubbleEl.hidden = false;
+  bubbleEl.textContent = o.say;
+  sleep(clamp(o.say.length * 70, 10000, 45000)).then(() => { if (id === speech) bubbleEl.hidden = true; });
 }
 
 // E1: the echo of a contact line. The bubble shows the address; aloud it is spelled out only
@@ -951,15 +965,16 @@ async function answerOffer(yes) {
     say(r?.say || 'Something went wrong, so nothing changed.');
     return true;
   }
-  const open = o.kind === 'open';
+  const front = o.kind === 'front';
+  const open = o.kind === 'open' || front;
   if (!yes) {
     if (open) api.deskCancel(o.id);
     else api.hubCancel(o.id);
     hideBubble();
-    showNote(open ? 'Not opened' : 'Not posted');
+    showNote(front ? 'Not brought to the front' : open ? 'Not opened' : 'Not posted');
     return true;
   }
-  showChip(open ? `Opening ${o.name}...` : 'Posting...');
+  showChip(front ? `Bringing ${o.name}...` : open ? `Opening ${o.name}...` : 'Posting...');
   const r = open ? await api.deskOpen(o.id) : await api.hubPost(o.id);
   say(r?.say || (open ? 'Something went wrong, so nothing was opened.' : 'Something went wrong, so nothing was posted.'));
   if (r?.ok && !open) setMood('happy');
@@ -969,7 +984,7 @@ async function answerOffer(yes) {
 }
 
 // A "yes" or "no" typed or said while an offer shows answers that offer ("post it" only a
-// post, "open it" only an open); anything else goes on.
+// post, "open it" only an open, "bring it" only a front offer); anything else goes on.
 function answersOffer(text) {
   if (!offerShowing()) return false;
   // E1: "send it" is an email's word now; said to a post offer it posts nothing, and the offer stays
@@ -984,16 +999,26 @@ function answersOffer(text) {
 // entries. An offer: show it and start no brain turn. null: an ordinary sentence, which
 // goes on to otherwise(). Only the Enter handler and 'heard' call this.
 let proposing = false;
-async function proposeOpen(event, otherwise) {
-  if (NpcDesk.asks(event.text) === null) { otherwise(); return; } // not "open <something>": main isn't asked
+// S32: "what's in notes" and "bring notes to the front" go the same way, each to its own call.
+function deskCall(text) {
+  if (NpcDesk.asks(text) !== null) return api.deskPropose;
+  if (NpcDesk.listAsks(text) !== null) return api.deskList;
+  if (NpcDesk.frontAsks(text) !== null) return api.deskFront;
+  return null;
+}
+async function proposeDesk(event, otherwise) {
+  const call = deskCall(event.text);
+  if (!call) { otherwise(); return; } // none of the three: main isn't asked
   proposing = true;
   let o = null;
-  try { o = await api.deskPropose({ kind: event.kind, text: event.text }); } catch { o = null; }
+  try { o = await call({ kind: event.kind, text: event.text }); } catch { o = null; }
   proposing = false;
   if (!o) { otherwise(); return; }
-  if (st.mode !== 'active') { api.deskCancel(o.id); return; } // Ai-01 left meanwhile: nothing to show it on
+  if (st.mode !== 'active') { if (o.id) api.deskCancel(o.id); return; } // Ai-01 left meanwhile: nothing to show it on
   if (event.kind === 'typed') inputEl.value = '';
-  showOpenOffer(o);
+  if (o.id) showOpenOffer(o);
+  else if (o.aloud) showList(o);
+  else say(o.say); // a refusal
 }
 
 // S30: "/screen" or "look at this", typed or said: main checks the window in front, takes one
@@ -1279,9 +1304,9 @@ async function useChip(chip, button) {
     button.disabled = true;
     return;
   }
-  if (['post', 'launch', 'confirm', 'keep', 'setit', 'shot', 'cancel'].includes(chip.kind)) {
+  if (['post', 'launch', 'bring', 'confirm', 'keep', 'setit', 'shot', 'cancel'].includes(chip.kind)) {
     // only for the offer that is showing, and only its own button: never on to reminderAct
-    const own = { open: 'launch', contact: 'confirm', screen: 'shot', private: offer?.what === 'reminder' ? 'setit' : 'keep' }[offer?.kind] || 'post';
+    const own = { open: 'launch', front: 'bring', contact: 'confirm', screen: 'shot', private: offer?.what === 'reminder' ? 'setit' : 'keep' }[offer?.kind] || 'post';
     if (offer?.id === chip.arg && (chip.kind === 'cancel' || chip.kind === own)) answerOffer(chip.kind !== 'cancel');
     return;
   }
@@ -1761,7 +1786,7 @@ window.addEventListener('keydown', (e) => {
       if (text && cardAnswers(text)) { inputEl.value = ''; return; } // E4: "send it", "don't send it", an edit, while the card is open
       if (text && answersOffer(text)) { inputEl.value = ''; return; } // "yes" to the showing offer (S22, S26)
       if (!text) return;
-      quietWords({ kind: 'typed', text }, () => proposeContact({ kind: 'typed', text }, () => proposeEmail({ kind: 'typed', text }, () => proposeOpen({ kind: 'typed', text }, () => proposeScreen({ kind: 'typed', text }, () => { // S28; E1 contacts; E3 email; S26: "open notes" for a ticked name; else as before
+      quietWords({ kind: 'typed', text }, () => proposeContact({ kind: 'typed', text }, () => proposeEmail({ kind: 'typed', text }, () => proposeDesk({ kind: 'typed', text }, () => proposeScreen({ kind: 'typed', text }, () => { // S28; E1 contacts; E3 email; S26: "open notes" for a ticked name; else as before
         const command = NpcCommands.parse(text);
         if (command) runCommand(command);
         else if (/^(\/reply\b|@\S)/i.test(text)) proposeTyped(text);
@@ -1874,7 +1899,7 @@ api.on('heard', (text) => {
   if (screenShowing() && answersOffer(text)) return; // S30: before the email card, as when typed
   if (cardAnswers(text)) return; // E4: "send it" said while the card is open
   if (answersOffer(text)) return; // "yes" said to the showing offer (S22, S26)
-  quietWords({ kind: 'heard', text }, () => proposeContact({ kind: 'heard', text }, () => proposeEmail({ kind: 'heard', text }, () => proposeOpen({ kind: 'heard', text }, () => proposeScreen({ kind: 'heard', text }, () => userTurn({ kind: 'heard', text })))))); // S28; E1 contacts; E3 email; S26: "open notes" said
+  quietWords({ kind: 'heard', text }, () => proposeContact({ kind: 'heard', text }, () => proposeEmail({ kind: 'heard', text }, () => proposeDesk({ kind: 'heard', text }, () => proposeScreen({ kind: 'heard', text }, () => userTurn({ kind: 'heard', text })))))); // S28; E1 contacts; E3 email; S26: "open notes" said
 });
 // Push to talk (S15): the microphone is open now (chirp), and it stops talking when pressed.
 api.on('cue', (name) => sfx(name, { cue: true }));

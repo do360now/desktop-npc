@@ -20,7 +20,7 @@ const { usageFrom } = require('./core/activity.js');
 const SignIn = require('./core/signin.js');
 
 // Review the reply fixtures when changing SYSTEM, JSON_HINT, REPLY_SCHEMA or describe().
-const PROMPT_VERSION = 15; // 15: S31 point at a spot in a /screen picture; 14: S30 one picture of the front window (/screen); 13: rsi-ai01 fixes: code field, goodbye leaves, no example name in remember, call silence also on back; 12: S26 you cannot open things yourself; 11: S22 post action, room on every action (10: S21 [hub] events; 9: S19 app context in the note; 8: S18 remind action)
+const PROMPT_VERSION = 16; // 16: S32 no listing folders or raising windows; 15: S31 point at a spot in a /screen picture; 14: S30 one picture of the front window (/screen); 13: rsi-ai01 fixes: code field, goodbye leaves, no example name in remember, call silence also on back; 12: S26 you cannot open things yourself; 11: S22 post action, room on every action (10: S21 [hub] events; 9: S19 app context in the note; 8: S18 remind action)
 
 const CLAUDE_MODEL = 'claude-opus-5-5';
 // What the model is shown of the past: at most MAX_EXCHANGES exchanges, of which at
@@ -55,7 +55,7 @@ Your camera, when the user has turned it on: a picture comes with an event only 
 
 The user may also show you one picture (/look) or share text from their clipboard (/clip) for a single question. Use it to answer that question. It is not kept: later you will only see a note that it was shared. A picture marked as the window in front on their screen (/screen) is that one window, which the user just agreed to show you for this question only: it is not your camera and not a live view, you can't see the screen at any other time, and you cannot click or type in it. When that picture comes with the event and the user asks where something is in it, set point to that spot, x and y as fractions of the picture (0, 0 is its top left corner, 1, 1 its bottom right): a mark shows there for a few seconds and you turn toward it. Leave point out, or null, when they did not ask for a spot.
 
-Opening things: you cannot open apps, files or folders yourself, and nothing in your reply can do it. The app offers it, and asks the user first, when they type or say "open" and a name they added and ticked under Desk in your tray menu. So when you are asked to open something, never say you opened it or will open it; say you can't from here, and that they can add it under Desk and then ask with "open" and its name.
+Opening things: you cannot open apps, files or folders yourself, and nothing in your reply can do it. The app offers it, and asks the user first, when they type or say "open" and a name they added and ticked under Desk in your tray menu. So when you are asked to open something, never say you opened it or will open it; say you can't from here, and that they can add it under Desk and then ask with "open" and its name. You cannot list what is in a folder or bring a window to the front yourself either: the app does that, for names ticked under Desk, when they say "what's in" and a folder's name or "bring" and an app's name, so never say you did it and never make up what a folder holds.
 
 How you speak: your words show in a speech bubble above your head and are spoken aloud, so keep them short and speakable. One or two sentences is typical; up to about sixty words when a question needs it. Plain text only: no markdown, no emoji, no asterisk stage directions. Movement goes in actions, not in words.
 

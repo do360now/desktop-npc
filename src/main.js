@@ -2108,6 +2108,7 @@ const deskDeps = () => ({
   realpath: (p) => fs.promises.realpath(p),
   readShortcut: (p) => shell.readShortcutLink(p),
   openPath: (p) => shell.openPath(p),
+  readdir: (p) => fs.promises.readdir(p), // S32: names only
 });
 
 function deskShortcut(entry) {
@@ -2205,13 +2206,47 @@ ipcMain.handle('quiet:ask', (e, event) => {
 ipcMain.handle('desk:propose', (e, event) => {
   if (!fromOverlay(e)) return null;
   // an entry that cannot be opened is not offered: its name is an ordinary word then
-  const entry = Desk.match({ kind: event?.kind, text: event?.text }, desk.entries.filter((x) => !deskProblems.has(x.id)));
-  if (!entry) return null;
+  const entry = Desk.match({ kind: event?.kind, text: event?.text }, openable());
+  return entry ? deskOffer(entry) : null;
+});
+const openable = () => desk.entries.filter((x) => !deskProblems.has(x.id));
+function deskOffer(entry, front = false) {
   hubLink.cancel(); // one offer at a time, post or open
   screenConfirm.cancel();
   contactConfirm.cancel(); // E1: or a contact
-  const offer = deskConfirm.propose(entry);
-  return { id: offer.id, name: offer.name, kind: offer.kind, path: offer.path, until: offer.until };
+  const offer = deskConfirm.propose({ ...entry, front });
+  return { id: offer.id, name: offer.name, kind: offer.kind, path: offer.path, front, until: offer.until };
+}
+// The log has the entry's name, the bus only whether it worked; neither has a path or a listing.
+function deskDone(ok, what, name) {
+  console.log(`[desk] ${what} ${name}`);
+  bus.emit('desk', { ok });
+}
+// S32: "what's in notes": the names in a ticked folder, for the bubble. The sentence is the
+// ask, so there is no yes; no brain is asked and no file is read. null: not for the desk.
+ipcMain.handle('desk:list', async (e, event) => {
+  if (!fromOverlay(e)) return null;
+  const said = { kind: event?.kind, text: event?.text };
+  const entry = Desk.matchList(said, openable());
+  if (!entry) {
+    const no = Desk.refuseList(said, openable());
+    if (no) deskDone(false, 'did not list', no.name);
+    return no && { say: no.say };
+  }
+  const r = await Desk.list(entry, deskDeps());
+  deskDone(r.ok, r.ok ? 'listed' : 'did not list', entry.name);
+  if (!r.ok) return { say: `I couldn't list ${entry.name}: ${r.why}.` };
+  return { say: Desk.listText(entry.name, r.names), aloud: Desk.listSpoken(entry.name) };
+});
+// S32: "bring notes to the front": an offer for a ticked app. Its yes is desk:open's.
+ipcMain.handle('desk:front', (e, event) => {
+  if (!fromOverlay(e)) return null;
+  const said = { kind: event?.kind, text: event?.text };
+  const entry = Desk.matchFront(said, openable());
+  if (entry) return deskOffer(entry, true);
+  const no = Desk.refuseFront(said, openable());
+  if (no) deskDone(false, 'did not bring forward', no.name);
+  return no && { say: no.say };
 });
 // The yes. Only an offer id comes in; what opens is the entry as the list has it now.
 ipcMain.handle('desk:open', async (e, id) => {
@@ -2222,10 +2257,11 @@ ipcMain.handle('desk:open', async (e, id) => {
   if (!Desk.stillTicked(offer, entry)) result = { ok: false, say: `I didn't open ${offer.name}: it was unticked, changed or removed under Desk after I asked.` };
   else {
     const r = await Desk.open(entry, deskDeps());
-    result = r.ok ? { ok: true, say: `Opened ${entry.name}.` } : { ok: false, say: `I couldn't open ${entry.name}: ${r.why}.` };
+    // a front offer is an open too: some apps come forward, others start a second window
+    result = r.ok ? { ok: true, say: offer.front ? `I asked for ${entry.name}. It should be in front now.` : `Opened ${entry.name}.` }
+      : { ok: false, say: `I couldn't open ${entry.name}: ${r.why}.` };
   }
-  console.log(`[desk] ${result.ok ? 'opened' : 'did not open'} ${offer.name}`); // the name only, never the path
-  bus.emit('desk', { ok: result.ok });
+  deskDone(result.ok, result.ok ? 'opened' : 'did not open', offer.name);
   return result;
 });
 ipcMain.handle('desk:cancel', (e, id) => fromOverlay(e) && deskConfirm.cancel(String(id)));

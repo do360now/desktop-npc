@@ -24,7 +24,8 @@
 // |            | { room, seq, reason, held: true } a message deserves telling (never text) |
 // |            | { id, room, count, told: true } Ai-01 was sent to tell about it            |
 // |            | { room, seq, posted: true, ok, code, ms } the user's confirmed answer (S22) |
-// | `desk`     | { ok } something from the desk list was opened, or could not be (S26):    |
+// | `desk`     | { ok } something from the desk list was opened (S26) or a folder's names  |
+// |            |   were listed (S32), or could not be:                                    |
 // |            |   never its name or its path                                             |
 // | `screen`   | { pointed } a reply pointed at the window in a picture (S31): true when   |
 // |            |   the mark was shown, false when not; never where, never which window    |

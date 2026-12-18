@@ -323,6 +323,12 @@
     if (claimsOpen(say)) {
       fixes.add('replaced open claim');
       say = OPEN_LINE;
+    } else if (kind !== 'hub' && Guard.claimsList(say)) { // S32: the app lists a ticked folder, before the model is asked
+      fixes.add('replaced list claim');
+      say = Guard.LIST_LINE;
+    } else if (kind !== 'hub' && Guard.claimsFront(say)) {
+      fixes.add('replaced front claim');
+      say = Guard.FRONT_LINE;
     }
 
     if (remember && Private.askedNotToKeep(said)) {

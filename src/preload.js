@@ -23,6 +23,8 @@ contextBridge.exposeInMainWorld('npc', {
   quietAsk: (event) => ipcRenderer.invoke('quiet:ask', event), // S28: "quiet for an hour" typed or said -> { matched }
   deskPropose: (event) => ipcRenderer.invoke('desk:propose', event), // S26: "open notes" typed or said -> an offer, or null
   deskOpen: (id) => ipcRenderer.invoke('desk:open', id), // S26: the user said yes; an offer id, never a path
+  deskList: (event) => ipcRenderer.invoke('desk:list', event), // S32: "what's in notes" -> { say, aloud? }, or null
+  deskFront: (event) => ipcRenderer.invoke('desk:front', event), // S32: "bring notes to the front" -> an offer, { say }, or null
   deskCancel: (id) => ipcRenderer.invoke('desk:cancel', id),
   screenPreview: (event) => ipcRenderer.invoke('screen:preview', event), // S30: "/screen" typed or said -> a picture to show, { say } or null
   screenSend: (id) => ipcRenderer.invoke('screen:send', id), // S30: the user said yes; an offer id only

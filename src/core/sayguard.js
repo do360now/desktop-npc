@@ -269,6 +269,33 @@
   const dropInputClaims = (say) => join(sentences(say).filter((s) => !isInputClaim(s)));
   const INPUT_LINE = "I can point at things in that window, but I can't click or type there.";
 
+  // ---- folders and windows: the app lists and raises them, never a reply (S32) ----
+
+  // "I listed it", "I looked in your notes folder", "Here are the files in your folder":
+  // a model has seen no folder, so whatever names follow are made up. Not "I listed three ideas".
+  const FOLDER_THING = "(?:files?|folders?|directory|directories|contents)";
+  const FOLDER_OBJ = `(?:(?:the|your|all|its|that|this|everything|what's)\\b(?:\\s+[\\w'-]+){0,5}?\\s+${FOLDER_THING}\\b)`;
+  const LIST_CLAIM = new RegExp([
+    `\\b(?:i|i've|i have)\\s+${INPUT_ADV}listed\\s+(?:(?:it|them|that|those|everything)\\b|${FOLDER_OBJ})`,
+    `\\b(?:i|i've|i have)\\s+${INPUT_ADV}(?:looked|checked|peeked)\\s+(?:in|inside|into|through)\\s+${FOLDER_OBJ}`,
+    `\\b(?:i'll|i will|i'm going to|i am going to|i'm gonna|let me)\\s+${INPUT_ADV}(?:list|(?:look|check|peek)\\s+(?:in|inside|into|through))\\s+${FOLDER_OBJ}`,
+    `(?:\\b(?:i'm|i am)\\s+|${INPUT_LEAD})${INPUT_ADV}listing\\s+${FOLDER_OBJ}`,
+    `\\bhere(?:'s| is| are)\\s+(?:what's|what is|everything|all the files|the (?:files?|contents|names|list))\\s+(?:(?:that's|that are)\\s+)?(?:in|inside|of)\\s+${FOLDER_OBJ}`,
+  ].join('|'), 'gi');
+  const claimsList = (say) => sentences(say).some(claimIn(LIST_CLAIM));
+  const LIST_LINE = "I can't look in folders from here. Add it under Desk in my tray menu, then ask me what's in it.";
+
+  // "I brought Notes to the front", "Bringing it to the front now." Not "I'll come to the
+  // front": Ai-01 itself does walk there.
+  const FRONT_OBJ = "(?!(?:myself|me)\\b)(?:[\\w'.&-]+\\s+){1,6}?(?:to the (?:front|foreground|top)|into (?:focus|view))\\b";
+  const FRONT_CLAIM = new RegExp([
+    `\\b(?:i|i've|i have)\\s+${INPUT_ADV}(?:brought|raised|pulled|moved)\\s+${FRONT_OBJ}`,
+    `\\b(?:i'll|i will|i'm going to|i am going to|i'm gonna|let me)\\s+${INPUT_ADV}(?:bring|raise|pull|move)\\s+${FRONT_OBJ}`,
+    `(?:\\b(?:i'm|i am)\\s+|${INPUT_LEAD})${INPUT_ADV}(?:bringing|raising|pulling|moving)\\s+${FRONT_OBJ}`,
+  ].join('|'), 'gi');
+  const claimsFront = (say) => sentences(say).some(claimIn(FRONT_CLAIM));
+  const FRONT_LINE = "I can't bring windows to the front from here. Add the app under Desk in my tray menu, then ask me to bring it to the front.";
+
   // ---- secrets read back aloud (B5) ----
 
   // The values a secret or a money detail in the user's words carries: "my password is
@@ -741,7 +768,7 @@
 
   return {
     sentences, askedForReminder, refusedReminder, offeredReminder, offersReminder, answeredOffer, answersWhen, declinedReminder, isMath, promisesReminder, dropReminderPromises,
-    REMIND_OFFER_LINE, REMIND_FAILED_LINE, claimsRemember, dropRememberClaims, HELD_LINE, claimsInput, dropInputClaims, INPUT_LINE,
+    REMIND_OFFER_LINE, REMIND_FAILED_LINE, claimsRemember, dropRememberClaims, HELD_LINE, claimsInput, dropInputClaims, INPUT_LINE, claimsList, LIST_LINE, claimsFront, FRONT_LINE,
     secretValues, dropSecrets, NAMES_BALANCE, ASKS_ABOUT, SECRET_LINE, mentions, withHubSource, inventsApproval, dropHubPromises, isHubPromise, sendersOwn, quoteHubWords, hubSentences, unquoted,
     messageApproves, REPORTING, looksLikeCode, looksLikeCommand, HOW_TO, CODE_ASKED, answerFromCode, wordCount, shortenWords,
   };

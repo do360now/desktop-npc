@@ -21,6 +21,10 @@ Notable changes to Ai-01. Each release has full notes in
   button`) and it marks the spot for four seconds and turns to it. If the window moved or
   another is in front, it says so and marks nothing. It cannot click or type, the mouse
   pointer never moves, and a reply that claims a click loses that sentence.
+- **What's in a folder, and bring an app forward** (S32): for what you ticked under Desk.
+  "What's in projects" shows the names in that folder, 30 at most, on the screen only: no
+  brain is asked and no file is read. "Bring notepad to the front" asks first and then opens
+  the app as "open" does; some apps come forward, others start a second window.
 
 ## 0.14.0 (2026-12-18)
 
