@@ -96,8 +96,8 @@ Throwaway profile, the same three desk entries as S26.
 
 ## Done when
 
-- [ ] The two matchers, `listNames`, and the tests.
-- [ ] A list never calls the brain and never reads a file.
-- [ ] A front offer is a yes away from `Desk.open`, and the handoff records what
+- [x] The two matchers, `listNames`, and the tests.
+- [x] A list never calls the brain and never reads a file.
+- [x] A front offer is a yes away from `Desk.open`, and the handoff records what
       Notepad did.
-- [ ] Try-it steps reported with who saw them.
+- [x] Try-it steps reported with who saw them.
