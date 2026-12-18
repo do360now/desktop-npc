@@ -26,6 +26,8 @@
     gone: "That click isn't waiting any more (cancelled, replaced or 30 seconds passed), so I clicked nothing.",
     busy: 'A key or a mouse button was held down, so I clicked nothing. Ask me again.',
     admin: "That app runs as administrator, and I don't click there.",
+    secret: "That's a password box, and I don't click in those.",
+    unsure: "I couldn't tell whether that's a password box, so I didn't click.",
     failed: "I couldn't click there.",
   });
 

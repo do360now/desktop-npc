@@ -10,7 +10,7 @@ const Chips = require('../src/core/chips.js');
 const FrontShot = require('../src/core/screen.js');
 const WinCtx = require('../src/core/winctx.js');
 const { parseReply } = require('../src/reply.js');
-const { CLICK_SCRIPT, clickOnce } = require('../src/click.js');
+const { CLICK_SCRIPT, WORDS, clickOnce } = require('../src/click.js');
 
 const win = (over = {}) => WinCtx.parseLine(JSON.stringify({
   hwnd: 1234, pid: 42, exe: 'Notepad', app: 'Notepad', title: 'notes', cls: 'Notepad', min: false,
@@ -106,7 +106,7 @@ test('the offer: ids of its own, once, 30 seconds, and the chips carry the id on
 test('sentences: no path, no title; the record holds for two minutes', () => {
   for (const t of [C.offerText('Notes'), C.offerSpoken('Notes'), C.done('Notes')]) assert.doesNotMatch(t, /[\\/]|\.exe/);
   assert.equal(C.refused('clicked'), null);
-  for (const w of ['busy', 'desk', 'admin', 'moved', 'outside', 'failed', 'nonsense']) assert.equal(typeof C.refused(w), 'string', w);
+  for (const w of ['busy', 'desk', 'admin', 'moved', 'outside', 'secret', 'unsure', 'failed', 'nonsense']) assert.equal(typeof C.refused(w), 'string', w);
   assert.equal(C.said(null, 0), false);
   assert.equal(C.said({ id: 'k1', at: 1000 }, 2000), true);
   assert.equal(C.said({ id: 'k1', at: 1000 }, 1000 + C.SAY_MS), false);
@@ -198,6 +198,15 @@ test('clickOnce(): a last check that fails, a bad number, a crash and a hang cli
 test('the script: one SendInput for move, down, up and move back; no keys', () => {
   assert.match(CLICK_SCRIPT, /Move\(at\.X, at\.Y\), Mouse\(down, 0, 0\), Mouse\(up, 0, 0\), Move\(was\.X, was\.Y\)/);
   assert.doesNotMatch(CLICK_SCRIPT, /KEYBDINPUT|keybd_event|mouse_event|SendKeys/);
+});
+
+test('the script: a password box, or no clear answer, is refused before the click', () => {
+  const refuse = CLICK_SCRIPT.indexOf('if (under != "plain") return under;');
+  assert.ok(refuse > 0 && refuse < CLICK_SCRIPT.indexOf('SendInput(4, batch'));
+  assert.ok(WORDS.includes('secret') && WORDS.includes('unsure'));
+  assert.match(C.refused('secret'), /password box/);
+  assert.match(C.refused('unsure'), /password box/);
+  assert.notEqual(C.refused('secret'), C.refused('unsure'));
 });
 
 test('the real script compiles, and refuses a window that is not there', { skip: process.platform !== 'win32' }, async () => {

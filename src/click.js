@@ -1,7 +1,7 @@
 // The system call behind one click (S33), Windows only. One short-lived PowerShell child:
 // it gets ready, says so, and waits. Main checks everything once more and only then sends
 // the one line that names the window and the spot. The child checks that this very window is
-// under the spot, then clicks. No Electron here.
+// under the spot and that the spot is no password box, then clicks. No Electron here.
 //
 // No button can stay down: the move, the button down, the button up and the move back go to
 // Windows in one SendInput call, which is never interleaved with the user's own input and
@@ -10,6 +10,16 @@ const CLICK_SCRIPT = `
 $ProgressPreference = 'SilentlyContinue'
 Add-Type @"
 using System; using System.IO; using System.Runtime.InteropServices; using System.Text; using System.Threading;
+[StructLayout(LayoutKind.Sequential)] public struct Ai01Point { public int X, Y; }
+// UI Automation, Windows' own interface: only the calls used here; the others hold their place.
+// (The .NET one, System.Windows.Automation, calls a real password box a plain pane here.)
+[ComImport, Guid("30cbe57d-d9d0-452a-ab13-7ac5ac4825ee"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+public interface IAi01Automation { void m1(); void m2(); void m3(); void m4(); [PreserveSig] int ElementFromPoint(Ai01Point p, out IAi01Element e);
+  void m6(); void m7(); void m8(); void m9(); void m10(); void m11(); void m12(); void m13(); [PreserveSig] int RawViewWalker(out IAi01Walker w); }
+[ComImport, Guid("d22108aa-8ac5-49a5-837b-37bbb3d7591e"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+public interface IAi01Element { void m1(); void m2(); void m3(); void m4(); void m5(); void m6(); void m7(); [PreserveSig] int Get(int id, [MarshalAs(UnmanagedType.Struct)] out object v); }
+[ComImport, Guid("4042c624-389c-4afc-a630-9df854a541fc"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+public interface IAi01Walker { [PreserveSig] int Parent(IAi01Element e, out IAi01Element p); }
 public static class Ai01Click {
   [StructLayout(LayoutKind.Sequential)] struct POINT { public int X, Y; }
   [StructLayout(LayoutKind.Sequential)] struct RECT { public int L, T, R, B; }
@@ -63,10 +73,48 @@ public static class Ai01Click {
     foreach (int k in new[] { 1, 2, 4, 5, 6, 0x10, 0x11, 0x12, 0x5B, 0x5C }) if ((GetAsyncKeyState(k) & 0x8000) != 0) return true;
     return false;
   }
+  static IntPtr Top(POINT p) { return GetAncestor(WindowFromPoint(p), 2); }
   static INPUT Mouse(uint flags, int dx, int dy) { var i = new INPUT(); i.type = 0; i.mi.flags = flags; i.mi.dx = dx; i.mi.dy = dy; return i; }
   static INPUT Move(int x, int y) { // absolute, over all monitors: 65536ths of the whole desktop, rounded up
     long vx = GetSystemMetrics(76), vy = GetSystemMetrics(77), vw = GetSystemMetrics(78), vh = GetSystemMetrics(79);
     return Mouse(0xC001, (int)(((x - vx) * 65536 + vw - 1) / vw), (int)(((y - vy) * 65536 + vh - 1) / vh));
+  }
+
+  static IAi01Automation uia; static IAi01Walker walker;
+  public static void Ready() {
+    try { uia = (IAi01Automation)Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("ff48dba4-60ef-4201-aa87-54103eef594e"))); uia.RawViewWalker(out walker); }
+    catch { uia = null; }
+  }
+  static object Get(IAi01Element e, int id) { object v; return e.Get(id, out v) == 0 ? v : null; }
+  // What is under the spot: "secret" (a password box, or something in one), "plain", or
+  // "unsure". A browser builds its answer only when first asked and says "a pane" until then
+  // (86 ms measured in Edge), so a pane is asked again for a while. Still a pane: fine in an
+  // ordinary program, unsure in a Chromium one.
+  static string Under(int x, int y, int own) {
+    if (uia == null || walker == null) return "unsure";
+    var at = new Ai01Point(); at.X = x; at.Y = y;
+    string answer = "unsure";
+    for (int since = Environment.TickCount; ; Thread.Sleep(50)) {
+      try {
+        IAi01Element e;
+        if (uia.ElementFromPoint(at, out e) != 0 || e == null) answer = "unsure";
+        else {
+          object type = Get(e, 30003), pid = Get(e, 30002), secret = Get(e, 30019);
+          if (!(type is int) || !(pid is int) || !(secret is bool) || (int)pid == own) answer = "unsure";
+          else {
+            IAi01Element up = e;
+            for (int i = 0; i < 4 && up != null; i++) {
+              if (true.Equals(Get(up, 30019))) return "secret";
+              IAi01Element next; if (walker.Parent(up, out next) != 0) break; up = next;
+            }
+            if ((int)type != 50033) return "plain";
+            bool chromium = "Chrome".Equals(Get(e, 30024)) || ("" + Get(e, 30012)).StartsWith("Chrome_");
+            answer = chromium ? "unsure" : "plain";
+          }
+        }
+      } catch { answer = "unsure"; }
+      if (Environment.TickCount - since > 1500) return answer;
+    }
   }
 
   // line: the window, its left, top, width and height, the spot's x and y, Ai-01's process id
@@ -75,6 +123,9 @@ public static class Ai01Click {
     IntPtr h = new IntPtr(long.Parse(a[0]));
     var n = new int[8]; for (int i = 1; i < 8; i++) n[i] = int.Parse(a[i]);
     var at = new POINT(); at.X = n[5]; at.Y = n[6];
+    // asked first, since it can take a while: every check below is then made right before the click
+    bool onTop = Top(at) == h;
+    string under = onTop ? Under(at.X, at.Y, n[7]) : "unsure";
     for (int i = 0; Held(); i++) { if (i == 20) return "busy"; Thread.Sleep(25); }
 
     uint pid; GetWindowThreadProcessId(h, out pid); if (pid == 0) return "moved";
@@ -91,7 +142,8 @@ public static class Ai01Click {
     if (at.X < r.L || at.Y < r.T || at.X >= r.R || at.Y >= r.B) return "outside";
     IntPtr front = GetForegroundWindow(); uint frontPid; GetWindowThreadProcessId(front, out frontPid);
     if (front != h && frontPid != (uint)n[7]) return "moved"; // Ai-01's own text box may be in front
-    if (GetAncestor(WindowFromPoint(at), 2) != h) return "moved"; // something else is on top there
+    if (!onTop || Top(at) != h) return "moved"; // something else is, or was, on top there
+    if (under != "plain") return under;
 
     POINT was; if (!GetCursorPos(out was)) return "failed";
     bool swapped = GetSystemMetrics(23) != 0; // left-handed: the main button is the right one
@@ -106,6 +158,7 @@ public static class Ai01Click {
   }
 }
 "@
+[Ai01Click]::Ready()
 [Console]::Out.WriteLine('#ready')
 $line = [Console]::In.ReadLine()
 if ($line) {
@@ -115,7 +168,7 @@ if ($line) {
 `;
 
 // What the child may answer. 'clicked': Windows took both the down and the up.
-const WORDS = ['clicked', 'busy', 'desk', 'admin', 'moved', 'outside', 'failed'];
+const WORDS = ['clicked', 'busy', 'desk', 'admin', 'moved', 'outside', 'secret', 'unsure', 'failed'];
 
 // paths: the app's program, under each name it has. last() runs when the child is ready, so
 // right before the click: it gives { hwnd, bounds, at, pid } (physical pixels) to go on, or
