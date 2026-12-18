@@ -3,7 +3,7 @@
 Notable changes to Ai-01. Each release has full notes in
 [docs/release-notes](docs/release-notes).
 
-## Unreleased
+## 0.15.0 (2026-12-18)
 
 - **Sign in with ChatGPT** (S34): use OpenAI on your ChatGPT plan, without an API key. In
   Brain settings pick OpenAI, then Sign in with ChatGPT; you sign in in your own browser.
