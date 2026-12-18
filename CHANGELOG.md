@@ -5,6 +5,13 @@ Notable changes to Ai-01. Each release has full notes in
 
 ## Unreleased
 
+- **Sign in with ChatGPT** (S34): use OpenAI on your ChatGPT plan, without an API key. In
+  Brain settings pick OpenAI, then Sign in with ChatGPT; you sign in in your own browser.
+  The API key stays as the other choice, and Ai-01 never switches to it by itself. At the
+  plan's limit, or when the sign-in runs out, it says so and stops thinking on its own
+  until you click it.
+- Brain settings and Check my setup say when an Anthropic login was found on this computer
+  and will be used for Claude, and that it bills the API account.
 - **Show Ai-01 the window in front** (S30): `/screen` or "look at this", with a question if
   you like. Off until you tick **See the screen** in the tray. Ai-01 shows you the picture
   and the app's name first, and sends it only on your yes (Enter, Send, "send it") within

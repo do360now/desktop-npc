@@ -8,6 +8,8 @@
 //   brain,              src/brain.js (or a stand-in)
 //   label,              the provider's display name
 //   needsKey,           does the provider need an API key?
+//   chatgpt,            signed in on the ChatGPT plan (S34): { signedIn, plan }; undefined on an API key
+//   claudeLogin(),      async → which login the Anthropic SDK finds without a saved key, or ''
 //   camera,             is "See (camera)" on?
 //   platform,           process.platform
 //   voiceCount(),       async → number of speech voices, or null
@@ -42,6 +44,13 @@ async function checkReachable(ctx) {
   const { rt } = ctx;
   const label = 'Brain reachable';
   if (rt.kind === 'claude') return { r: result('reachable', label, 'skip', 'Anthropic Claude is checked by the test reply.'), models: null };
+  if (rt.kind === 'chatgpt') {
+    if (!ctx.chatgpt?.signedIn || !ctx.chatgpt.plan) return { r: result('reachable', label, 'skip', 'Checked once you are signed in to ChatGPT.'), models: null };
+    const models = await ctx.brain.listModels(rt);
+    return models.length
+      ? { r: result('reachable', label, 'ok', `OpenAI answers on your ChatGPT plan (${models.length} model${models.length === 1 ? '' : 's'}).`), models }
+      : { r: result('reachable', label, 'warn', "OpenAI didn't list the models of your ChatGPT plan.", 'The test reply below shows whether it can still answer.'), models: null };
+  }
   const url = showUrl(rt.baseUrl);
   try {
     if (rt.kind === 'ollama') {
@@ -93,10 +102,17 @@ async function checkModel(ctx, reachable) {
   return { r: result('model', label, 'fail', `${ctx.label} doesn't list ${rt.model}.`, 'Open Brain settings, press Find models and pick one of them.'), capabilities: null };
 }
 
-function checkKey(ctx) {
+async function checkKey(ctx) {
   const { rt } = ctx;
+  if (rt.kind === 'chatgpt') { // never who is signed in: the report gets pasted around
+    const s = ctx.chatgpt || {};
+    if (s.signedIn && s.plan) return result('key', 'ChatGPT sign-in', 'ok', 'Signed in; Ai-01 uses your ChatGPT plan, not an API key.');
+    return result('key', 'ChatGPT sign-in', 'fail', s.signedIn ? 'Signed in, but without permission to use the plan.' : 'Not signed in to ChatGPT.', 'Open Brain settings and press Sign in with ChatGPT, or choose an API key there.');
+  }
   const label = 'API key';
   if (rt.kind === 'claude' && !rt.apiKey) {
+    const found = ctx.claudeLogin ? await ctx.claudeLogin() : '';
+    if (CLAUDE_LOGIN[found]) return result('key', label, 'ok', `No key saved, but ${CLAUDE_LOGIN[found]} was found on this computer. It bills that Anthropic API account.`);
     return result('key', label, 'warn', 'No key saved for Anthropic Claude; Ai-01 falls back to ANTHROPIC_API_KEY or an ant sign-in.', 'If the test reply fails, open Brain settings and paste your Anthropic key.');
   }
   if (!ctx.needsKey && rt.kind !== 'claude') return result('key', label, 'skip', `${ctx.label} doesn't need one.`);
@@ -120,8 +136,17 @@ async function checkReply(ctx, before) {
   }
 }
 
+const CLAUDE_LOGIN = {
+  key: 'ANTHROPIC_API_KEY',
+  token: 'ANTHROPIC_AUTH_TOKEN',
+  login: 'an ant sign-in',
+  federation: 'an Anthropic workload identity',
+};
+
 const REPLY_FIX = {
   auth: 'Open Brain settings and paste a valid API key.',
+  login: 'Open Brain settings and sign in with ChatGPT again, or choose an API key there.',
+  limit: 'See https://chatgpt.com/settings/usage, wait, or choose another brain.',
   model: 'Open Brain settings and pick a model this provider offers.',
   rate: 'The provider is limiting requests: wait a little, or check your plan and credit.',
   unreachable: 'Check that the brain is running and the address in Brain settings is right.',
@@ -149,7 +174,7 @@ function checkVision(ctx, capabilities) {
 async function brainChecks(ctx) {
   const reachable = await checkReachable(ctx);
   const model = await checkModel(ctx, reachable);
-  const key = checkKey(ctx);
+  const key = await checkKey(ctx);
   const reply = await checkReply(ctx, [reachable.r, model.r, key]);
   return { results: [reachable.r, model.r, key, reply], capabilities: model.capabilities };
 }

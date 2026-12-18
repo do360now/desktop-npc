@@ -4,11 +4,12 @@
 // see, what the camera sees. The model answers with speech plus body actions,
 // and says when it wants to be woken next.
 //
-// Three kinds of brain are supported:
+// Four kinds of brain are supported:
 //   ollama - a local model served by Ollama (the default)
 //   compat - anything that speaks the OpenAI chat-completions API: local
 //            servers (llama.cpp, LM Studio) and cloud providers (OpenAI,
 //            Google Gemini, xAI Grok, OpenRouter)
+//   chatgpt - OpenAI's Responses API on the user's own ChatGPT plan, signed in (S34)
 //   claude - Anthropic's API, through its own SDK
 const Anthropic = require('@anthropic-ai/sdk');
 const { ACTION_TYPES, MOODS, LIMITS, parseReply } = require('./reply.js');
@@ -16,6 +17,7 @@ const When = require('./core/when.js');
 const Email = require('./core/email.js');
 const { REASON_TEXT } = require('./core/presence.js');
 const { usageFrom } = require('./core/activity.js');
+const SignIn = require('./core/signin.js');
 
 // Review the reply fixtures when changing SYSTEM, JSON_HINT, REPLY_SCHEMA or describe().
 const PROMPT_VERSION = 14; // 14: S30 one picture of the front window (/screen); 13: rsi-ai01 fixes: code field, goodbye leaves, no example name in remember, call silence also on back; 12: S26 you cannot open things yourself; 11: S22 post action, room on every action (10: S21 [hub] events; 9: S19 app context in the note; 8: S18 remind action)
@@ -129,7 +131,8 @@ let hidden = { count: 0, first: 0, last: 0 };
 let epoch = 0;
 
 // A failure Ai-01 can say out loud. code says what kind, for the renderer's backoff:
-// auth, model, rate, unreachable, timeout, server, scrambled or refusal.
+// auth, login (the ChatGPT sign-in), limit (its plan is used up), model, rate, unreachable,
+// timeout, server, scrambled or refusal.
 // retryAfter: seconds the provider asked us to wait (rate limits), when it said.
 class BrainError extends Error {
   constructor(message, code = 'server', retryAfter = undefined) {
@@ -265,6 +268,123 @@ async function askCompat(rt, text, image, past, signal, opts = {}) {
   return { text: said, usage: usageFrom('compat', json), image: Boolean(image && rt.vision) };
 }
 
+// ---- OpenAI on the user's ChatGPT plan (S34) ----
+// The Responses API, used only when signed in. rt.token() gives an access token; it goes to
+// api.openai.com and nowhere else, whatever address is saved for the API key. There is no
+// falling back to that key: it would cost the user money they didn't ask to spend.
+// Nothing the server says is repeated or logged beyond its status and error code.
+const planModelsWithoutSchema = new Set(); // models that refused schema-checked JSON
+const safeCode = (code) => (/^[a-z0-9_.-]{1,60}$/i.test(String(code ?? '')) ? String(code) : '');
+
+function planError(status, error, rt, retryAfter) {
+  const code = safeCode(error?.code);
+  const about = safeCode(error?.param);
+  console.error('[brain] chatgpt', status || 'stream', code || '-', about || '-');
+  if (code === 'subscription_sharing_usage_limit_exceeded') return new BrainError(SignIn.SAY.limit, 'limit');
+  if (code === 'subscription_sharing_invalid_user' || status === 401) return new BrainError(SignIn.SAY.login, 'login');
+  if (code === 'subscription_sharing_user_not_eligible' || /^chatpass_v2_/.test(code) || status === 403) return new BrainError(SignIn.SAY.refused, 'login');
+  if (about === 'model' || code === 'model_not_found' || status === 404) {
+    return new BrainError(`ChatGPT doesn't offer me the model ${rt.model}. Press Find models in Brain settings and pick another.`, 'model');
+  }
+  if (status === 429 || code === 'rate_limit_exceeded') return new BrainError('ChatGPT asks me to slow down. Give me a moment and ask again.', 'rate', retryAfter);
+  return new BrainError("ChatGPT answered with an error. I'll try again later.", 'server');
+}
+
+async function planToken(rt, refused) {
+  try {
+    return await rt.token(refused ? { refused } : {});
+  } catch (error) {
+    const code = { unreachable: 'unreachable', server: 'server' }[error?.code] || 'login';
+    throw new BrainError(error instanceof SignIn.SignInError ? error.message : SignIn.SAY.server, code);
+  }
+}
+
+// The events of a streamed answer, one parsed object at a time.
+async function* serverEvents(stream) {
+  const decoder = new TextDecoder();
+  let buffer = '';
+  const read = function* (block) {
+    const data = block.split(/\r\n|\n|\r/).filter((l) => l.startsWith('data:')).map((l) => l.slice(5).trimStart()).join('\n');
+    if (!data || data === '[DONE]') return;
+    try { yield JSON.parse(data); } catch { /* not for us */ }
+  };
+  for await (const chunk of stream) {
+    buffer += decoder.decode(chunk, { stream: true });
+    for (let m; (m = /\r\n\r\n|\n\n|\r\r/.exec(buffer));) {
+      const block = buffer.slice(0, m.index);
+      buffer = buffer.slice(m.index + m[0].length);
+      yield* read(block);
+    }
+  }
+  yield* read(buffer);
+}
+
+// Reads the stream to its end: { text, response }. Only response.completed is an answer.
+async function readAnswer(res, rt) {
+  const pieces = new Map(); // text as it came, per message: a model may send a remark before its answer
+  for await (const e of serverEvents(res.body)) {
+    if (e.type === 'response.output_text.delta') pieces.set(e.output_index, (pieces.get(e.output_index) || '') + String(e.delta ?? ''));
+    else if (e.type === 'response.completed') {
+      const messages = (e.response?.output || []).filter((o) => o.type === 'message');
+      const parts = messages.at(-1)?.content || [];
+      const text = parts.filter((p) => p.type === 'output_text').map((p) => p.text).join('');
+      if (!text && parts.some((p) => p.type === 'refusal')) throw new BrainError("That's one I have to pass on. Ask me something else?", 'refusal');
+      return { text: text || [...pieces.values()].at(-1) || '', response: e.response };
+    } else if (e.type === 'response.failed') throw planError(0, e.response?.error, rt);
+    else if (e.type === 'error') throw planError(0, e.error || e, rt);
+    else if (e.type === 'response.incomplete') throw new BrainError('I lost my train of thought halfway. Ask me again?', 'scrambled');
+  }
+  throw new BrainError('ChatGPT stopped halfway through its answer.', 'server');
+}
+
+async function askChatGPT(rt, text, image, past, signal, opts = {}) {
+  if (!rt.model) throw new BrainError('No model is chosen for this brain yet. Open Brain settings from my tray icon.', 'model');
+  const sent = Boolean(image && rt.vision);
+  const request = {
+    model: rt.model,
+    instructions: (opts.system || systemPrompt()) + (opts.hint || JSON_HINT),
+    input: [...past.map((m) => ({ type: 'message', role: m.role, content: m.content })), {
+      type: 'message', role: 'user',
+      content: sent ? [{ type: 'input_text', text }, { type: 'input_image', image_url: `data:image/jpeg;base64,${image}` }] : text,
+    }],
+    store: false, // both required for plan use
+    stream: true,
+  };
+  const schema = { format: { type: 'json_schema', name: opts.name || 'ai01_reply', strict: true, schema: opts.schema || REPLY_SCHEMA } };
+  let withSchema = !planModelsWithoutSchema.has(rt.model);
+  let renewed = false;
+  let token = await planToken(rt);
+  for (;;) {
+    let res;
+    try {
+      res = await postJson(`${SignIn.API}/responses`, withSchema ? { ...request, text: schema } : request, { Authorization: `Bearer ${token}` }, signal);
+      if (res.ok) {
+        const got = await readAnswer(res, rt);
+        return { text: got.text, usage: usageFrom('compat', got.response), image: sent };
+      }
+    } catch (error) {
+      if (error instanceof BrainError) throw error;
+      // not unreachable(): it logs the error itself, which can quote a header
+      if (!signal?.aborted) console.error('[brain] chatgpt', error?.name === 'TimeoutError' ? 'timeout' : 'connection failed');
+      throw error?.name === 'TimeoutError' ? new BrainError('ChatGPT took too long to answer.', 'timeout') : new BrainError("I can't reach ChatGPT.", 'unreachable');
+    }
+    const error = (await res.json().catch(() => null))?.error;
+    if (res.status === 401 && !renewed) { // refused before its time: one renewal, then it is over
+      renewed = true;
+      token = await planToken(rt, token);
+      continue;
+    }
+    // OpenAI's pages don't say whether plan use takes a schema; without one JSON_HINT has to do.
+    const param = safeCode(error?.param);
+    if (withSchema && res.status === 400 && (!param || /^text\b/.test(param))) {
+      withSchema = false;
+      if (param) planModelsWithoutSchema.add(rt.model);
+      continue;
+    }
+    throw planError(res.status, error, rt, parseRetryAfter(res.headers.get('retry-after')));
+  }
+}
+
 // ---- Claude ----
 // With no saved key the SDK falls back to its own credential lookup
 // (ANTHROPIC_API_KEY, ANTHROPIC_AUTH_TOKEN, `ant auth login`).
@@ -308,7 +428,7 @@ async function askClaude(rt, text, image, past, signal, opts = {}) {
   return { text: response.content.filter((b) => b.type === 'text').map((b) => b.text).join(''), usage: usageFrom('claude', response), image: Boolean(image) };
 }
 
-const ASK = { ollama: askOllama, compat: askCompat, claude: askClaude };
+const ASK = { ollama: askOllama, compat: askCompat, chatgpt: askChatGPT, claude: askClaude };
 
 // The user's locale for the clock in the note (main.js sets the system's); undefined: Intl's default.
 let clockLocale;
@@ -585,11 +705,11 @@ async function draft(request, rt, signal = undefined) {
   return { ok: true, subject: checked.subject, body: checked.body, usage };
 }
 
-// Can this brain look at pictures? Claude can; an OpenAI-style server when its settings
+// Can this brain look at pictures? Claude can; OpenAI and OpenAI-style servers when the settings
 // say so; an Ollama model when it reports the vision capability.
 async function canSee(rt) {
   if (rt.kind === 'claude') return true;
-  if (rt.kind === 'compat') return Boolean(rt.vision);
+  if (rt.kind === 'compat' || rt.kind === 'chatgpt') return Boolean(rt.vision);
   try {
     return (await ollamaCapabilities(trimUrl(rt.baseUrl), rt.model)).includes('vision');
   } catch {
@@ -604,6 +724,10 @@ async function listModels(rt) {
     if (rt.kind === 'ollama') {
       const res = await fetch(`${trimUrl(rt.baseUrl)}/api/tags`, { signal: AbortSignal.timeout(4000) });
       return (await res.json()).models.map((m) => m.name);
+    }
+    if (rt.kind === 'chatgpt') { // the models this account's plan offers
+      const res = await fetch(`${SignIn.API}/models`, { headers: { Authorization: `Bearer ${await rt.token()}` }, signal: AbortSignal.timeout(8000) });
+      return (await res.json()).models.filter((m) => m.visibility === 'list').map((m) => String(m.slug));
     }
     const res = await fetch(`${trimUrl(rt.baseUrl)}/models`, {
       headers: rt.apiKey ? { Authorization: `Bearer ${rt.apiKey}` } : {},

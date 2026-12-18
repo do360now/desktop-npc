@@ -48,6 +48,9 @@ contextBridge.exposeInMainWorld('npc', {
   brainSave: (form) => ipcRenderer.invoke('brain:save', form),
   brainSaveIdle: (form) => ipcRenderer.invoke('brain:save-idle', form),
   brainTestIdle: (form) => ipcRenderer.invoke('brain:test-idle', form),
+  chatgptSignIn: (form) => ipcRenderer.invoke('chatgpt:sign-in', form),
+  chatgptCancel: () => ipcRenderer.send('chatgpt:cancel'),
+  chatgptSignOut: () => ipcRenderer.invoke('chatgpt:sign-out'),
   // Voice settings window
   voiceGet: () => ipcRenderer.invoke('voice:get'),
   voiceSave: (form) => ipcRenderer.invoke('voice:save', form),

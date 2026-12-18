@@ -70,11 +70,21 @@ To use something else, open the tray menu and choose **Brain**:
 | --- | --- |
 | Any other Ollama model | Pull it with `ollama pull`, then pick it from the Brain menu. Bigger GPUs can run bigger models. |
 | llama.cpp, LM Studio, or another local server that speaks the OpenAI API | Its address, in Brain settings |
-| OpenAI, Google Gemini, xAI Grok, OpenRouter | Your own API key, in Brain settings |
-| Anthropic Claude | Your own API key, in Brain settings |
+| OpenAI | Your ChatGPT plan (**Sign in with ChatGPT**; OpenAI names Plus and Pro) or your own API key, in Brain settings |
+| Google Gemini, xAI Grok, OpenRouter | Your own API key, in Brain settings |
+| Anthropic Claude | Your own API key, in Brain settings. With no key saved, Ai-01 uses an `ANTHROPIC_API_KEY` or an `ant auth login` on your computer; Brain settings says when it found one. That bills the Anthropic API account, not a Claude.ai plan |
 
 Brain settings can fetch the list of models a provider offers, and has a Test button
 to try a brain before switching to it.
+
+**Sign in with ChatGPT.** Pick OpenAI in Brain settings, choose **Sign in with ChatGPT**
+and press the button. You sign in in your own browser, so Ai-01 never sees your password.
+Then press Find models, pick one, and **Save and use**. Everything Ai-01 asks counts
+towards your plan's limits, its idle moments included (the next paragraph helps with
+that); [chatgpt.com/settings/usage](https://chatgpt.com/settings/usage) shows your usage.
+At the limit, or when the sign-in runs out, Ai-01 says so and stops thinking on its own
+until you click it. It never switches to a saved API key by itself. **Sign out** deletes
+the sign-in here and asks OpenAI to end it.
 
 **A second, smaller brain for idle moments.** Most of Ai-01's requests are its own quiet
 "what now?" moments, not answers to you. Under **Brain for idle moments** in Brain
@@ -198,8 +208,8 @@ is worse than none.
 - A `/look` or `/screen` picture or `/clip` text is used for that one question. Ai-01 keeps only a
   note that you shared something (for a window, the app's name), not the picture or the text. Camera pictures are
   never kept.
-- With a cloud provider, every decision Ai-01 makes is a paid request, including the
-  ones it makes on its own. Untick **Alive** to stop those, or give it a local brain for
+- With a cloud provider, every decision Ai-01 makes is a paid request (or, signed in with
+  ChatGPT, counts towards your plan), including the ones it makes on its own. Untick **Alive** to stop those, or give it a local brain for
   idle moments in Brain settings, so only what you say goes to the cloud. **Activity...**
   shows how many requests it made and the tokens they used.
 - Ai-01 pauses its own thinking while you're away: when the screen is locked, the
@@ -273,7 +283,13 @@ is worse than none.
   setup report, the activity panel, the log (which has the name only) or the
   conversation export. The path is shown on your own screen: in the Desk window and in
   the bubble that asks. The brain is told only that it cannot open things itself.
-- API keys and the hub token are stored encrypted for your user account on your computer.
+- API keys, the ChatGPT sign-in and the hub token are stored encrypted for your user account on your computer.
+- Signed in with ChatGPT, OpenAI is a cloud provider like any other: your conversation goes
+  to `api.openai.com`. Ai-01 also contacts `auth.openai.com` to sign in, to renew the
+  sign-in about once an hour while it is used, and to sign out. During a sign-in it listens
+  on `127.0.0.1` for your browser's answer, for five minutes at most. OpenAI is given the
+  name Ai-01 and a random number for this computer. The sign-in never appears in the log,
+  the setup report or an export; your email address shows only in Brain settings.
 
 ## Build from source
 

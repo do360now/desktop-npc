@@ -26,6 +26,8 @@
     #status.bad, #idleStatus.bad { color: #ff9a8a; }
     h2 { margin: 18px 0 4px; padding-top: 14px; border-top: 1px solid #3a3358; font-size: 15px; color: #ffd24a; }
     .warn { margin-top: 10px; color: #ffcf7a; }
+    #chatgptBlock { margin-top: 12px; }
+    #chatgptBlock .row { margin-top: 8px; flex-wrap: wrap; }
     [hidden] { display: none !important; }
   </style>
 </head>
@@ -36,8 +38,26 @@
   <label for="provider">Provider</label>
   <select id="provider"></select>
 
+  <div id="authBlock" hidden>
+    <label>How to connect</label>
+    <label class="check"><input type="radio" name="auth" value="chatgpt"> Sign in with ChatGPT: uses your ChatGPT plan (Plus or Pro)</label>
+    <label class="check"><input type="radio" name="auth" value="key"> API key: billed to your OpenAI API account</label>
+    <div id="chatgptBlock">
+      <div id="who"></div>
+      <div class="row">
+        <button id="signIn">Sign in with ChatGPT</button>
+        <button id="signInOther" class="plain">Use another account</button>
+        <button id="signInCancel" class="plain">Cancel sign-in</button>
+        <button id="signOut" class="plain">Sign out</button>
+      </div>
+      <p class="warn">Your conversation goes to OpenAI, and camera frames if the camera is on. Ai-01's idle moments count towards your plan's limit too. It never switches to a saved API key by itself.</p>
+    </div>
+  </div>
+
+  <div id="urlBlock">
   <label for="baseUrl">Address <small id="urlNote"></small></label>
   <input id="baseUrl" type="text" spellcheck="false" autocomplete="off">
+  </div>
 
   <label for="model">Model</label>
   <div class="inline">
@@ -50,6 +70,7 @@
   <div id="keyBlock">
     <label for="key">API key <small id="keyNote"></small></label>
     <input id="key" type="password" spellcheck="false" autocomplete="off">
+    <div id="claudeLogin" class="warn" hidden></div>
   </div>
 
   <label class="check" id="visionBlock"><input id="vision" type="checkbox"> This model can see images (send it camera frames)</label>
@@ -62,7 +83,7 @@
   <div id="status"></div>
 
   <h2>Brain for idle moments</h2>
-  <p>Quiet ticks and welcome-backs can go to a smaller, cheaper brain; what you type or say always goes to the main one. Both share one conversation. The address and key saved for that provider above are used.</p>
+  <p>Quiet ticks and welcome-backs can go to a smaller, cheaper brain; what you type or say always goes to the main one. Both share one conversation. The address and key, or the ChatGPT sign-in, saved for that provider above are used.</p>
 
   <label for="idleProvider">Idle brain</label>
   <select id="idleProvider"></select>

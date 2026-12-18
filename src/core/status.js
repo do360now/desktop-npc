@@ -16,6 +16,8 @@
 
   const TROUBLE = {
     auth: 'key not accepted',
+    login: 'ChatGPT sign-in needed',
+    limit: 'ChatGPT plan limit reached',
     model: 'model not found',
     unreachable: 'not responding',
     rate: 'rate limited',

@@ -36,6 +36,8 @@ const Mail = require('./mail.js');
 const Email = require('./core/email.js');
 const Drafts = require('./core/drafts.js');
 const Quiet = require('./core/quiet.js');
+const { createChatGPT } = require('./chatgpt.js');
+const ClaudeLogin = require('./claude-login.js');
 
 const HOTKEY_SUMMON = 'Control+Alt+N';
 const HOTKEY_TALK = 'Control+Alt+T';
@@ -89,6 +91,8 @@ function providerCfg(id) {
     baseUrl: saved.baseUrl || preset.baseUrl,
     model: preset.fixedModel ? preset.model : saved.model || preset.model || '',
     vision: Boolean(saved.vision),
+    // OpenAI only (S34): an API key, or the user's ChatGPT plan
+    ...(id === 'openai' ? { auth: saved.auth === 'chatgpt' ? 'chatgpt' : 'key' } : {}),
   };
 }
 
@@ -144,6 +148,16 @@ function saveKey(id, key) {
   fs.writeFileSync(keyFile(), safeStorage.encryptString(JSON.stringify(keys)));
 }
 
+// Sign in with ChatGPT (S34). The tokens live with the API keys and are never handed to a
+// page: only chatgpt.status() is.
+const chatgpt = createChatGPT({
+  load: () => loadKeys().chatgpt || null,
+  save: (account) => saveKey('chatgpt', account),
+  open: (url) => shell.openExternal(url),
+});
+// The provider's name in menus and windows, saying when it runs on the ChatGPT plan.
+const brainLabel = (id) => brain.PRESETS[id].label + (providerCfg(id).auth === 'chatgpt' ? ' (ChatGPT plan)' : '');
+
 // Everything brain.js needs to talk to one provider. who: a provider id, or a role:
 // 'main' (the active brain) or 'idle' (the idle brain, or the main one when it's "same").
 // The idle brain uses its provider's saved address and key; only the model can differ.
@@ -154,11 +168,13 @@ function runtime(who = 'main', override = {}) {
     id = role.id;
     if (role.model && !brain.PRESETS[id].fixedModel) override = { model: role.model, ...override };
   }
-  return { id, kind: brain.PRESETS[id].kind, ...providerCfg(id), apiKey: loadKeys()[id] || null, ...override };
+  const rt = { id, kind: brain.PRESETS[id].kind, ...providerCfg(id), apiKey: loadKeys()[id] || null, ...override };
+  // On the plan the key is not even handed over, so nothing can fall back to it.
+  return rt.auth === 'chatgpt' ? { ...rt, kind: 'chatgpt', baseUrl: brain.PRESETS[id].baseUrl, apiKey: null, token: chatgpt.token } : rt;
 }
 
 // Two runtimes that would send the same request to the same place.
-const sameBrain = (a, b) => a.id === b.id && a.model === b.model && a.baseUrl === b.baseUrl;
+const sameBrain = (a, b) => a.id === b.id && a.kind === b.kind && a.model === b.model && a.baseUrl === b.baseUrl;
 
 // Load the local models now: the main brain, and the idle one when it's a different one.
 function warmUpBrains() {
@@ -436,7 +452,7 @@ function openSettings() {
     webPreferences: { preload: path.join(__dirname, 'preload.js') },
   });
   settingsWin.loadFile(path.join(__dirname, 'renderer', 'settings.html'));
-  settingsWin.on('closed', () => { settingsWin = null; });
+  settingsWin.on('closed', () => { settingsWin = null; chatgpt.cancel(); });
 }
 
 function openVoice() {
@@ -724,7 +740,9 @@ function doctorCtx(rt = runtime()) {
   const preset = brain.PRESETS[rt.id];
   const osChecks = process.platform === 'win32' || MAC;
   return {
-    rt, brain, label: Where.label(preset.label, rt.id, rt.model), needsKey: preset.needsKey,
+    rt, brain, label: Where.label(brainLabel(rt.id), rt.id, rt.model), needsKey: preset.needsKey,
+    chatgpt: rt.kind === 'chatgpt' ? chatgpt.status() : undefined,
+    claudeLogin: () => ClaudeLogin.find(),
     camera: prefs.camera, platform: process.platform,
     voiceCount,
     speechProbe: osChecks ? speechProbe : undefined,
@@ -915,7 +933,7 @@ function brainMenu() {
   const others = Object.keys(P).filter((id) => id !== 'ollama' && providerCfg(id).model);
   const active = providerCfg(brainCfg.active);
   return {
-    label: `Brain: ${active.model || P[brainCfg.active].label} · Idle: ${idleLabel()}`,
+    label: `Brain: ${active.model || brainLabel(brainCfg.active)} · Idle: ${idleLabel()}`,
     submenu: [
       ...local.map((name) => ({
         label: `${Where.isCloudModel(name) ? 'Cloud' : 'Local'} (Ollama): ${name}`, type: 'radio',
@@ -923,7 +941,7 @@ function brainMenu() {
         click: () => useBrain('ollama', { model: name }),
       })),
       ...others.map((id) => ({
-        label: `${P[id].label}: ${providerCfg(id).model}`, type: 'radio',
+        label: `${brainLabel(id)}: ${providerCfg(id).model}`, type: 'radio',
         checked: brainCfg.active === id,
         click: () => useBrain(id),
       })),
@@ -1280,13 +1298,28 @@ ipcMain.handle('voice:install-cancel', () => getKokoro().cancelInstall());
 ipcMain.handle('voice:remove', () => { getKokoro().remove(); return engineStatus(); });
 
 // ---- Brain settings window ----
-ipcMain.handle('brain:get', () => {
+ipcMain.handle('brain:get', async () => {
   const keys = loadKeys();
   const providers = {};
   for (const [id, preset] of Object.entries(brain.PRESETS)) {
     providers[id] = { ...preset, ...providerCfg(id), hasKey: Boolean(keys[id]) };
   }
-  return { active: brainCfg.active, idle: brainCfg.idle, providers };
+  return { active: brainCfg.active, idle: brainCfg.idle, providers, chatgpt: chatgpt.status(), claudeLogin: await ClaudeLogin.find() };
+});
+
+// Sign in with ChatGPT (S34), from the Brain settings window only.
+const fromSettingsWin = (e) => Boolean(settingsWin) && e.sender === settingsWin.webContents;
+ipcMain.handle('chatgpt:sign-in', async (e, form) => {
+  if (!fromSettingsWin(e)) return { ok: false, say: '' };
+  if (!safeStorage.isEncryptionAvailable()) return { ok: false, say: "The sign-in can't be stored encrypted on this computer." };
+  const result = await chatgpt.signIn({ another: Boolean(form?.another) });
+  if (result.ok) send('retry'); // it may be what the brain was missing
+  return result;
+});
+ipcMain.on('chatgpt:cancel', (e) => { if (fromSettingsWin(e)) chatgpt.cancel(); });
+ipcMain.handle('chatgpt:sign-out', async (e) => {
+  if (!fromSettingsWin(e)) return { ok: false };
+  try { return { ok: true, ...(await chatgpt.signOut()) }; } catch { return { ok: false }; }
 });
 
 // Brain for idle moments. form: { same: true } or { id, model }.
@@ -1321,18 +1354,19 @@ ipcMain.handle('activity:get', () => {
     totals: activity.totals(),
     presence: presence.state,
     brains: {
-      main: `${Where.label(brain.PRESETS[main.id].label, main.id, main.model)}: ${main.model || '(no model)'}`,
-      idle: brainCfg.idle ? `${Where.label(brain.PRESETS[idle.id].label, idle.id, idle.model)}: ${idle.model || '(no model)'}` : 'same as the main brain',
+      main: `${Where.label(brainLabel(main.id), main.id, main.model)}: ${main.model || '(no model)'}`,
+      idle: brainCfg.idle ? `${Where.label(brainLabel(idle.id), idle.id, idle.model)}: ${idle.model || '(no model)'}` : 'same as the main brain',
     },
   };
 });
 
-// form: { id, baseUrl, model, vision, key } - key undefined means "keep the saved one"
+// form: { id, baseUrl, model, vision, key, auth } - auth (OpenAI): 'chatgpt' or 'key'; undefined: the saved one; key undefined means "keep the saved one"
 const fromForm = (form) => runtime(form.id, {
   baseUrl: String(form.baseUrl || '').trim() || brain.PRESETS[form.id].baseUrl,
   model: brain.PRESETS[form.id].fixedModel ? brain.PRESETS[form.id].model : String(form.model || '').trim(),
   vision: Boolean(form.vision),
   ...(form.key ? { apiKey: String(form.key).trim() } : {}),
+  ...(form.id === 'openai' && form.auth ? { auth: form.auth === 'chatgpt' ? 'chatgpt' : 'key' } : {}),
 });
 
 ipcMain.handle('brain:models', (_e, form) => brain.listModels(fromForm(form)));
@@ -1350,7 +1384,8 @@ ipcMain.handle('brain:save', (_e, form) => {
       send('retry'); // a new key may be what the brain was missing
       return { ok: true };
     }
-    useBrain(form.id, { baseUrl: rt.baseUrl, model: rt.model, vision: rt.vision });
+    // on the ChatGPT plan the address is fixed: the one saved for the key stays as it was
+    useBrain(form.id, { ...(rt.kind === 'chatgpt' ? {} : { baseUrl: rt.baseUrl }), model: rt.model, vision: rt.vision, ...(rt.auth ? { auth: rt.auth } : {}) });
     if (form.id === 'ollama') refreshOllamaModels();
     return { ok: true };
   } catch (error) {
