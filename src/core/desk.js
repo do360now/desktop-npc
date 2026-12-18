@@ -48,18 +48,25 @@
   // "post it" belongs to a post offer and "open it" to an open offer; a plain yes or no
   // answers whichever is showing. which: 'post' | 'open' | 'contact' (E1: saving, renaming
   // or removing an email contact). Returns 'yes', 'no' or null. "send it" answers none of
-  // them (E1): it is an email's word.
+  // them (E1): it is an email's word. 'screen' (S30: a picture of the front window) is the
+  // one exception: there "send it" is the yes, and "send the email" still is not.
   const POST_ONLY = /^(?:post|post it)(?:,? please)?[.!]*$|^(?:don't post(?: it)?|don't send(?: it)?)[.!]*$/i;
   const OPEN_YES = /^open it(?:,? please)?[.!]*$/i;
   const OPEN_NO = /^don't open(?: it)?[.!]*$/i;
+  const SCREEN_YES = /^send(?: it)?(?:,? please)?[.!]*$/i;
+  const SCREEN_NO = /^don't send(?: it)?[.!]*$/i;
   function answer(text, which) {
     const t = String(text || '').trim();
+    if (which === 'screen') {
+      if (SCREEN_YES.test(t)) return 'yes';
+      if (SCREEN_NO.test(t)) return 'no';
+    }
     if (Courier.isSendWord(t)) return null;
     if (which === 'open') {
       if (OPEN_YES.test(t)) return 'yes';
       if (OPEN_NO.test(t)) return 'no';
       if (POST_ONLY.test(t)) return null;
-    } else if (which === 'contact' || which === 'private') { // rsi-ai01: a plain yes or no keeps or drops a private note
+    } else if (which === 'contact' || which === 'private' || which === 'screen') { // rsi-ai01: a plain yes or no keeps or drops a private note
       if (POST_ONLY.test(t) || OPEN_YES.test(t) || OPEN_NO.test(t)) return null;
     } else if (which !== 'post') return null;
     if (Courier.isYes(t)) return 'yes';

@@ -3,6 +3,14 @@
 Notable changes to Ai-01. Each release has full notes in
 [docs/release-notes](docs/release-notes).
 
+## Unreleased
+
+- **Show Ai-01 the window in front** (S30): `/screen` or "look at this", with a question if
+  you like. Off until you tick **See the screen** in the tray. Ai-01 shows you the picture
+  and the app's name first, and sends it only on your yes (Enter, Send, "send it") within
+  30 seconds. One picture for one question, never kept. It refuses while quiet or locked,
+  and for private apps and windows, video calls, the desktop and its own windows.
+
 ## 0.14.0 (2026-12-18)
 
 Round 11, after review of round 10:

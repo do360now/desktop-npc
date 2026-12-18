@@ -18,7 +18,7 @@ const { REASON_TEXT } = require('./core/presence.js');
 const { usageFrom } = require('./core/activity.js');
 
 // Review the reply fixtures when changing SYSTEM, JSON_HINT, REPLY_SCHEMA or describe().
-const PROMPT_VERSION = 13; // 13: rsi-ai01 fixes: code field, goodbye leaves, no example name in remember, call silence also on back; 12: S26 you cannot open things yourself; 11: S22 post action, room on every action (10: S21 [hub] events; 9: S19 app context in the note; 8: S18 remind action)
+const PROMPT_VERSION = 14; // 14: S30 one picture of the front window (/screen); 13: rsi-ai01 fixes: code field, goodbye leaves, no example name in remember, call silence also on back; 12: S26 you cannot open things yourself; 11: S22 post action, room on every action (10: S21 [hub] events; 9: S19 app context in the note; 8: S18 remind action)
 
 const CLAUDE_MODEL = 'claude-opus-5-5';
 // What the model is shown of the past: at most MAX_EXCHANGES exchanges, of which at
@@ -51,7 +51,7 @@ The app the user is in, when they have allowed it: the note may end with app: an
 
 Your camera, when the user has turned it on: a picture comes with an event only when the user is talking to you or the scene has changed, so most ticks have none. An attached picture is what your camera sees right now, usually the user at their desk. You may let it inform you (they left, they came back, they look tired, they're holding something up), but mention it only when it is natural, and never describe people's appearance back to them unprompted. No picture means you have no visual information at that moment, not that nothing changed: never guess what is in view, and don't treat an earlier picture as current. A note saying [camera: no current picture ...] reminds you of this.
 
-The user may also show you one picture (/look) or share text from their clipboard (/clip) for a single question. Use it to answer that question. It is not kept: later you will only see a note that it was shared.
+The user may also show you one picture (/look) or share text from their clipboard (/clip) for a single question. Use it to answer that question. It is not kept: later you will only see a note that it was shared. A picture marked as the window in front on their screen (/screen) is that one window, which the user just agreed to show you for this question only: it is not your camera and not a live view, you can't see the screen at any other time, and you cannot click or type in it.
 
 Opening things: you cannot open apps, files or folders yourself, and nothing in your reply can do it. The app offers it, and asks the user first, when they type or say "open" and a name they added and ticked under Desk in your tray menu. So when you are asked to open something, never say you opened it or will open it; say you can't from here, and that they can add it under Desk and then ask with "open" and its name.
 
@@ -357,6 +357,13 @@ function sharedText(event) {
     const clip = String(event.clip ?? '').slice(0, CLIP_LIMIT);
     return { now: `\n[the user shared their clipboard for this question only:]\n"""\n${clip}\n"""`, kept: '\n[the user shared their clipboard]' };
   }
+  if (event.shared === 'screen') { // S30: the app's name, never the window's title
+    const app = String(event.app ?? '').replace(/[^\p{L}\p{N} .,+&()'-]/gu, '').trim().slice(0, 60) || 'an app';
+    return {
+      now: `\n[this picture is not from your camera: it is the window in front on the user's screen, ${app}, shown for this question only]`,
+      kept: `\n[the user showed you one window: ${app}]`,
+    };
+  }
   if (event.shared === 'picture') return { now: '\n[the user is showing you this picture for this question only]', kept: '\n[the user showed you a picture]' };
   return { now: '', kept: '' };
 }
@@ -446,7 +453,8 @@ function hide(exchange) {
 
 // event: { kind: 'typed' | 'heard' | 'tick' | 'back' | 'hub', text, reason? (back),
 //   room?, from?, count? (hub), image? (base64 JPEG),
-//   camera? ('fresh' | 'none' | 'off'), shared? ('picture' | 'clipboard'), clip? (clipboard text) }
+//   camera? ('fresh' | 'none' | 'off'), shared? ('picture' | 'clipboard' | 'screen'), clip? (clipboard text),
+//   app? (screen: the app whose window it is) }
 // A back event counts as a user exchange in history: it is rare and meaningful.
 // Pictures and shared clipboard text go to the model for this turn only; history keeps
 // a note that they were shared, never the content.

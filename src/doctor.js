@@ -15,6 +15,7 @@
 //                       or { code, language } where language: is there a recogniser for lang?
 //                       (true | false | undefined when it can't tell) (S15)
 //   listen,             { mode: 'Push to talk', lang: 'en-US', langName: 'English (United States)' } (S15)
+//   screen,             See the screen (S30): { on, available }
 //   mediaAccess(type),  → 'granted' | 'denied' | 'restricted' | 'not-determined' | 'unknown'
 //   hotkeys,            { all: [...], failed: [...] } or null when they can't be checked
 //   replyTimeoutMs,     limit for the test reply (default 30 s)
@@ -208,6 +209,18 @@ function checkMedia(ctx, type) {
   return result(type, label, 'skip', `The system didn't say (${access || 'unknown'}).`);
 }
 
+// See the screen (S30): the setting and the permission, nothing about any window.
+function checkScreen(ctx) {
+  const label = 'See the screen';
+  const s = ctx.screen;
+  if (!s || !ctx.mediaAccess) return result('screen', label, 'skip', 'Not checked on this system.');
+  if (!s.available) return result('screen', label, 'skip', "Not available here: Ai-01 can't tell which window is in front.");
+  if (!s.on) return result('screen', label, 'skip', 'Off. Tick See the screen in the tray to show Ai-01 one window at a time.');
+  if (ctx.platform !== 'darwin') return result('screen', label, 'ok', 'On: one picture when you ask, sent only after your yes. No system permission is needed here.');
+  if (ctx.mediaAccess('screen') === 'granted') return result('screen', label, 'ok', 'On, and macOS allows it: one picture when you ask, sent only after your yes.');
+  return result('screen', label, 'warn', "macOS doesn't let Ai-01 see the screen.", 'Allow Ai-01 under Screen Recording in System Settings > Privacy & Security.');
+}
+
 function checkHotkeys(ctx) {
   const label = 'Hotkeys';
   const h = ctx.hotkeys;
@@ -240,6 +253,7 @@ async function runChecks(ctx) {
     await checkSpeech(ctx),
     checkMedia(ctx, 'microphone'),
     checkMedia(ctx, 'camera'),
+    checkScreen(ctx),
     checkHotkeys(ctx),
     checkHub(ctx),
   ];

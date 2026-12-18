@@ -52,6 +52,19 @@ html, body {
   overflow-wrap: anywhere;
 }
 
+/* S30: the picture of the front window, as it would be sent; it goes with the offer */
+#bubble:has(img) {
+  max-width: 460px;
+}
+
+#bubble img {
+  display: block;
+  max-width: 100%;
+  max-height: 300px;
+  margin-top: 6px;
+  border: 2px solid #1b1326;
+}
+
 /* Code the user asked for (cmc, 2026-12-16): under the speech, not spoken, with Copy */
 #code {
   max-width: 460px;

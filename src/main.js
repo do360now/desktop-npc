@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Tray, Menu, Notification, clipboard, dialog, globalShortcut, ipcMain, nativeImage, powerMonitor, screen, safeStorage, session, shell, systemPreferences, utilityProcess } = require('electron');
+const { app, BrowserWindow, Tray, Menu, Notification, clipboard, desktopCapturer, dialog, globalShortcut, ipcMain, nativeImage, powerMonitor, screen, safeStorage, session, shell, systemPreferences, utilityProcess } = require('electron');
 const { spawn, execFileSync } = require('child_process');
 const fs = require('fs');
 const os = require('os');
@@ -30,6 +30,7 @@ const HubPolicy = require('./core/hubpolicy.js');
 const Courier = require('./core/courier.js');
 const Private = require('./core/private.js');
 const Desk = require('./core/desk.js');
+const FrontShot = require('./core/screen.js'); // S30 (Electron's own `screen` is the displays)
 const Contacts = require('./core/contacts.js');
 const Mail = require('./mail.js');
 const Email = require('./core/email.js');
@@ -514,6 +515,7 @@ function offerPrivate(held, result) {
   else if (held.remember && result.remember && memory.enabled) what = 'remember';
   if (!what) return undefined;
   deskConfirm.cancel(); // one offer at a time, as with posts and opens
+  screenConfirm.cancel();
   contactConfirm.cancel();
   const text = what === 'reminder' ? result.reminder.text : result.remember;
   const due = what === 'reminder' ? Date.now() + result.reminder.seconds * 1000 : undefined;
@@ -729,6 +731,7 @@ function doctorCtx(rt = runtime()) {
     listen: { mode: LISTEN_LABELS[listenMode === 'off' ? listenLast : listenMode] + (listenMode === 'off' ? ' when on (now off)' : ''), lang: listenLang(), langName: Voices.languageName(listenLang()) },
     mediaAccess: osChecks ? (type) => systemPreferences.getMediaAccessStatus(type) : undefined,
     hotkeys: hotkeyState,
+    screen: { on: screensCfg.seeScreen, available: canWatchWindows() },
     hub: { enabled: hubCfg.enabled, configured: hubConfigured(), state: hubState.state, code: hubState.code, rooms: Object.keys(hubCfg.rooms).length },
   };
 }
@@ -1001,6 +1004,7 @@ function refreshTray() {
     canListen() ? { label: `Listen (microphone): ${LISTEN_LABELS[listenMode]}${listener && listenMode === 'ptt' ? ', listening now' : ''}`, submenu: listenMenu() }
       : { label: 'Listen (not available in this build)', enabled: false },
     { label: 'See (camera)', type: 'checkbox', checked: prefs.camera, click: (item) => setCamera(item.checked) },
+    ...(canWatchWindows() ? [{ label: 'See the screen (one picture, when you ask)', type: 'checkbox', checked: screensCfg.seeScreen, click: (item) => setSeeScreen(item.checked) }] : []),
     { type: 'separator' },
     { label: 'Follow me across screens', type: 'checkbox', checked: screensCfg.follow, enabled: screen.getAllDisplays().length > 1, click: (item) => setScreens({ follow: item.checked }) },
     { label: 'Hide during full-screen apps', type: 'checkbox', checked: screensCfg.duck, click: (item) => setScreens({ duck: item.checked }) },
@@ -1380,7 +1384,7 @@ ipcMain.handle('setup:get', () => ({ model: providerCfg('ollama').model }));
 // full-screen apps, or app context. Without it (no helper, or it stopped), following
 // falls back to the cursor staying on another display for 3 seconds.
 const screensFile = () => path.join(app.getPath('userData'), 'screens.json');
-const screensCfg = { follow: true, duck: true, appContext: false, exclusions: [...WinCtx.DEFAULT_EXCLUSIONS] };
+const screensCfg = { follow: true, duck: true, appContext: false, seeScreen: false, exclusions: [...WinCtx.DEFAULT_EXCLUSIONS] };
 let overlayDisplayId = null;
 let pendingDisplay = null; // where Ai-01 goes once it has stepped out
 let stepping = false; // the overlay is walking Ai-01 off before a move or a duck
@@ -1389,6 +1393,7 @@ let ducked = false; // a full-screen app is in front, on Ai-01's display
 let duckOverride = false; // the user called it anyway
 const duckedAway = () => ducked && !duckOverride; // hidden for a full-screen app right now
 let lastWindow = null; // the last foreground window that wasn't one of ours
+let nothingInFront = false; // S30: the helper's last line said so; lastWindow is older than that
 let helperRestarts = 0;
 let cursorTimer = null;
 const dwell = WinCtx.createDwell();
@@ -1396,7 +1401,7 @@ const dwell = WinCtx.createDwell();
 function loadScreensCfg() {
   try {
     const saved = JSON.parse(fs.readFileSync(screensFile(), 'utf8'));
-    for (const k of ['follow', 'duck', 'appContext']) if (typeof saved[k] === 'boolean') screensCfg[k] = saved[k];
+    for (const k of ['follow', 'duck', 'appContext', 'seeScreen']) if (typeof saved[k] === 'boolean') screensCfg[k] = saved[k];
     if (Array.isArray(saved.exclusions)) screensCfg.exclusions = WinCtx.normalizeExclusions(saved.exclusions);
   } catch { /* no screens.json yet: the defaults */ }
 }
@@ -1405,7 +1410,8 @@ function setScreens(change) {
   Object.assign(screensCfg, change);
   screensCfg.exclusions = WinCtx.normalizeExclusions(screensCfg.exclusions);
   try { fs.writeFileSync(screensFile(), JSON.stringify(screensCfg, null, 2)); } catch (e) { console.error('[screens]', e.message); }
-  if (!screensCfg.appContext) lastWindow = null;
+  if (!screensCfg.appContext && !screensCfg.seeScreen) lastWindow = null;
+  if (!screensCfg.seeScreen) screenConfirm.cancel(); // unticked while a picture waits: it can't be sent
   if (!screensCfg.duck) setDucked(false);
   updateWindowWatch();
   refreshTray();
@@ -1437,7 +1443,7 @@ const windowWatch = createWindowWatch({
 });
 
 function updateWindowWatch() {
-  const need = following() || screensCfg.duck || screensCfg.appContext;
+  const need = following() || screensCfg.duck || screensCfg.appContext || screensCfg.seeScreen;
   if (need && !windowWatch.running()) {
     const command = windowCommand();
     if (command) {
@@ -1460,6 +1466,7 @@ function displayOfRect(r) {
 
 function onForeground(info) {
   helperRestarts = 0;
+  nothingInFront = Boolean(info.none);
   if (info.none || info.pid === process.pid) return; // nothing in front, or one of our own windows
   lastWindow = info;
   appsWin?.webContents.send('apps:changed');
@@ -1558,6 +1565,108 @@ function appContextLine() {
   if (!screensCfg.appContext || !windowWatch.running()) return '';
   return WinCtx.contextNote(lastWindow, { exclusions: screensCfg.exclusions, withTitle: !MAC });
 }
+
+// ---- one look at the front window (S30) ----
+// "/screen" or "look at this", typed or said: one picture of the window in front, shown to
+// the user first and sent only on their yes. screen.js decides; here is what touches the
+// system. The picture goes to the overlay and is not kept here, on disk, in a log or on
+// the bus; the log has no app name and no title either.
+const screenConfirm = FrontShot.createConfirm();
+const HELPER_LOOKS_MS = 1300; // the window helper looks once a second
+let shooting = false;
+
+const screenAllowed = () => !MAC || systemPreferences.getMediaAccessStatus('screen') === 'granted';
+
+// macOS asks for Screen Recording at the first capture; there is nothing to ask elsewhere.
+async function setSeeScreen(on) {
+  if (on && !screenAllowed()) {
+    try { await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 1, height: 1 } }); } catch { /* refused */ }
+    if (!screenAllowed()) {
+      on = false;
+      send('note', FrontShot.WHY.permission);
+    }
+  }
+  setScreens({ seeScreen: on });
+}
+
+// The window that would be looked at. With the text box open the overlay is in front, so
+// it is the last other window; another window of ours counts as itself, and is refused.
+function frontWindow() {
+  if (!windowWatch.running() || nothingInFront) return null;
+  const mine = BrowserWindow.getFocusedWindow();
+  return mine && mine !== overlay ? { pid: process.pid } : lastWindow;
+}
+const frontState = () => ({ quiet: quietOn(), locked: Boolean(screenLocked()), ownPid: process.pid, exclusions: screensCfg.exclusions });
+
+// One still of the monitor the window is on, cut to the window. None of our own windows
+// is in it: they are kept out of captures while it is taken.
+async function captureWindow(info) {
+  const display = displayOfRect(info.monitorBounds);
+  if (!display) return null;
+  const ours = BrowserWindow.getAllWindows();
+  const alive = (w) => !w.isDestroyed();
+  try {
+    for (const w of ours) w.setContentProtection(true);
+    // recent macOS versions ignore that for screen captures, so there the overlay is unseen too
+    if (MAC) overlay?.setOpacity(0);
+    await new Promise((r) => setTimeout(r, 150)); // a few frames, for the compositor
+    const sources = await desktopCapturer.getSources({
+      types: ['screen'],
+      thumbnailSize: { width: Math.round(display.size.width * display.scaleFactor), height: Math.round(display.size.height * display.scaleFactor) },
+    });
+    const source = sources.find((s) => s.display_id === String(display.id)) || (sources.length === 1 && screen.getAllDisplays().length === 1 ? sources[0] : null);
+    if (!source || source.thumbnail.isEmpty()) return null;
+    const cut = FrontShot.crop({ bounds: info.monitorBounds, thumb: source.thumbnail.getSize() }, info.bounds);
+    if (!cut) return null;
+    const { out, ...rect } = cut;
+    const jpeg = source.thumbnail.crop(rect).resize({ ...out, quality: 'best' }).toJPEG(88);
+    return jpeg.length ? `data:image/jpeg;base64,${jpeg.toString('base64')}` : null;
+  } finally {
+    for (const w of ours) if (alive(w)) w.setContentProtection(false);
+    if (MAC) overlay?.setOpacity(1);
+  }
+}
+
+// The overlay hands over what the user typed or said. null: an ordinary sentence. { say }:
+// a refusal. Else the offer: { id, app, image, question, until }.
+ipcMain.handle('screen:preview', async (e, event) => {
+  const asked = fromOverlay(e) ? FrontShot.asks({ kind: event?.kind, text: event?.text }) : null;
+  if (!asked) return null;
+  // off: "look at this" is an ordinary sentence, as it was before
+  if (!screensCfg.seeScreen) return asked.command ? { say: FrontShot.WHY.off } : null;
+  if (shooting) return { say: '' }; // one is being taken
+  shooting = true;
+  try {
+    const r = await FrontShot.preview({
+      front: frontWindow, state: frontState, permitted: screenAllowed,
+      canSee: () => brain.canSee(runtime()),
+      capture: captureWindow,
+      settle: () => new Promise((done) => setTimeout(done, HELPER_LOOKS_MS)),
+    });
+    if (!r.ok) { console.log('[screen] no picture'); return { say: r.why }; }
+    if (!screensCfg.seeScreen) return { say: FrontShot.WHY.off }; // unticked meanwhile
+    hubLink.cancel(); // one offer at a time
+    deskConfirm.cancel();
+    contactConfirm.cancel();
+    privateConfirm.cancel();
+    const offer = screenConfirm.propose(r);
+    console.log('[screen] one picture taken, waiting for the yes');
+    return { id: offer.id, app: offer.app, image: r.image, question: asked.question, until: offer.until };
+  } catch (error) {
+    console.error('[screen]', error.message);
+    return { say: FrontShot.WHY.failed };
+  } finally {
+    shooting = false;
+  }
+});
+// The yes: an offer id only. { ok: true }: the overlay may send the picture it showed, once.
+ipcMain.handle('screen:send', (e, id) => {
+  const offer = fromOverlay(e) ? screenConfirm.take(String(id)) : null;
+  const why = FrontShot.refuseSend(offer, frontWindow(), frontState());
+  console.log(`[screen] ${why ? 'not sent' : 'sent on the yes'}`);
+  return why ? { ok: false, say: why } : { ok: true };
+});
+ipcMain.handle('screen:cancel', (e, id) => fromOverlay(e) && screenConfirm.cancel(String(id)));
 
 function openApps() {
   if (appsWin) return appsWin.focus();
@@ -1799,6 +1908,7 @@ function offerPost(room, text) {
   const name = Courier.findRoom(room, hubRoomNames());
   if (!name) return { error: hubRoomNames().length ? "Which room? Say or type its name, for example /reply ai-01-roadmap thanks." : "I'm not watching any hub room. Choose some in Hub settings." };
   deskConfirm.cancel(); // S26: one offer at a time, post or open
+  screenConfirm.cancel();
   contactConfirm.cancel(); // E1: or a contact
   // S27a: bound to this hub, account and room; checked again at the yes
   const offer = hubLink.offer(name, text);
@@ -2026,6 +2136,7 @@ ipcMain.handle('desk:propose', (e, event) => {
   const entry = Desk.match({ kind: event?.kind, text: event?.text }, desk.entries.filter((x) => !deskProblems.has(x.id)));
   if (!entry) return null;
   hubLink.cancel(); // one offer at a time, post or open
+  screenConfirm.cancel();
   contactConfirm.cancel(); // E1: or a contact
   const offer = deskConfirm.propose(entry);
   return { id: offer.id, name: offer.name, kind: offer.kind, path: offer.path, until: offer.until };
@@ -2357,6 +2468,7 @@ ipcMain.handle('contacts:propose', (e, event) => {
   }
   hubLink.cancel(); // one offer at a time
   deskConfirm.cancel();
+  screenConfirm.cancel();
   const o = contactConfirm.propose(what);
   return { id: o.id, op: o.op, name: o.name, address: o.address, to: o.to, until: o.until };
 });
@@ -2562,6 +2674,7 @@ function watchPresence() {
 // ---- electron . --doctor ----
 async function doctorCli(alone) {
   loadBrainCfg();
+  loadScreensCfg(); // S30: See the screen, on or off
   loadHubCfg(); // S22: without it the hub check always said "Off"
   hubState = { state: 'stopped', code: 'cli' }; // not connected here: doctor.js says so plainly
   if (alone) {

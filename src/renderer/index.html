@@ -2,7 +2,7 @@
 <html>
 <head>
   <meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'">
   <title>Ai-01</title>
   <link rel="stylesheet" href="style.css">
 </head>
@@ -15,8 +15,8 @@
     <div id="chips" hidden></div>
     <div id="status" hidden></div>
     <div id="note" hidden></div>
-    <div id="ask" hidden><input id="ask-input" type="text" maxlength="2000" placeholder="Say something to Ai-01..." spellcheck="false" autocomplete="off"><div id="ask-note" hidden></div><div id="ask-tip">/look &lt;question&gt; shows me one picture &nbsp;|&nbsp; /clip &lt;question&gt; shares your clipboard</div></div>
-    <div id="hint" hidden>Click me to take or release the controls &nbsp;|&nbsp; &larr; &rarr; walk &nbsp; &uarr; into the screen &nbsp; &darr; come back &nbsp; Space jump &nbsp; Enter talk (/look, /clip) &nbsp; Esc let go</div>
+    <div id="ask" hidden><input id="ask-input" type="text" maxlength="2000" placeholder="Say something to Ai-01..." spellcheck="false" autocomplete="off"><div id="ask-note" hidden></div><div id="ask-tip">/look &lt;question&gt; shows me one picture &nbsp;|&nbsp; /clip &lt;question&gt; shares your clipboard<br>/screen &lt;question&gt; shows me the window in front</div></div>
+    <div id="hint" hidden>Click me to take or release the controls &nbsp;|&nbsp; &larr; &rarr; walk &nbsp; &uarr; into the screen &nbsp; &darr; come back &nbsp; Space jump &nbsp; Enter talk (/look, /clip, /screen) &nbsp; Esc let go</div>
   </div>
   <div id="card" hidden>
     <div class="card-head">Email draft</div>
@@ -42,6 +42,8 @@
   <script src="../core/chips.js"></script>
   <script src="../core/courier.js"></script>
   <script src="../core/desk.js"></script>
+  <script src="../core/winctx.js"></script>
+  <script src="../core/screen.js"></script>
   <script src="../core/contacts.js"></script>
   <script src="../core/email.js"></script>
   <script src="../core/drafts.js"></script>
