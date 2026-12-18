@@ -1616,7 +1616,7 @@ async function captureWindow(info) {
     });
     const source = sources.find((s) => s.display_id === String(display.id)) || (sources.length === 1 && screen.getAllDisplays().length === 1 ? sources[0] : null);
     if (!source || source.thumbnail.isEmpty()) return null;
-    const cut = FrontShot.crop({ bounds: info.monitorBounds, thumb: source.thumbnail.getSize() }, info.bounds);
+    const cut = FrontShot.crop({ bounds: info.monitorBounds, thumb: source.thumbnail.getSize() }, info.frame || info.bounds);
     if (!cut) return null;
     const { out, ...rect } = cut;
     const jpeg = source.thumbnail.crop(rect).resize({ ...out, quality: 'best' }).toJPEG(88);

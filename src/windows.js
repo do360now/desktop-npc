@@ -23,6 +23,7 @@ public static class Ai01Win {
   [DllImport("user32.dll")] public static extern bool GetMonitorInfo(IntPtr m, ref MONITORINFO mi);
   [DllImport("user32.dll")] public static extern IntPtr SetThreadDpiAwarenessContext(IntPtr c);
   [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);
+  [DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(IntPtr h, int a, out RECT r, int n);
   public static string Text(IntPtr h) { var s = new StringBuilder(512); GetWindowText(h, s, 512); return s.ToString(); }
   public static string Cls(IntPtr h) { var s = new StringBuilder(256); GetClassName(h, s, 256); return s.ToString(); }
 }
@@ -44,6 +45,9 @@ while ($true) {
     }
     $r = New-Object Ai01Win+RECT
     [void][Ai01Win]::GetWindowRect($h, [ref]$r)
+    # what is seen of it: GetWindowRect counts an invisible resize border (S30)
+    $v = New-Object Ai01Win+RECT
+    if ([Ai01Win]::DwmGetWindowAttribute($h, 9, [ref]$v, 16) -ne 0) { $v = $r }
     $mi = New-Object Ai01Win+MONITORINFO
     $mi.cbSize = [Runtime.InteropServices.Marshal]::SizeOf($mi)
     [void][Ai01Win]::GetMonitorInfo([Ai01Win]::MonitorFromWindow($h, 2), [ref]$mi)
@@ -52,6 +56,7 @@ while ($true) {
       pid = $procId; exe = $names[$procId][0]; app = $names[$procId][1]
       title = [Ai01Win]::Text($h); cls = [Ai01Win]::Cls($h); min = [Ai01Win]::IsIconic($h)
       bounds = @($r.L, $r.T, ($r.R - $r.L), ($r.B - $r.T))
+      frame = @($v.L, $v.T, ($v.R - $v.L), ($v.B - $v.T))
       monitor = @($m.L, $m.T, ($m.R - $m.L), ($m.B - $m.T))
     } | ConvertTo-Json -Compress
   }

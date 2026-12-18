@@ -88,6 +88,14 @@ test('crop(): the window, inside the picture, long edge at most 1280', () => {
   }
 });
 
+test('the visible frame is kept apart from the bounds, when the helper reports one', () => {
+  const info = win({ frame: [107, 100, 786, 593] });
+  assert.deepEqual(info.frame, { x: 107, y: 100, width: 786, height: 593 });
+  assert.deepEqual(info.bounds, { x: 100, y: 100, width: 800, height: 600 });
+  assert.equal(win().frame, undefined);
+  assert.equal(win({ frame: [0, 0, 0, 0] }).frame, undefined);
+});
+
 test('crop(): null when the window is not on that screen, or there is no picture', () => {
   const bounds = { x: 0, y: 0, width: 1920, height: 1080 };
   const w = { x: 10, y: 10, width: 100, height: 100 };
