@@ -26,6 +26,7 @@ contextBridge.exposeInMainWorld('npc', {
   deskCancel: (id) => ipcRenderer.invoke('desk:cancel', id),
   screenPreview: (event) => ipcRenderer.invoke('screen:preview', event), // S30: "/screen" typed or said -> a picture to show, { say } or null
   screenSend: (id) => ipcRenderer.invoke('screen:send', id), // S30: the user said yes; an offer id only
+  screenPlace: (id, x, y) => ipcRenderer.invoke('screen:place', id, x, y), // S31: fractions of that picture -> a place on the overlay, or { say }; draws a mark, never a click
   screenCancel: (id) => ipcRenderer.invoke('screen:cancel', id),
   contactsPropose: (event) => ipcRenderer.invoke('contacts:propose', event), // E1: "add Test, test@example.com" -> an echo, { error } or null
   contactsAnswer: (id) => ipcRenderer.invoke('contacts:answer', id), // E1: the user said yes; an offer id only

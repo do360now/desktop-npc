@@ -12,7 +12,7 @@ const frames = NpcFrames.create(); // does a camera picture go with this event?
 const $ = (id) => document.getElementById(id);
 const npcEl = $('npc'), canvas = $('sprite'), shadowEl = $('shadow'), talkEl = $('talk');
 const bubbleEl = $('bubble'), askEl = $('ask'), inputEl = $('ask-input'), hintEl = $('hint');
-const askNoteEl = $('ask-note'), statusEl = $('status'), chipsEl = $('chips'), noteEl = $('note');
+const askNoteEl = $('ask-note'), statusEl = $('status'), chipsEl = $('chips'), noteEl = $('note'), markEl = $('mark');
 const codeEl = $('code'); // code under the speech (cmc, 2026-12-16)
 let codeSpeech = -1; // the speech the code belongs to
 const cardEl = $('card'), cardEditEl = $('card-edit'), cardInputEl = $('card-edit-input'), cardSendEl = $('card-send'), cardStateEl = $('card-state');
@@ -40,7 +40,7 @@ function measure() {
 }
 let drawnPx = 0; // device pixels per art pixel the visible canvas is drawn at now
 measure(); // again from render() when devicePixelRatio changes (Windows scale, another monitor)
-window.addEventListener('resize', measure); // the overlay moved to another screen (S19)
+window.addEventListener('resize', () => { st.markUntil = 0; measure(); }); // the overlay moved to another screen (S19)
 
 const FAR = 1.3; // depth at which Ai-01 has fully vanished
 
@@ -58,6 +58,7 @@ const st = {
   alive: true, voice: true, camera: false, debugSpeech: false,
   nextTick: 5, lastThought: 0, // seconds until the next tick; Infinity while the breaker suspends ticks
   nextWander: 0, // while the brain is failing: seconds until the next stroll of its own
+  markUntil: 0, // S31: the mark is up, and the body stays turned to it
   waveUntil: 0, spinUntil: 0, blinkAt: 2, mouthUntil: 0,
   hintUntil: 0, askNoteUntil: 0, noteUntil: 0, // noteUntil: a harness line under the bubble (S18)
   listen: false, looking: false, // the microphone is running; /look has the camera open
@@ -142,7 +143,7 @@ function update(dt) {
     st.idleFor = 0;
   } else {
     st.idleFor += dt;
-    if (st.idleFor > 1.2 && now > st.spinUntil) st.dir = 'front';
+    if (st.idleFor > 1.2 && now > st.spinUntil && now > st.markUntil) st.dir = 'front';
   }
 
   if (!st.held && (st.air > 0 || st.vy !== 0)) {
@@ -317,6 +318,7 @@ function render() {
   hintEl.hidden = now > st.hintUntil;
   askNoteEl.hidden = now > st.askNoteUntil;
   noteEl.hidden = now > st.noteUntil;
+  if (!markEl.hidden && (now > st.markUntil || st.mode !== 'active')) markEl.hidden = true;
   statusEl.hidden = now > st.statusUntil;
   if (!statusEl.hidden) {
     const line = NpcStatus.describe({ listen: st.listen, camera: cameraLive(), thinking: thinking(),
@@ -678,7 +680,7 @@ async function ask({ id, event, after }) {
     else if (outcome === 'note') showNote(event.fallback);
     if (!st.hub?.shown) endHub(); // nothing on show: put the envelope away
     api.hubDone();
-  } else if (play) present(tick, result);
+  } else if (play) present(tick, result, event);
   if (start) ask(start);
 }
 
@@ -705,7 +707,7 @@ function resetBreaker(now) {
   st.nextTick = now ? 0 : rand(8, 14);
 }
 
-function present(tick, result) {
+function present(tick, result, event) {
   st.retryUntil = 0;
   const health = breaker.report(result);
   syncBrainState();
@@ -727,7 +729,33 @@ function present(tick, result) {
   if (result.reminderAt) showNote(`Reminder set for ${dueLabel(result.reminderAt)}`);
   else if (result.reminderAt === 0) showNote("I couldn't set that reminder (too many waiting)");
   if (!tick) quiet().then(() => api.replied()); // wake mode listens without the wake word a while (S15)
-  play(result.actions || []);
+  if (result.point && event.shot) pointAt(event.shot, result.point, result.actions || []);
+  else play(result.actions || []);
+}
+
+// S31: the reply points at a spot in the picture the user showed. Main says where that is on
+// this overlay, or that the window moved. The mark is drawn for MARK_SECONDS, and Ai-01 turns
+// to it and raises its arm once, from where it stands. The reply's other actions come after;
+// its wave is this one.
+const MARK_SECONDS = 4;
+async function pointAt(id, spot, actions) {
+  const plan = ++st.plan;
+  let r;
+  try { r = await api.screenPlace(id, spot.x, spot.y); } catch { r = null; }
+  if (plan !== st.plan || st.mode !== 'active') return;
+  if (r?.ok) {
+    if (r.inside) {
+      markEl.style.transform = `translate(${r.x}px, ${r.y}px)`;
+      markEl.hidden = false;
+    }
+    st.dir = r.x < st.x ? 'left' : 'right';
+    st.idleFor = 0;
+    st.markUntil = now + MARK_SECONDS;
+    st.waveUntil = now + 1.6;
+    await sleep(MARK_SECONDS * 1000);
+    if (plan !== st.plan) return;
+  } else if (r?.say) showNote(r.say);
+  play(r?.ok ? actions.filter((a) => a.type !== 'wave') : actions);
 }
 
 // A hub notice answered (S21): the summary in the bubble, the room under it. The brain's
@@ -894,7 +922,7 @@ async function answerScreen(o, yes) {
   if (!r?.ok) { say(r?.say || 'Something went wrong, so nothing was sent.'); return; }
   hideBubble();
   const decision = userTurn({
-    kind: o.asked, text: o.question || NpcScreen.DEFAULT_QUESTION, shared: 'screen', app: o.app,
+    kind: o.asked, text: o.question || NpcScreen.DEFAULT_QUESTION, shared: 'screen', app: o.app, shot: o.id,
     image: o.image.slice(o.image.indexOf(',') + 1), // base64, as a /look picture
   });
   if (!decision.accepted) showNote(`Not sent. ${decision.note || ''}`.trim());
@@ -1857,6 +1885,7 @@ api.on('reset', () => {
   resetBreaker(false);
   st.plan++;
   stopMoving();
+  st.markUntil = 0;
   hideBubble();
 });
 api.on('presence', onPresence);

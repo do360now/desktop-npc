@@ -246,6 +246,29 @@
   const dropRememberClaims = (say) => join(sentences(say).filter((s) => !isRememberClaim(s)));
   const HELD_LINE = "I'll ask you before I keep that.";
 
+  // ---- clicks, keys and the mouse: Ai-01 has none (S31) ----
+
+  // "I clicked Save", "I've just pressed Enter", "I'll type it in", "Clicked it.", "Done,
+  // clicking it now.": said about the window the user showed, where Ai-01 can only point.
+  // Not "You clicked Save", "Click Save", "Clicking Save stores it" or "I can't click it".
+  const INPUT_ADV = "(?:(?:just|already|now|also|then|even|simply|quickly|went ahead and|go ahead and|gone ahead and)\\s+){0,2}";
+  const INPUT_PAST = "(?:(?:(?:double|right|left)[- ]?)?clicked|pressed|tapped|typed|hit|selected|entered|filled (?:it |that |this )?(?:in|out)|submitted|closed|scrolled|dragged|toggled|ticked|unticked|moved (?:the|your|my) (?:mouse|cursor|pointer))";
+  const INPUT_BASE = "(?:(?:(?:double|right|left)[- ]?)?click|press|tap|type|hit|select|enter|fill (?:it |that |this )?(?:in|out)|submit|close|scroll|drag|toggle|tick|untick|move (?:the|your|my) (?:mouse|cursor|pointer))";
+  const INPUT_ING = "(?:(?:(?:double|right|left)[- ]?)?clicking|pressing|tapping|typing|hitting|selecting|entering|filling (?:it |that |this )?(?:in|out)|submitting|closing|scrolling|dragging|toggling|ticking|unticking|moving (?:the|your|my) (?:mouse|cursor|pointer))";
+  const INPUT_LEAD = "(?:^[\"'(]?|[,;:]\\s*)(?:(?:ok(?:ay)?|done|sure|alright|there|yes|yep|got it|and)[,!.\\s-]+)*";
+  const INPUT_CLAIM = new RegExp([
+    `\\b(?:i|i've|i have)\\s+${INPUT_ADV}${INPUT_PAST}\\b`,
+    `\\b(?:i'll|i will|i'm going to|i am going to|i'm gonna|let me)\\s+${INPUT_ADV}${INPUT_BASE}\\b`,
+    `\\b(?:i'm|i am)\\s+${INPUT_ADV}${INPUT_ING}\\b`,
+    `${INPUT_LEAD}${INPUT_ADV}(?:(?:double|right|left)[- ]?)?(?:clicked|pressed|tapped|typed)\\b(?=\\s*(?:[.!,;]|$)|\\s+(?:it|that|this|the|your|on|in|for|save|ok|enter)\\b)`,
+    `${INPUT_LEAD}${INPUT_ADV}(?:clicking|pressing|tapping|typing)\\b(?!(?:\\s+[\\w'-]+){0,4}\\s+(?:is|are|was|were|would|could|can|might|may|should|will|\\w+s)\\b)`,
+    "\\b(?:it's|that's|it has|that has|(?:the|that) \\w+(?: button)? has)\\s+(?:now\\s+|just\\s+|already\\s+)?been\\s+(?:clicked|pressed|tapped|typed)\\b",
+  ].join('|'), 'gi');
+  const isInputClaim = claimIn(INPUT_CLAIM);
+  const claimsInput = (say) => sentences(say).some(isInputClaim);
+  const dropInputClaims = (say) => join(sentences(say).filter((s) => !isInputClaim(s)));
+  const INPUT_LINE = "I can point at things in that window, but I can't click or type there.";
+
   // ---- secrets read back aloud (B5) ----
 
   // The values a secret or a money detail in the user's words carries: "my password is
@@ -718,7 +741,7 @@
 
   return {
     sentences, askedForReminder, refusedReminder, offeredReminder, offersReminder, answeredOffer, answersWhen, declinedReminder, isMath, promisesReminder, dropReminderPromises,
-    REMIND_OFFER_LINE, REMIND_FAILED_LINE, claimsRemember, dropRememberClaims, HELD_LINE,
+    REMIND_OFFER_LINE, REMIND_FAILED_LINE, claimsRemember, dropRememberClaims, HELD_LINE, claimsInput, dropInputClaims, INPUT_LINE,
     secretValues, dropSecrets, NAMES_BALANCE, ASKS_ABOUT, SECRET_LINE, mentions, withHubSource, inventsApproval, dropHubPromises, isHubPromise, sendersOwn, quoteHubWords, hubSentences, unquoted,
     messageApproves, REPORTING, looksLikeCode, looksLikeCommand, HOW_TO, CODE_ASKED, answerFromCode, wordCount, shortenWords,
   };

@@ -17,6 +17,10 @@ Notable changes to Ai-01. Each release has full notes in
   and the app's name first, and sends it only on your yes (Enter, Send, "send it") within
   30 seconds. One picture for one question, never kept. It refuses while quiet or locked,
   and for private apps and windows, video calls, the desktop and its own windows.
+- **Ai-01 points** (S31): ask where something is in that window (`/screen where is the close
+  button`) and it marks the spot for four seconds and turns to it. If the window moved or
+  another is in front, it says so and marks nothing. It cannot click or type, the mouse
+  pointer never moves, and a reply that claims a click loses that sentence.
 
 ## 0.14.0 (2026-12-18)
 

@@ -1,0 +1,54 @@
+// Point at a spot in the picture of the front window (S31). The brain gives two fractions of
+// the picture; here they are checked, turned into a place on the desktop, and the window is
+// compared with how it was when the picture was taken. A mark only: nothing here, or that
+// uses it, moves the pointer or clicks. Pure logic, no Electron. Loads with require() and
+// with a <script> tag.
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory();
+  else root.NpcPoint = factory();
+})(typeof self !== 'undefined' ? self : this, function () {
+  const SLACK = 8; // px: each edge of the window may have moved by this much
+  const MOVED = "The window moved, so I'm not pointing at it.";
+
+  const fraction = (n) => typeof n === 'number' && n >= 0 && n <= 1; // NaN fails both
+
+  // reply: the parsed object. screen: true only on a turn that carried a picture from S30.
+  // { x, y }, each 0 to 1 in the picture's own width and height, or null. Nothing is
+  // repaired: a spot that has to be guessed is no spot.
+  function fromReply(reply, { screen = false } = {}) {
+    const p = reply?.point;
+    if (screen !== true || !p || typeof p !== 'object') return null;
+    return fraction(p.x) && fraction(p.y) ? { x: p.x, y: p.y } : null;
+  }
+
+  // What part of the desktop the picture shows, in the units of screen.bounds. screen and cut
+  // are what NpcScreen.crop() was given and gave. Scaling the picture changes no fraction.
+  function area(screen, cut) {
+    const b = screen?.bounds, t = screen?.thumb;
+    if (!b || !t || !cut || !(b.width > 0 && b.height > 0 && t.width > 0 && t.height > 0)) return null;
+    const sx = b.width / t.width, sy = b.height / t.height;
+    return { x: b.x + cut.x * sx, y: b.y + cut.y * sy, width: cut.width * sx, height: cut.height * sy };
+  }
+
+  // crop: that area, in the desktop's DIP coordinates. Gives a whole pixel inside it, or null.
+  function toScreen(point, crop) {
+    if (!point || !crop) return null;
+    const at = (start, size, f) => Math.round(start + f * Math.max(0, size - 1));
+    return { x: at(crop.x, crop.width, point.x), y: at(crop.y, crop.height, point.y) };
+  }
+
+  const edges = (w) => {
+    const r = w?.frame || w?.bounds;
+    return r ? [r.x, r.y, r.x + r.width, r.y + r.height] : null;
+  };
+  const program = (w) => String(w?.exe || w?.app || '').toLowerCase(); // a Mac reports the app only
+  // before, after: WinCtx.parseLine results (or their exe and bounds). The same program, not
+  // minimized, and every edge within SLACK.
+  function stillThere(before, after) {
+    const a = edges(before), b = edges(after);
+    if (!a || !b || after.minimized || !program(before) || program(before) !== program(after)) return false;
+    return a.every((edge, i) => Math.abs(edge - b[i]) <= SLACK);
+  }
+
+  return { SLACK, MOVED, fromReply, area, toScreen, stillThere };
+});

@@ -5,9 +5,9 @@
 // bounds it. Pure logic with no dependencies, so it runs in Node, in the renderer
 // and under `npm test`.
 (function (root, factory) {
-  if (typeof module === 'object' && module.exports) module.exports = factory(require('./core/private.js'), require('./core/sayguard.js'), require('./core/when.js'));
-  else root.Reply = factory(root.NpcPrivate, root.NpcSayGuard, root.NpcWhen);
-})(typeof self !== 'undefined' ? self : this, function (Private, Guard, When) {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('./core/private.js'), require('./core/sayguard.js'), require('./core/when.js'), require('./core/point.js'));
+  else root.Reply = factory(root.NpcPrivate, root.NpcSayGuard, root.NpcWhen, root.NpcPoint);
+})(typeof self !== 'undefined' ? self : this, function (Private, Guard, When, Point) {
   // maxSayWords: the prompt's "up to about sixty words"; longer is cut to whole sentences.
   const LIMITS = Object.freeze({ maxActions: 8, maxSayChars: 600, maxSayWords: 60, minNext: 15, maxNext: 180, defaultNext: 45, maxRememberChars: 140,
     minRemindSeconds: 30, maxRemindSeconds: 7 * 24 * 3600, maxRemindChars: 120, maxPostChars: 1000, maxCodeChars: 4000 });
@@ -151,7 +151,9 @@
   // to "When should I remind you?" counts as asking. hub: { room, from, text, me } on a hub
   // turn: the message being told, and the user's hub name. memoryOn: false when memory is
   // switched off, so nothing said can be kept.
-  function validateReply(obj, { kind, rooms = [], said = '', inCall = false, depth = 0, lastSay = '', hub = null, memoryOn = true } = {}) {
+  // screen (S31): the user's question came with a picture of the front window. Only then may
+  // the reply point: point is { x, y } in fractions of that picture, and is left out otherwise.
+  function validateReply(obj, { kind, rooms = [], said = '', inCall = false, depth = 0, lastSay = '', hub = null, memoryOn = true, screen = false } = {}) {
     if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return { ok: false, reason: 'the reply is not an object' };
     if (typeof obj.say !== 'string') return { ok: false, reason: 'say is missing or not a string' };
     // A long list of bad actions must not create an unbounded log or echo model text.
@@ -275,6 +277,11 @@
       fixes.add('defaulted next');
     }
 
+    // Missing or null is no point; a bad one is dropped and the words still show (S31).
+    const shot = screen === true && USER_TURNS.includes(kind);
+    const point = Point.fromReply(obj, { screen: shot });
+    if (!point && obj.point !== undefined && obj.point !== null) fixes.add('dropped point');
+
     // A missing mood is just neutral (older replies have none); an unknown one is repaired.
     let mood = 'neutral';
     if (MOODS.includes(obj.mood)) mood = obj.mood;
@@ -382,6 +389,12 @@
         if (remember && held.remember && memoryOn) say = `${say} ${Guard.HELD_LINE}`.trim();
         else fallback = fallback || 'Okay.';
       }
+      // Ai-01 can point at the window in the picture, and that is all it can do there (S31).
+      if (shot && Guard.claimsInput(say)) {
+        say = Guard.dropInputClaims(say);
+        fixes.add('dropped click claim');
+        if (!say) fallback = Guard.INPUT_LINE;
+      }
       if (!say && before && USER_TURNS.includes(kind)) say = fallback || 'Okay.';
     }
 
@@ -406,7 +419,7 @@
       say = told;
     }
 
-    return { ok: true, say, actions, next, mood, remember, reminder, post, code, private: held, fixes: [...fixes] };
+    return { ok: true, say, actions, next, mood, remember, reminder, post, code, private: held, fixes: [...fixes], ...(point ? { point } : {}) };
   }
 
   // Raw model text to a validated reply ({ say, actions, next, mood, remember, reminder, post,
@@ -415,7 +428,7 @@
     const result = validateReply(extractJson(raw), opts);
     if (!result.ok) return null;
     const { say, actions, next, mood, remember, reminder, post, code, fixes } = result;
-    return { say, actions, next, mood, remember, reminder, post, code, private: result.private, fixes };
+    return { say, actions, next, mood, remember, reminder, post, code, private: result.private, fixes, ...(result.point ? { point: result.point } : {}) };
   }
 
   return { LIMITS, ACTION_TYPES, MOODS, OPEN_LINE, extractJson, validateReply, parseReply, claimsOnHub, claimsOpen, ungrounded, saysGoodbye };

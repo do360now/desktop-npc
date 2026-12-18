@@ -30,6 +30,7 @@ const HubPolicy = require('./core/hubpolicy.js');
 const Courier = require('./core/courier.js');
 const Private = require('./core/private.js');
 const Desk = require('./core/desk.js');
+const Point = require('./core/point.js');
 const FrontShot = require('./core/screen.js'); // S30 (Electron's own `screen` is the displays)
 const Contacts = require('./core/contacts.js');
 const Mail = require('./mail.js');
@@ -1193,6 +1194,7 @@ ipcMain.on('npc:cancel', (_e, id) => controllers.get(id)?.abort());
 function resetConversation() {
   for (const controller of controllers.values()) controller.abort();
   controllers.clear();
+  sentShot = null;
   brain.forget();
   send('reset');
 }
@@ -1609,6 +1611,7 @@ function appContextLine() {
 const screenConfirm = FrontShot.createConfirm();
 const HELPER_LOOKS_MS = 1300; // the window helper looks once a second
 let shooting = false;
+let sentShot = null; // S31: { id, seen } of the last picture sent, until its reply has pointed once
 
 const screenAllowed = () => !MAC || systemPreferences.getMediaAccessStatus('screen') === 'granted';
 
@@ -1634,7 +1637,7 @@ function frontWindow() {
 const frontState = () => ({ quiet: quietOn(), locked: Boolean(screenLocked()), ownPid: process.pid, exclusions: screensCfg.exclusions });
 
 // One still of the monitor the window is on, cut to the window. None of our own windows
-// is in it: they are kept out of captures while it is taken.
+// is in it: they are kept out of captures while it is taken. Gives { image, seen }, or null.
 async function captureWindow(info) {
   const display = displayOfRect(info.monitorBounds);
   if (!display) return null;
@@ -1651,11 +1654,18 @@ async function captureWindow(info) {
     });
     const source = sources.find((s) => s.display_id === String(display.id)) || (sources.length === 1 && screen.getAllDisplays().length === 1 ? sources[0] : null);
     if (!source || source.thumbnail.isEmpty()) return null;
-    const cut = FrontShot.crop({ bounds: info.monitorBounds, thumb: source.thumbnail.getSize() }, info.frame || info.bounds);
+    const monitor = { bounds: info.monitorBounds, thumb: source.thumbnail.getSize() };
+    const cut = FrontShot.crop(monitor, info.frame || info.bounds);
     if (!cut) return null;
     const { out, ...rect } = cut;
     const jpeg = source.thumbnail.crop(rect).resize({ ...out, quality: 'best' }).toJPEG(88);
-    return jpeg.length ? `data:image/jpeg;base64,${jpeg.toString('base64')}` : null;
+    if (!jpeg.length) return null;
+    // S31: the helper's rectangles are physical pixels on Windows, the overlay's are DIPs
+    const part = Point.area(monitor, cut);
+    const whole = { x: Math.round(part.x), y: Math.round(part.y), width: Math.round(part.width), height: Math.round(part.height) };
+    const crop = process.platform === 'win32' ? screen.screenToDipRect(null, whole) : whole;
+    const window = { exe: info.exe, app: info.app, bounds: info.frame || info.bounds };
+    return { image: `data:image/jpeg;base64,${jpeg.toString('base64')}`, seen: { window, crop } };
   } finally {
     for (const w of ours) if (alive(w)) w.setContentProtection(false);
     if (MAC) overlay?.setOpacity(1);
@@ -1671,11 +1681,16 @@ ipcMain.handle('screen:preview', async (e, event) => {
   if (!screensCfg.seeScreen) return asked.command ? { say: FrontShot.WHY.off } : null;
   if (shooting) return { say: '' }; // one is being taken
   shooting = true;
+  let seen = null;
   try {
     const r = await FrontShot.preview({
       front: frontWindow, state: frontState, permitted: screenAllowed,
       canSee: () => brain.canSee(runtime()),
-      capture: captureWindow,
+      capture: async (info) => {
+        const shot = await captureWindow(info);
+        seen = shot && shot.seen;
+        return shot && shot.image;
+      },
       settle: () => new Promise((done) => setTimeout(done, HELPER_LOOKS_MS)),
     });
     if (!r.ok) { console.log('[screen] no picture'); return { say: r.why }; }
@@ -1684,7 +1699,7 @@ ipcMain.handle('screen:preview', async (e, event) => {
     deskConfirm.cancel();
     contactConfirm.cancel();
     privateConfirm.cancel();
-    const offer = screenConfirm.propose(r);
+    const offer = screenConfirm.propose({ ...r, seen });
     console.log('[screen] one picture taken, waiting for the yes');
     return { id: offer.id, app: offer.app, image: r.image, question: asked.question, until: offer.until };
   } catch (error) {
@@ -1698,8 +1713,30 @@ ipcMain.handle('screen:preview', async (e, event) => {
 ipcMain.handle('screen:send', (e, id) => {
   const offer = fromOverlay(e) ? screenConfirm.take(String(id)) : null;
   const why = FrontShot.refuseSend(offer, frontWindow(), frontState());
+  sentShot = why ? null : { id: offer.id, seen: offer.seen };
   console.log(`[screen] ${why ? 'not sent' : 'sent on the yes'}`);
   return why ? { ok: false, say: why } : { ok: true };
+});
+// S31: the reply to that picture points at a spot in it, in fractions. Once per picture, and
+// only if the window is still in front where it was: the helper is given time for a fresh look
+// first. { ok: true, x, y, inside }: the place in the overlay's own coordinates; inside: false
+// when it is off the overlay (another monitor, the taskbar), so there is nothing to draw on.
+// { ok: false, say }: no mark. Nothing here touches the pointer.
+ipcMain.handle('screen:place', async (e, id, x, y) => {
+  if (!fromOverlay(e) || !sentShot || sentShot.id !== String(id)) return { ok: false, say: '' };
+  const { seen } = sentShot;
+  sentShot = null;
+  const spot = Point.fromReply({ point: { x, y } }, { screen: true });
+  if (!spot || !seen) return { ok: false, say: '' };
+  await new Promise((done) => setTimeout(done, HELPER_LOOKS_MS));
+  const front = frontWindow();
+  const there = FrontShot.allow(front, { ...frontState(), quiet: false }).ok && Point.stillThere(seen.window, front);
+  const at = there && overlay ? Point.toScreen(spot, seen.crop) : null;
+  const b = at && overlay.getBounds();
+  const inside = Boolean(at) && at.x >= b.x && at.y >= b.y && at.x < b.x + b.width && at.y < b.y + b.height;
+  bus.emit('screen', { pointed: inside });
+  console.log(`[screen] ${at ? (inside ? 'pointed' : 'pointed off the overlay: no mark') : 'not pointed: the window changed'}`);
+  return at ? { ok: true, x: at.x - b.x, y: at.y - b.y, inside } : { ok: false, say: Point.MOVED };
 });
 ipcMain.handle('screen:cancel', (e, id) => fromOverlay(e) && screenConfirm.cancel(String(id)));
 

@@ -123,9 +123,10 @@
 
   // ---- the offer ----
   // One at a time, 30 s, taken once, with ids of its own (s1, s2...). It holds which app,
-  // never the picture.
+  // never the picture. seen (S31): { window, crop }, where the window was and what part of the
+  // desktop the picture shows, so a reply can point at a spot in it.
   const createConfirm = (options = {}) => Courier.createConfirm({
-    ...options, prefix: 's', keep: ({ app, pid }) => ({ app: String(app), pid }),
+    ...options, prefix: 's', keep: ({ app, pid, seen }) => ({ app: String(app), pid, ...(seen ? { seen } : {}) }),
   });
   // The yes: may it still be sent? null when it may, else why not.
   function refuseSend(offer, info, state) {
