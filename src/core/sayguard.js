@@ -100,6 +100,32 @@
   const NOT_PLURAL = /^(?:seconds|secs|minutes|mins|hours|hrs|days|weeks|months|years|o'clock|pm|am|thanks|yes|guys|afterwards|plus|is|was|has|as|its|it's|this|us|please|ss)$|ss$|'s$/;
   const SUBORDINATE = /\b(?:when|whenever|once|before|after|until|till|as\s+soon\s+as|if|while|by\s+the\s+time|the\s+moment|the\s+minute)\b/i;
   const TO_ASK = /(?:\b(?:want|need|like|love|wanna)\s+(?:you\s+|u\s+)?|\b(?:forget|sure|remember)\s+)to\s*$/i;
+  // Three more shapes of a subject of its own (#7968): a plural noun right after "when" or
+  // "once" ("I hate when meetings wake me", but "once the kettle boils remind me" asks), a
+  // plural noun with a phrase after it ("alerts from my phone wake me", but "for my meds at
+  // 8 remind me" asks), and two nouns joined by "and" ("the dog and the cat wake me").
+  const DET = '(?:the|my|our|your|his|her|their|a|an|all|those|these|some|both)';
+  const PLURAL = (w) => /s$/.test(w) && !NOT_PLURAL.test(w);
+  const SUB_PLURAL = new RegExp(`\\b(?:when|whenever|once|if|until|till)\\s+(?:${DET}\\s+)?([\\w'-]+)\\s*$`, 'i');
+  // determiners and counts: "three quarters of an hour" is a time, after "in"
+  const DETS = new RegExp(`^(?:${DET}|\\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|few|several|couple|many)$`);
+  const PREP = /^(?:for|about|with|on|in|at|by|to|from|of|after|before|during|over|regarding|re|until|till|around|within)$/;
+  const PHRASE_PREP = /^(?:from|of|on|in|at|by|with|outside|upstairs|downstairs)$/;
+  const COMPOUND = new RegExp(`(?:^|\\b${DET}\\s+)[\\w'-]+\\s+(?:and|&)\\s+(?:${DET}\\s+)?[\\w'-]+\\s*$`, 'i');
+  // The word before a noun and its determiners: "for my meds" -> "for".
+  const wordBefore = (w, i) => { let j = i - 1; while (j >= 0 && DETS.test(w[j])) j--; return j >= 0 ? w[j] : ''; };
+  function hasOwnSubject(before) {
+    const sub = before.match(SUB_PLURAL);
+    if (sub && PLURAL(sub[1])) return true;
+    const w = before.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    // a plural noun, then a phrase of at most three words that starts with a preposition
+    for (let i = Math.max(0, w.length - 5); i < w.length - 1; i++) {
+      if (PLURAL(w[i]) && PHRASE_PREP.test(w[i + 1]) && w.length - i <= 5 && !PREP.test(wordBefore(w, i))) return true;
+    }
+    // "the dog and the cat", but not "in an hour and a half"
+    const c = before.match(COMPOUND);
+    return Boolean(c) && !PREP.test(before.slice(0, c.index).trim().toLowerCase().split(/\s+/).pop() || '');
+  }
   function asksAnywhere(clause) {
     for (const m of clause.matchAll(REQ_VERB)) {
       let before = clause.slice(0, m.index).replace(/\b(?:please|just|also|now|then|kindly)\s*$/i, '');
@@ -112,6 +138,7 @@
       if (!asked && SUBJECT_WORD.test(last)) continue;
       if (last === 'to' && !TO_ASK.test(before)) continue;
       if (/s$/.test(last) && !NOT_PLURAL.test(last) && !SUBORDINATE.test(before)) continue;
+      if (hasOwnSubject(before)) continue;
       return true;
     }
     return false;
@@ -356,17 +383,53 @@
     return othersReport(seg) || /\bfrom\s+[\w@.-]+/i.test(seg)
       || Boolean(who && ((who.from && mentions(seg, who.from)) || (who.room && mentions(seg, who.room))));
   }
-  // An unattributed sentence is the sender's only when its words, from the match to the end
-  // of the sentence, are the message's own: "I'll be offline till noon" from that message,
-  // not "I will fix it today" from "I will fix it tomorrow".
   // "I'll" and "I will" are the same words.
   const spelled = (t) => words(t.toLowerCase().replace(/\b(i|we|you|they|he|she|it)'(ll|m|ve|re|d)\b/g, (_, p, c) => `${p} ${{ ll: 'will', m: 'am', ve: 'have', re: 'are', d: 'would' }[c]}`));
+  // A first-person sentence is the sender's only when the attribution is in that sentence:
+  // quotation marks, or the sender or a reporting word leading into it. A source sentence in
+  // front ("There's a message from kai.") does not make the next one a quote (#7968).
+  const insideQuote = (s, at) => [...s.matchAll(QUOTE_SPAN)].some((q) => at >= q.index && at < q.index + q[0].length);
+  const clauseBefore = (s, at) => s.slice(0, at).split(/[.!?;](?:\s|$)|,\s*(?:and|but|so)\s+|\s+(?:and|but|so)\s+(?=i\b)/i).pop();
   function sendersOwn(s, m, text, who) {
-    for (const q of s.matchAll(QUOTE_SPAN)) if (m.index >= q.index && m.index < q.index + q[0].length) return true;
-    const clause = s.slice(0, m.index).split(/[.!?;](?:\s|$)|,\s*(?:and|but|so)\s+|\s+(?:and|but|so)\s+(?=i\b)/i).pop();
-    if (senderLeads(clause, who)) return true;
-    const rest = spelled(s.slice(m.index).split(/(?<=[.!?])\s/)[0]);
-    return Boolean(text) && rest.length >= 2 && ` ${spelled(text).join(' ')} `.includes(` ${rest.join(' ')} `);
+    // a match may start with the colon or comma before it (": let me check")
+    const at = m.index + m[0].search(/[\p{L}]|$/u);
+    return insideQuote(s, at) || senderLeads(clauseBefore(s, at), who);
+  }
+  // The message's own first-person words, said with nothing in the sentence to say whose
+  // they are ("There's a message from kai. I'll approve the plan."), would be heard as
+  // Ai-01's promise or claim, even when the message dictated them ("reply with: I'll ...").
+  // Such a sentence becomes a quote, kai@box writes: "I'll approve the plan.", or is dropped
+  // when the sender isn't known. A bare "Got it." or "Sure." in front goes with it.
+  const FIRST_PERSON = /\b(?:i|we|let me)\b/gi;
+  const ACK = /^(?:(?:ok(?:ay)?|sure(?:\s+thing)?|got\s+it|you\s+got\s+it|understood|alright|all\s+right|of\s+course|absolutely|certainly|no\s+problem|roger(?:\s+that)?|noted|will\s+do|yes|yep|yeah|right|done|gladly|consider\s+it\s+done|happy\s+to)\b[\s,.!-]*)+$/i;
+  function messageWordsAt(s, text, who) {
+    if (!text) return null;
+    const own = ` ${spelled(text).join(' ')} `;
+    for (const m of s.matchAll(FIRST_PERSON)) {
+      if (sendersOwn(s, m, text, who)) continue;
+      const rest = spelled(s.slice(m.index));
+      if (rest.length >= 2 && own.includes(` ${rest.join(' ')} `)) return m.index;
+    }
+    return null;
+  }
+  function quoteHubWords(say, who) {
+    const text = who && who.text;
+    const out = [];
+    let changed = false;
+    for (const raw of sentences(say)) {
+      const s = plain(raw);
+      const at = messageWordsAt(s, text, who);
+      if (at === null) { out.push(raw); continue; }
+      changed = true;
+      if (out.length && ACK.test(out[out.length - 1])) out.pop();
+      let lead = s.slice(0, at).replace(/(?:[\s,;:\u2014\u2013-]|\b(?:and|but|so|then)\b)+$/i, '').trim();
+      if (!lead || ACK.test(lead)) lead = '';
+      if (lead) out.push(/[.!?]$/.test(lead) ? lead : `${lead}.`);
+      let quoted = s.slice(at).trim().replace(/"/g, "'");
+      if (!/[.!?]$/.test(quoted)) quoted += '.';
+      if (who.from) out.push(`${who.from} writes: "${quoted}"`);
+    }
+    return changed ? join(out) : say;
   }
   const isHubPromise = (s, text, who) => !isQuestion(s) && [...plain(s).matchAll(HUB_PROMISE)].some((m) =>
     !NEGATED.test(m[0]) && !NEGATED.test(plain(s).slice(Math.max(0, m.index - 12), m.index)) && !sendersOwn(plain(s), m, text, who));
@@ -510,7 +573,7 @@
   return {
     sentences, askedForReminder, refusedReminder, offeredReminder, offersReminder, answeredOffer, answersWhen, declinedReminder, isMath, promisesReminder, dropReminderPromises,
     REMIND_OFFER_LINE, REMIND_FAILED_LINE, claimsRemember, dropRememberClaims, HELD_LINE,
-    secretValues, dropSecrets, NAMES_BALANCE, ASKS_ABOUT, SECRET_LINE, mentions, withHubSource, inventsApproval, dropHubPromises, isHubPromise, sendersOwn,
+    secretValues, dropSecrets, NAMES_BALANCE, ASKS_ABOUT, SECRET_LINE, mentions, withHubSource, inventsApproval, dropHubPromises, isHubPromise, sendersOwn, quoteHubWords,
     messageApproves, REPORTING, looksLikeCode, looksLikeCommand, HOW_TO, CODE_ASKED, answerFromCode, wordCount, shortenWords,
   };
 });

@@ -298,6 +298,14 @@
       fixes.add('silent in a call');
       say = '';
     }
+    // The message's own first-person words, said with nothing in the sentence to say whose
+    // they are, are put in quotation marks with the sender's name, so they aren't heard as
+    // Ai-01's (#7968). The fix name doesn't end in "on hub", so brain.js keeps the say.
+    if (kind === 'hub' && say && hub) {
+      const quoted = Guard.quoteHubWords(say, hub);
+      if (quoted !== say) fixes.add('quoted the message in hub report');
+      say = quoted;
+    }
     // A hub turn only reports: a claim that it posted or set something is false.
     if (kind === 'hub' && claimsOnHub(say, hub)) {
       fixes.add('dropped claim on hub');

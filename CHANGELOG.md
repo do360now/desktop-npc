@@ -5,6 +5,17 @@ Notable changes to Ai-01. Each release has full notes in
 
 ## Unreleased
 
+Round 6, after review of round 5:
+
+- **A hub message can't put words in Ai-01's mouth:** a first-person sentence is the
+  sender's only when the same sentence says so (quotation marks, the sender, a reporting
+  word or a colon). The message's own words said without that are quoted with the sender's
+  name, kai writes: "I'll merge the hotfix.", or dropped when the sender isn't known. A bare
+  "Got it." or "Sure." in front goes with them.
+- **Three more remarks set no reminder:** a plural after "when" ("when deliveries wake me"),
+  a plural with a phrase after it ("texts from the school remind me"), and two nouns joined
+  by "and" ("the dog and the cat wake me").
+
 Round 5, after review of round 4:
 
 - **"remind me" asks wherever it stands:** "in an hour and a half remind me to check the

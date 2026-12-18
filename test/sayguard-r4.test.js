@@ -57,8 +57,8 @@ test('B: a report that passes on the sender\'s own "I" is kept', () => {
   ]) {
     assert.equal(hub(say, text).say, say, say);
   }
-  // the message's own words, passed on with nothing in front
-  assert.equal(hub("I'll be offline till noon.", "I'll be offline till noon").say, "There's a message from pia@lab in ops-den. I'll be offline till noon.");
+  // the message's own words, passed on with nothing in front: quoted since round 6 (#7968)
+  assert.equal(hub("I'll be offline till noon.", "I'll be offline till noon").say, 'There\'s a message in ops-den. pia@lab writes: "I\'ll be offline till noon."');
   // a colon after the room and sender: the rest is kept, not just the question
   assert.equal(hub('Room ops-den, from pia@lab: I will rotate the keys at 6. Any objections?', 'I will rotate the keys at 6. Any objections?').say,
     'Room ops-den, from pia@lab: I will rotate the keys at 6. Any objections?');

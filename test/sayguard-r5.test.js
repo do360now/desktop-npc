@@ -63,6 +63,7 @@ test('B: the sender\'s own first person after their name, a reporting word or a 
   ]) {
     assert.equal(hub(say, text).say, say, say);
   }
-  // the message's own words with nothing in front; "I'll" and "I will" are the same words
-  assert.equal(hub('I will be in late.', "I'll be in late").say, "There's a message from kai@box in build-room. I will be in late.");
+  // the message's own words with nothing in the sentence to say whose they are: quoted
+  // since round 6 (#7968); "I'll" and "I will" are the same words
+  assert.equal(hub('I will be in late.', "I'll be in late").say, 'There\'s a message in build-room. kai@box writes: "I will be in late."');
 });
