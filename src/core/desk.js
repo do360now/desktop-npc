@@ -8,7 +8,8 @@
 //   open() passes that entry's path, and nothing else, to the one function that opens.
 // - Only text the user typed or said can match: every other event kind gives null.
 // - One action, open, with no arguments: no command line, no URL, no network share.
-//   Bringing an app to the front is that same open; a list is names only, never contents.
+//   Bringing an app to the front raises the window it has (S37) or is that same open; a
+//   list is names only, never contents.
 // - A refusal is a fixed sentence. It never carries the path or what the system answered.
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory(require('./courier.js'));
@@ -42,6 +43,7 @@
     notFile: 'that is a folder, not a file',
     failed: 'the system could not open it',
     unread: 'the system could not read it',
+    blocked: 'the system kept it behind the other windows', // S37
   });
 
   const clean = (s) => String(s == null ? '' : s).replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim();
@@ -368,6 +370,37 @@
     return result === '' ? { ok: true } : no(WHY.failed);
   }
 
+  // S37: bring an app to the front. The same checks as open; then, where there is a helper
+  // (Windows), raise(paths) looks for a window the program already has, and only when there
+  // is none, or the helper failed, is the app opened. Gives { ok: true, how: 'raised' |
+  // 'opened' (no window found) | 'unsure' (nobody looked) } or { ok: false, why }.
+  async function front(entry, deps = {}) {
+    if (!entry || entry.kind !== 'app') return { ok: false, why: WHY.notApp };
+    const opened = async (how) => {
+      const r = await open(entry, deps);
+      return r.ok ? { ok: true, how } : r;
+    };
+    if (!deps.raise) return opened('unsure');
+    const verdict = await check(entry, deps);
+    if (!verdict.ok) return verdict;
+    let seen;
+    try {
+      const exe = isShortcut(entry.kind, entry.path, deps.platform) ? (await deps.readShortcut(entry.path)).target : entry.path;
+      const real = deps.realpath ? await deps.realpath(exe) : exe;
+      seen = await deps.raise([...new Set([exe, real])]);
+    } catch { seen = 'error'; }
+    if (seen === 'raised') return { ok: true, how: 'raised' };
+    if (seen === 'blocked') return { ok: false, why: WHY.blocked };
+    return opened(seen === 'none' ? 'opened' : 'unsure');
+  }
+  // What Ai-01 says after a front offer's yes.
+  function frontSaid(name, r) {
+    if (!r.ok) return r.why === WHY.blocked ? `${name} is open, but ${r.why}. Look for it on the taskbar.` : `I couldn't open ${name}: ${r.why}.`;
+    if (r.how === 'raised') return `${name} is in front.`;
+    if (r.how === 'opened') return `I found no open window of ${name}, so I opened it.`;
+    return `Opened ${name}. If it was already running, this may be a second window.`;
+  }
+
   // ---- the offer ----
   // One open offer at a time, 30 s, taken once: the same rules as a post offer, with ids
   // of its own (o1, o2...), so an id for one can never take the other.
@@ -382,7 +415,7 @@
     MAX, NAME_MAX, KINDS, REFUSED, WHY,
     answer, isAnswer, cleanName, normalize, suggestName, add, rename, remove, tick,
     asks, match, listAsks, frontAsks, matchList, matchFront, refuseList, refuseFront,
-    LIST_MAX, listNames, listText, listSpoken, list, isLocal, extension, allowed, isShortcut, stillTicked, check, open,
+    LIST_MAX, listNames, listText, listSpoken, list, isLocal, extension, allowed, isShortcut, stillTicked, check, open, front, frontSaid,
     createConfirm, offerText, offerSpoken,
   };
 });

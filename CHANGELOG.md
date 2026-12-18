@@ -23,8 +23,9 @@ Notable changes to Ai-01. Each release has full notes in
   pointer never moves, and a reply that claims a click loses that sentence.
 - **What's in a folder, and bring an app forward** (S32): for what you ticked under Desk.
   "What's in projects" shows the names in that folder, 30 at most, on the screen only: no
-  brain is asked and no file is read. "Bring notepad to the front" asks first and then opens
-  the app as "open" does; some apps come forward, others start a second window.
+  brain is asked and no file is read. "Bring notepad to the front" asks first and then
+  raises the window that app already has (S37, Windows); with none open, it opens the app.
+  It says a window is in front only after checking that it is.
 
 ## 0.14.0 (2026-12-18)
 

@@ -596,3 +596,52 @@ test('a reply that claims to have opened, listed or raised something loses the c
     "I haven't looked in your notes folder.", "I'll come to the front.", "I'll bring myself to the front.", 'You brought it to the front.', "I can't bring it to the front.",
     G.LIST_LINE, G.FRONT_LINE]) assert.equal(say(t), t, t);
 });
+
+// ---- S37: bring the window an app already has to the front ----
+test('front: raises an open window, and opens the app only when there is none', async () => {
+  const pad = { id: 'd9', name: 'Notepad', kind: 'app', path: 'C:\\Windows\\notepad.exe', on: true };
+  const run = async (raise, over = {}) => {
+    const w = world({ files: [pad.path], ...over });
+    const asked = [];
+    const deps = { ...w.deps, ...(raise ? { raise: async (...args) => { asked.push(args); if (raise instanceof Error) throw raise; return raise; } } : {}) };
+    return { r: await Desk.front(pad, deps), opened: w.calls.open, asked };
+  };
+  const up = await run('raised');
+  assert.deepEqual(up, { r: { ok: true, how: 'raised' }, opened: [], asked: [[[pad.path]]] });
+  const held = await run('blocked');
+  assert.deepEqual(held.r, { ok: false, why: Desk.WHY.blocked });
+  assert.deepEqual(held.opened, []); // never a second window
+  const none = await run('none');
+  assert.deepEqual([none.r, none.opened], [{ ok: true, how: 'opened' }, [[pad.path]]]);
+  for (const bad of ['error', 'raised now', undefined, new Error('C:\\x')]) {
+    const r = await run(bad);
+    assert.deepEqual([r.r, r.opened], [{ ok: true, how: 'unsure' }, [[pad.path]]], String(bad));
+  }
+  // the program's other name, behind a link, is looked for too
+  assert.deepEqual((await run('raised', { real: 'C:\\real\\notepad.exe' })).asked, [[[pad.path, 'C:\\real\\notepad.exe']]]);
+});
+
+test('front: the checks come before the helper, and only an app is raised', async () => {
+  const never = { raise: async () => assert.fail('the helper was asked') };
+  const pad = { id: 'd9', name: 'Notepad', kind: 'app', path: 'C:\\Windows\\notepad.exe', on: true };
+  assert.equal((await Desk.front(pad, { ...world().deps, ...never })).why, Desk.WHY.gone);
+  assert.equal((await Desk.front({ ...pad, path: '\\\\srv\\x\\a.exe' }, { ...world().deps, ...never })).why, Desk.WHY.notLocal);
+  assert.equal((await Desk.front(NOTES, { ...world({ files: [NOTES.path] }).deps, ...never })).ok, false);
+  assert.equal((await Desk.front(null, never)).ok, false);
+});
+
+test('front: a shortcut is looked for by its target, and opened as the shortcut', async () => {
+  const lnk = { id: 'd8', name: 'Code', kind: 'app', path: 'C:\\desk\\Code.lnk', on: true };
+  const w = world({ files: [lnk.path], shortcut: { target: 'C:\\apps\\Code.exe', args: '' } });
+  let asked;
+  const r = await Desk.front(lnk, { ...w.deps, raise: async (p) => { asked = p; return 'none'; } });
+  assert.deepEqual([r, asked, w.calls.open], [{ ok: true, how: 'opened' }, ['C:\\apps\\Code.exe'], [[lnk.path]]]);
+});
+
+test('front: what is said claims only what happened, without a path', () => {
+  const said = [{ ok: true, how: 'raised' }, { ok: true, how: 'opened' }, { ok: true, how: 'unsure' }, { ok: false, why: Desk.WHY.blocked }, { ok: false, why: Desk.WHY.gone }]
+    .map((r) => Desk.frontSaid('Notepad', r));
+  assert.equal(new Set(said).size, 5);
+  assert.deepEqual(said.map((s) => /in front/.test(s)), [true, false, false, false, false]);
+  for (const s of said) assert.ok(!/[\\/]/.test(s), s);
+});

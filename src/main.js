@@ -23,7 +23,7 @@ const Wake = require('./core/wake.js');
 const Kokoro = require('./voice/kokoro.js');
 const SpeechApi = require('./voice/speech-api.js');
 const WinCtx = require('./core/winctx.js');
-const { createWindowWatch, helperCommand } = require('./windows.js');
+const { createWindowWatch, helperCommand, raiseWindow } = require('./windows.js');
 const Hub = require('./hub.js');
 const HubLink = require('./hublink.js');
 const HubPolicy = require('./core/hubpolicy.js');
@@ -2109,6 +2109,7 @@ const deskDeps = () => ({
   readShortcut: (p) => shell.readShortcutLink(p),
   openPath: (p) => shell.openPath(p),
   readdir: (p) => fs.promises.readdir(p), // S32: names only
+  ...(process.platform === 'win32' ? { raise: (paths) => raiseWindow({ spawn, paths }) } : {}), // S37
 });
 
 function deskShortcut(entry) {
@@ -2254,14 +2255,18 @@ ipcMain.handle('desk:open', async (e, id) => {
   if (!offer) return { ok: false, say: "That one isn't waiting any more (cancelled, replaced or 30 seconds passed), so I didn't open it." };
   const entry = desk.entries.find((x) => x.id === offer.entryId);
   let result;
+  let did = 'opened';
   if (!Desk.stillTicked(offer, entry)) result = { ok: false, say: `I didn't open ${offer.name}: it was unticked, changed or removed under Desk after I asked.` };
-  else {
+  else if (offer.front) { // S37: the window it already has, or else an open
+    const r = await Desk.front(entry, deskDeps());
+    result = { ok: r.ok, say: Desk.frontSaid(entry.name, r) };
+    if (r.how === 'raised') did = 'brought forward';
+  } else {
     const r = await Desk.open(entry, deskDeps());
-    // a front offer is an open too: some apps come forward, others start a second window
-    result = r.ok ? { ok: true, say: offer.front ? `Opened ${entry.name}. If it was already running, this may be a second window.` : `Opened ${entry.name}.` }
+    result = r.ok ? { ok: true, say: `Opened ${entry.name}.` }
       : { ok: false, say: `I couldn't open ${entry.name}: ${r.why}.` };
   }
-  deskDone(result.ok, result.ok ? 'opened' : 'did not open', offer.name);
+  deskDone(result.ok, result.ok ? did : offer.front ? 'did not bring forward' : 'did not open', offer.name);
   return result;
 });
 ipcMain.handle('desk:cancel', (e, id) => fromOverlay(e) && deskConfirm.cancel(String(id)));
