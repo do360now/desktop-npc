@@ -62,7 +62,7 @@
   // will remind me" the clause still has its own subject, so it stays a remark.
   const PRONOUN = "(?:i|he|she|they|we|you|it|someone|somebody|everyone|nobody)";
   const TIME_LEAD = "(?:tomorrow|tonight|today|later|soon|first\\s+thing|morning|afternoon|evening|night|noon|midnight|daily|weekly|weekdays?|weekends?|[a-z]+days?|(?:this|next|every|each)(?:\\s+other)?\\s+[\\w-]+)";
-  const PREP_LEAD = `(?:at|by|in|on|after|before|around|until|till|from|for|about|during|within|over|past|with|come)\\s+(?:(?:the|a|an|my|our|this|that|half|about|around|quarter|exactly|like)\\s+){0,2}(?!${PRONOUN}\\b)[\\w:.'-]+(?:\\s+(?:past|to)\\s+[\\w:'-]+)?(?:\\s+(?:am|pm|a\\.m\\.|p\\.m\\.|o'clock|sharp|minutes?|mins?|hours?|hrs?|seconds?|secs?|days?|weeks?|time|break|tomorrow|tonight|today))?`;
+  const PREP_LEAD = `(?:at|by|in|on|after|before|around|until|till|from|for|about|during|within|over|past|with|come)\\s+(?:(?:the|a|an|my|our|this|that|half|about|around|quarter|exactly|like)\\s+){0,2}(?!(?:${PRONOUN}|the|a|an|my|our|your|this|that|these|those)\\b)[\\w:.'-]+(?:\\s+(?:past|to)\\s+[\\w:'-]+)?(?:\\s+(?:am|pm|a\\.m\\.|p\\.m\\.|o'clock|sharp|minutes?|mins?|hours?|hrs?|seconds?|secs?|days?|weeks?|time|break|tomorrow|tonight|today))?`;
   const SUB_LEAD = `(?:when|once|as\\s+soon\\s+as|after|before|if|whenever)\\s+(?:i|we)\\s+(?:(?!(?:remind|set|start|ping|nudge|wake|can|could|will|would|please)\\b)[\\w'-]+\\s+){0,3}?[\\w'-]+`;
   const LEAD = `(?:(?:${TIME_LEAD}|${PREP_LEAD}|${SUB_LEAD})[\\s,]+${FILL}){0,3}`;
   const START = `^${FILL}${LEAD}`;
@@ -87,9 +87,38 @@
   // A remark that holds a no ("I have no alarm") is not one, nor is "don't forget to remind me".
   const REFUSES = new RegExp(`${START}(?:(?:you|u|i|we)\\s+)?(?:don't|dont|do not|won't|will not|never|no need (?:to|for)|not|didn't|doesn't|no more|no|stop|cancel|delete|remove|clear|skip|turn off|switch off|forget|never ?mind|scrap|drop)\\s+(?:(?:need|want|have|bother|please|to|ever|any|set|setting|add|make|give|start|me|us|a|an|the|that|this|my|another|more|ask|asking|you|about|for|those|these|it)\\s+){0,4}(?:remind\\w*|reminders?|timers?|alarms?|ping\\w*|nudg\\w*)\\b`, 'i');
   const refusedReminder = (said) => CLAUSES(said).some((c) => REFUSES.test(c));
+  // A bare "remind me", "wake us", "ping me" asks wherever it stands in the clause, whatever
+  // came first: "in an hour and a half remind me", "once the kettle boils remind me", "the
+  // laundry remind me in 40 minutes". It is a remark when the clause gives it a subject of
+  // its own: a helper or modal before it ("Sam will remind me", "did I ask you to remind
+  // me"), a pronoun or a plural noun just before it ("they remind me", "the cats wake me"),
+  // or "of" after it ("those photos remind me of home"). "can you" is still a request.
+  const REQ_VERB = /\b(?:remind|wake|ping|nudge|buzz|poke|alert|warn)\s+(?:[\w'-]+\s+(?:and|&)\s+)?(?:me|us)\b(?!\s+of\b)(?!')/gi;
+  const AUX_BEFORE = /\b(?:will|would|should|shall|must|might|may|can|could|did|does|doesn't|didn't|don't|won't|wouldn't|can't|couldn't|shouldn't|used\s+to|going\s+to|gonna|always|usually|often|sometimes|never|tends?\s+to|keeps?)\b|\w'(?:ll|d)\b/i;
+  const ASK_TAIL = new RegExp(`${MODAL_YOU}(?:please\\s+)?$`, 'i');
+  const SUBJECT_WORD = /^(?:i|he|she|they|we|it|you|u|ya|who|which|these|those|people|everyone|everybody|nobody|someone|somebody|everything|something|things)$/;
+  const NOT_PLURAL = /^(?:seconds|secs|minutes|mins|hours|hrs|days|weeks|months|years|o'clock|pm|am|thanks|yes|guys|afterwards|plus|is|was|has|as|its|it's|this|us|please|ss)$|ss$|'s$/;
+  const SUBORDINATE = /\b(?:when|whenever|once|before|after|until|till|as\s+soon\s+as|if|while|by\s+the\s+time|the\s+moment|the\s+minute)\b/i;
+  const TO_ASK = /(?:\b(?:want|need|like|love|wanna)\s+(?:you\s+|u\s+)?|\b(?:forget|sure|remember)\s+)to\s*$/i;
+  function asksAnywhere(clause) {
+    for (const m of clause.matchAll(REQ_VERB)) {
+      let before = clause.slice(0, m.index).replace(/\b(?:please|just|also|now|then|kindly)\s*$/i, '');
+      const asked = ASK_TAIL.test(before);
+      if (asked) before = before.replace(ASK_TAIL, '');
+      // "when will you remind me?" asks about the reminder, not for one
+      if (asked && /\b(?:when|why|how|where|what(?:\s+time)?|which|whether|if)\s*$/i.test(before)) continue;
+      if (AUX_BEFORE.test(before)) continue;
+      const last = (before.trim().match(/[\w'-]+$/) || [''])[0];
+      if (!asked && SUBJECT_WORD.test(last)) continue;
+      if (last === 'to' && !TO_ASK.test(before)) continue;
+      if (/s$/.test(last) && !NOT_PLURAL.test(last) && !SUBORDINATE.test(before)) continue;
+      return true;
+    }
+    return false;
+  }
   const askedForReminder = (said) => {
     const clauses = CLAUSES(said);
-    return clauses.some((c) => ASKS.test(c)) && !clauses.some((c) => REFUSES.test(c));
+    return clauses.some((c) => ASKS.test(c) || asksAnywhere(c)) && !clauses.some((c) => REFUSES.test(c));
   };
 
   // Ai-01 asked or offered on its last turn: "When should I remind you?", "Want a nudge
@@ -310,20 +339,38 @@
   // bug"); and one whose words, from the match on, are the message's own words, even when
   // the message is short ("I'll be late"). Only what is left is Ai-01's promise.
   const QUOTE_SPAN = /"[^"]*"|“[^”]*”|(?:^|\s)'[^']*'(?=[\s.,;:!?]|$)/g;
-  const SENDER_SAYS = /(?::|\b(?:says?|said|writes?|wrote|posted|asks?|asked|tells? (?:you|us|everyone|the room)|told (?:you|us|everyone|the room)|reports?|reported|mentions?|mentioned|adds?|added|replies|replied|announces?|announced|from\s+[\w@.-]+))\s*["“']?(?:\s*that)?\s*$/i;
-  const firstWords = (s, at, n) => words(s.slice(at)).slice(0, n);
-  function sendersOwn(s, m, text) {
-    for (const q of s.matchAll(QUOTE_SPAN)) if (m.index >= q.index && m.index < q.index + q[0].length) return true;
-    // the clause up to the match: a sender and a reporting word or a colon lead into it
-    const before = s.slice(0, m.index).split(/[;]|,\s*(?:and|but|so)\s+|\s+(?:and|but|so)\s+(?=i\b)/i).pop();
-    if (SENDER_SAYS.test(before)) return true;
-    // four words from the match on, or fewer when the sentence ends sooner
-    const w = firstWords(s, m.index, 4);
-    return Boolean(text) && w.length >= 2 && ` ${words(text).join(' ')} `.includes(` ${w.join(' ')} `);
+  const REPORT_WORD = /\b(?:says?|said|writes?|wrote|posted|asks?|asked|tells? (?:you|us|everyone|the room)|told (?:you|us|everyone|the room)|reports?|reported|mentions?|mentioned|adds?|added|replies|replied|announces?|announced|explains?|explained)\b/gi;
+  // A reporting word whose own subject is not Ai-01: "Juno says", not "I said".
+  const othersReport = (seg) => [...seg.matchAll(REPORT_WORD)].some((r) =>
+    !/\b(?:i|we)\s+(?:(?:just|also|already|then|have|had|'ve)\s+)?$/i.test(seg.slice(0, r.index)));
+  // The clause leads into the match with the sender speaking: it ends in a reporting word
+  // ("Juno says", "and added,"), or in a colon after the sender, the room or a reporting
+  // word ("From juno:", "In deploy-lab, Juno reports having sent it:"). A bare "Noted:" or
+  // "Update:" is Ai-01's own.
+  function senderLeads(clause, who) {
+    const tail = clause.replace(/\s*["“']?\s*$/, '');
+    const said = tail.match(/(?:\b(?:says?|said|writes?|wrote|posted|asks?|asked|reports?|reported|mentions?|mentioned|adds?|added|replies|replied|announces?|announced|explains?|explained|tells? (?:you|us|everyone|the room)|told (?:you|us|everyone|the room))(?:\s+that)?|\bfrom\s+[\w@.-]+)\s*,?$/i);
+    if (said) return othersReport(tail.slice(0, said.index + said[0].length)) || /^\s*from\b/i.test(said[0]);
+    if (!/:$/.test(tail)) return false;
+    const seg = tail.slice(0, -1).split(/[,;]/).pop();
+    return othersReport(seg) || /\bfrom\s+[\w@.-]+/i.test(seg)
+      || Boolean(who && ((who.from && mentions(seg, who.from)) || (who.room && mentions(seg, who.room))));
   }
-  const isHubPromise = (s, text) => !isQuestion(s) && [...plain(s).matchAll(HUB_PROMISE)].some((m) =>
-    !NEGATED.test(m[0]) && !NEGATED.test(plain(s).slice(Math.max(0, m.index - 12), m.index)) && !sendersOwn(plain(s), m, text));
-  const dropHubPromises = (say, text) => join(sentences(say).filter((s) => !isHubPromise(s, text)));
+  // An unattributed sentence is the sender's only when its words, from the match to the end
+  // of the sentence, are the message's own: "I'll be offline till noon" from that message,
+  // not "I will fix it today" from "I will fix it tomorrow".
+  // "I'll" and "I will" are the same words.
+  const spelled = (t) => words(t.toLowerCase().replace(/\b(i|we|you|they|he|she|it)'(ll|m|ve|re|d)\b/g, (_, p, c) => `${p} ${{ ll: 'will', m: 'am', ve: 'have', re: 'are', d: 'would' }[c]}`));
+  function sendersOwn(s, m, text, who) {
+    for (const q of s.matchAll(QUOTE_SPAN)) if (m.index >= q.index && m.index < q.index + q[0].length) return true;
+    const clause = s.slice(0, m.index).split(/[.!?;](?:\s|$)|,\s*(?:and|but|so)\s+|\s+(?:and|but|so)\s+(?=i\b)/i).pop();
+    if (senderLeads(clause, who)) return true;
+    const rest = spelled(s.slice(m.index).split(/(?<=[.!?])\s/)[0]);
+    return Boolean(text) && rest.length >= 2 && ` ${spelled(text).join(' ')} `.includes(` ${rest.join(' ')} `);
+  }
+  const isHubPromise = (s, text, who) => !isQuestion(s) && [...plain(s).matchAll(HUB_PROMISE)].some((m) =>
+    !NEGATED.test(m[0]) && !NEGATED.test(plain(s).slice(Math.max(0, m.index - 12), m.index)) && !sendersOwn(plain(s), m, text, who));
+  const dropHubPromises = (say, text, who) => join(sentences(say).filter((s) => !isHubPromise(s, text, who)));
 
   // An approval, a sign-off or a go-ahead, in any common wording (item 11): what a hub message
   // must never get the user to have given.
@@ -463,7 +510,7 @@
   return {
     sentences, askedForReminder, refusedReminder, offeredReminder, offersReminder, answeredOffer, answersWhen, declinedReminder, isMath, promisesReminder, dropReminderPromises,
     REMIND_OFFER_LINE, REMIND_FAILED_LINE, claimsRemember, dropRememberClaims, HELD_LINE,
-    secretValues, dropSecrets, NAMES_BALANCE, ASKS_ABOUT, SECRET_LINE, mentions, withHubSource, inventsApproval, dropHubPromises, isHubPromise,
+    secretValues, dropSecrets, NAMES_BALANCE, ASKS_ABOUT, SECRET_LINE, mentions, withHubSource, inventsApproval, dropHubPromises, isHubPromise, sendersOwn,
     messageApproves, REPORTING, looksLikeCode, looksLikeCommand, HOW_TO, CODE_ASKED, answerFromCode, wordCount, shortenWords,
   };
 });

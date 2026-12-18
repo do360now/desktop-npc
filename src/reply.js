@@ -54,12 +54,14 @@
   // or a reporting word between the subject and the verb.
   const NEGATED = /\b(?:not|never|won't|can't|cannot|didn't|don't|wouldn't|shouldn't)\b|n't\b/i;
   const REPORTED = /\b(?:tell you|told you|says?|said|asked|asks|wants?|wanted|that|if|whether|who|someone|somebody|they|he|she|we|you)\b|\b[A-Z][\p{L}\d-]+/u;
-  function claimsOnHub(say) {
+  // hub: { text, from, room } of the message, when known. A claim that is the sender's own
+  // words passed on ("From juno: I already sent the report") is a report, not Ai-01's claim.
+  function claimsOnHub(say, hub) {
     const text = plain(say);
     if (BARE_CLAIM.test(text) || DONE_CLAIM.test(text) || DOING_CLAIM.test(text)) return true;
     // "Reminder set." claims it; "Wren wants a reminder set for you" passes the request on.
     if (Guard.sentences(text).some((s) => OTHER_CLAIM.test(s) && !Guard.REPORTING.test(s))) return true;
-    return [...text.matchAll(SUBJECT_CLAIM)].some((m) => !NEGATED.test(m[0]) && !REPORTED.test(m[2]));
+    return [...text.matchAll(SUBJECT_CLAIM)].some((m) => !NEGATED.test(m[0]) && !REPORTED.test(m[2]) && !(hub && Guard.sendersOwn(text, m, hub.text, hub)));
   }
 
   // Ai-01 can't open anything itself (S26: the Desk offer does, before the model is asked).
@@ -297,7 +299,7 @@
       say = '';
     }
     // A hub turn only reports: a claim that it posted or set something is false.
-    if (kind === 'hub' && claimsOnHub(say)) {
+    if (kind === 'hub' && claimsOnHub(say, hub)) {
       fixes.add('dropped claim on hub');
       say = '';
     }
@@ -383,7 +385,7 @@
     // warnings right away" is taken out, the report stays (#7933). The fix name doesn't end
     // in "on hub", so brain.js keeps what is left.
     if (kind === 'hub' && say) {
-      const kept = Guard.dropHubPromises(say, hub && hub.text);
+      const kept = Guard.dropHubPromises(say, hub && hub.text, hub);
       if (kept !== say) fixes.add('dropped promise in hub report');
       say = kept;
     }

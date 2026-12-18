@@ -5,6 +5,16 @@ Notable changes to Ai-01. Each release has full notes in
 
 ## Unreleased
 
+Round 5, after review of round 4:
+
+- **"remind me" asks wherever it stands:** "in an hour and a half remind me to check the
+  oven", "once the kettle boils remind me". It stays a remark with a helper before it ("Lena
+  will remind me"), a pronoun or plural noun as its subject ("the birds wake us"), or "of"
+  after it.
+- **Ai-01's own promise on a hub turn is caught again** after a bare "Noted:", after "I
+  said", and when a quote is changed ("I will fix it today" from "...tomorrow"). The sender's
+  own words after their name, a reporting word or a colon stay, also past the claim check.
+
 Round 4, after review of round 3:
 
 - **A time or topic first sets a reminder again**, with no comma, as speech gives it: "at 6
