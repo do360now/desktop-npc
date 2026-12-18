@@ -3,7 +3,7 @@
 Notable changes to Ai-01. Each release has full notes in
 [docs/release-notes](docs/release-notes).
 
-## Unreleased
+## 0.16.0 (2026-12-18)
 
 - **One click in a ticked app** (S33, Windows): tick **Clicks** in the tray, then ask with a
   picture, `/screen click the Format menu`. Ai-01 marks the spot and shows it on the picture;
