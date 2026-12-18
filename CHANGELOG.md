@@ -5,6 +5,17 @@ Notable changes to Ai-01. Each release has full notes in
 
 ## Unreleased
 
+Round 7, after review of round 6:
+
+- **Whose sentence it is is decided per sentence on a hub turn.** A sentence that starts
+  with the sender or the room speaking ("kai in ops asks: can I ...") is left whole. One
+  with no speaker that is all the message's words is quoted whole. Nothing is split at a
+  pronoun anymore, and "I can." is too short to count as the message's words.
+- **Naming the sender is not attribution:** "As kai asked, I'll ..." or "sol says I
+  approve ..." are quoted when the message dictated them and dropped otherwise.
+- **What follows "remind me" decides after a noun of its own:** "the rolls in the oven ping
+  me in eight minutes" asks, "emails from the bank ping me constantly" doesn't.
+
 Round 6, after review of round 5:
 
 - **A hub message can't put words in Ai-01's mouth:** a first-person sentence is the

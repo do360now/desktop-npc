@@ -39,9 +39,9 @@ test('a bare "Got it." or "Sure," in front of the quoted words goes with them', 
     assert.equal(hub(say, "I'll restart the queue workers").say,
       'Message from relay@node in ops-den. relay@node writes: "I\'ll restart the queue workers."', say);
   }
-  // a lead that says something stays, as a sentence of its own
-  assert.equal(hub("relay@node in ops-den is waiting, I'll restart the queue workers.", "I'll restart the queue workers").say,
-    'relay@node in ops-den is waiting. relay@node writes: "I\'ll restart the queue workers."');
+  // a sentence is never split (round 7, #7993): with a lead of its own it is not the
+  // message's words, so its promise is Ai-01's and is dropped
+  assert.equal(hub("relay@node in ops-den is waiting, I'll restart the queue workers.", "I'll restart the queue workers").say, '');
 });
 
 test('the attribution in the same sentence keeps the first person as the sender\'s', () => {

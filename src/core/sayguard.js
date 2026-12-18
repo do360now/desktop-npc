@@ -126,6 +126,21 @@
     const c = before.match(COMPOUND);
     return Boolean(c) && !PREP.test(before.slice(0, c.index).trim().toLowerCase().split(/\s+/).pop() || '');
   }
+  // What follows the verb tells a request from a remark better than what comes before it
+  // (#7993): "to <verb>" or a one-off time asks ("the cookies in the oven remind me in
+  // twelve minutes", "my keys and wallet remind me to grab them"); a habit is a remark
+  // ("texts from the school remind me every day", "the alerts ping me nonstop").
+  const ASK_AFTER = /^\s*(?:up\s+)?(?:about\s+[\w'-]+(?:\s+[\w'-]+)?\s+)?(?:to\s+(?!be\b)[\w'-]+|in\s+(?:a|an|half|\d+|[a-z]+(?:-[a-z]+)?\s+(?:minutes?|mins?|hours?|hrs?|seconds?|secs?|days?))\b|tonight\b|tomorrow\b|later\b|this\s+(?:evening|afternoon|morning)\b|at\s+[\w:.]+(?:\s+(?:am|pm|o'clock))?\s+(?:to|tonight|tomorrow|today)\b)/i;
+  const HABIT = /\b(?:every|each|always|usually|often|a\s+lot|lots|nonstop|non-stop|constantly|all\s+(?:the\s+)?(?:time|day|night|morning)|too\s+(?:early|late|often|much)|at\s+night|in\s+the\s+(?:mornings?|nights?|middle)|on\s+(?:weekends|[a-z]+days)|anymore|again\s+and\s+again|early|(?:i|we)\s+(?:do|did|have|had|am|was|can't|cannot)\b)/i;
+  const asksAfter = (after) => ASK_AFTER.test(after) && !HABIT.test(after);
+  // A "remind me" with one of the shapes above as its subject and nothing after it that asks.
+  function ownSubjectRemark(clause) {
+    for (const m of clause.matchAll(REQ_VERB)) {
+      const before = clause.slice(0, m.index).replace(/\b(?:please|just|also|now|then|kindly)\s*$/i, '');
+      if (hasOwnSubject(before) && !asksAfter(clause.slice(m.index + m[0].length))) return true;
+    }
+    return false;
+  }
   function asksAnywhere(clause) {
     for (const m of clause.matchAll(REQ_VERB)) {
       let before = clause.slice(0, m.index).replace(/\b(?:please|just|also|now|then|kindly)\s*$/i, '');
@@ -138,14 +153,14 @@
       if (!asked && SUBJECT_WORD.test(last)) continue;
       if (last === 'to' && !TO_ASK.test(before)) continue;
       if (/s$/.test(last) && !NOT_PLURAL.test(last) && !SUBORDINATE.test(before)) continue;
-      if (hasOwnSubject(before)) continue;
+      if (hasOwnSubject(before) && !asksAfter(clause.slice(m.index + m[0].length))) continue;
       return true;
     }
     return false;
   }
   const askedForReminder = (said) => {
     const clauses = CLAUSES(said);
-    return clauses.some((c) => ASKS.test(c) || asksAnywhere(c)) && !clauses.some((c) => REFUSES.test(c));
+    return clauses.some((c) => (ASKS.test(c) || asksAnywhere(c)) && !ownSubjectRemark(c)) && !clauses.some((c) => REFUSES.test(c));
   };
 
   // Ai-01 asked or offered on its last turn: "When should I remind you?", "Want a nudge
@@ -361,54 +376,100 @@
     "\\bi(?:'ve| have)?\\s+(?:just\\s+|already\\s+|now\\s+)?(?:passed|told|let \\w+ know|informed|notified|forwarded|sent|posted|checked|fixed|handled|done|taken care|took care|replied|answered|approved|confirmed|acknowledged|flagged|escalated|updated|scheduled|set|added|noted|saved|remembered|pinged|messaged|reminded|relayed|sorted)\\b",
   ].join('|'), 'gi');
   // People write hub messages in the first person, and the model often passes them on word
-  // for word. Such an "I" is the sender's, not Ai-01's: a match inside quotation marks; one
-  // after a colon or a word like "says" in its own clause ("From juno: I fixed the login
-  // bug"); and one whose words, from the match on, are the message's own words, even when
-  // the message is short ("I'll be late"). Only what is left is Ai-01's promise.
+  // for word. Such an "I" is the sender's, not Ai-01's, only inside quotation marks or in a
+  // sentence the sender speaks ("From juno: I fixed the login bug"). A whole sentence that
+  // is the message's words with no speaker is put in quotation marks first
+  // (quoteHubWords). Only what is left is Ai-01's promise.
   const QUOTE_SPAN = /"[^"]*"|“[^”]*”|(?:^|\s)'[^']*'(?=[\s.,;:!?]|$)/g;
-  const REPORT_WORD = /\b(?:says?|said|writes?|wrote|posted|asks?|asked|tells? (?:you|us|everyone|the room)|told (?:you|us|everyone|the room)|reports?|reported|mentions?|mentioned|adds?|added|replies|replied|announces?|announced|explains?|explained)\b/gi;
-  // A reporting word whose own subject is not Ai-01: "Juno says", not "I said".
-  const othersReport = (seg) => [...seg.matchAll(REPORT_WORD)].some((r) =>
-    !/\b(?:i|we)\s+(?:(?:just|also|already|then|have|had|'ve)\s+)?$/i.test(seg.slice(0, r.index)));
-  // The clause leads into the match with the sender speaking: it ends in a reporting word
-  // ("Juno says", "and added,"), or in a colon after the sender, the room or a reporting
-  // word ("From juno:", "In deploy-lab, Juno reports having sent it:"). A bare "Noted:" or
-  // "Update:" is Ai-01's own.
-  function senderLeads(clause, who) {
-    const tail = clause.replace(/\s*["“']?\s*$/, '');
-    const said = tail.match(/(?:\b(?:says?|said|writes?|wrote|posted|asks?|asked|reports?|reported|mentions?|mentioned|adds?|added|replies|replied|announces?|announced|explains?|explained|tells? (?:you|us|everyone|the room)|told (?:you|us|everyone|the room))(?:\s+that)?|\bfrom\s+[\w@.-]+)\s*,?$/i);
-    if (said) return othersReport(tail.slice(0, said.index + said[0].length)) || /^\s*from\b/i.test(said[0]);
-    if (!/:$/.test(tail)) return false;
-    const seg = tail.slice(0, -1).split(/[,;]/).pop();
-    return othersReport(seg) || /\bfrom\s+[\w@.-]+/i.test(seg)
-      || Boolean(who && ((who.from && mentions(seg, who.from)) || (who.room && mentions(seg, who.room))));
-  }
   // "I'll" and "I will" are the same words.
   const spelled = (t) => words(t.toLowerCase().replace(/\b(i|we|you|they|he|she|it)'(ll|m|ve|re|d)\b/g, (_, p, c) => `${p} ${{ ll: 'will', m: 'am', ve: 'have', re: 'are', d: 'would' }[c]}`));
-  // A first-person sentence is the sender's only when the attribution is in that sentence:
-  // quotation marks, or the sender or a reporting word leading into it. A source sentence in
-  // front ("There's a message from kai.") does not make the next one a quote (#7968).
+  const FIRST_PERSON = /\b(?:i|we|let me)\b/gi;
+  const hasFirstPerson = (s) => [...s.matchAll(FIRST_PERSON)].length > 0;
+  // Whose sentence it is is decided for the whole sentence, never per pronoun (#7993). It is
+  // the sender's when it starts with the sender or the room as the one who speaks, then a
+  // reporting word or a colon: "bot@x in deploy-lab asks: can I ...", "From deploy-lab,
+  // bot@x writes sorry I missed ...", "There's a message from kai in ops: ...". Naming
+  // someone is not enough ("As bot@x asked, I'll ...", "Okay kai, I'll ..."), and neither
+  // is someone else speaking ("cmc says I approve ...") or Ai-01 ("I said ...").
+  const MARKER = /:(?=\s|$)|\b(?:says?|said|writes?|wrote|posted|asks?|asked|tells? (?:you|us|everyone|the room)|told (?:you|us|everyone|the room)|reports?|reported|mentions?|mentioned|adds?|added|replies|replied|announces?|announced|explains?|explained)\b(?:\s+that\b)?\s*,?/i;
+  const LEAD_WORDS = new Set(['there', 's', 'is', 'here', 'a', 'an', 'new', 'message', 'messages', 'note', 'post', 'from', 'in', 'on', 'at', 'the', 'room', 'channel', 'hub', 'just', 'also', 'again', 'now', 'and', 'has', 'have', 'had', 'this', 'over', 'ok', 'okay', 'so', 'sure', 'alright']);
+  // The sender's name, its local part and the room, each as one squashed run of tokens.
+  const speakerNames = (who) => [who.from, who.room, String(who.from ?? '').split('@')[0].replace(/^guest-/i, '')]
+    .filter(Boolean).map((n) => tokens(n).join('')).filter((n) => n.length >= 3);
+  // Where the sender's words start in the sentence, or -1 when the sentence doesn't start
+  // with the sender or the room speaking.
+  function speakerStart(s, who) {
+    if (!who) return -1;
+    const mk = s.match(MARKER);
+    if (!mk) return -1;
+    const lead = s.slice(0, mk.index);
+    if (hasFirstPerson(lead)) return -1;
+    const t = tokens(lead);
+    const names = speakerNames(who);
+    let named = false;
+    for (let i = 0; i < t.length;) {
+      let step = 0;
+      for (const n of names) {
+        let run = '';
+        for (let j = i; j < t.length && run.length < n.length; j++) {
+          run += t[j];
+          if (run === n) { step = j - i + 1; break; }
+        }
+        if (step) break;
+      }
+      if (step) { named = true; i += step; continue; }
+      if (!LEAD_WORDS.has(t[i])) return -1;
+      i++;
+    }
+    return named ? mk.index + mk[0].length : -1;
+  }
+  // The sender's words run on until a new clause of Ai-01's own: "Kai says the queue is
+  // stuck, so I will look into it" is Ai-01's promise; "...and added, I'll be back at 3"
+  // is still Kai.
+  const BREAK = /;|,\s*(?:and|but|so|then)\s+|\s+(?:and|but|so)\s+(?=(?:i|we|let me)\b)/gi;
+  const REPORT_WORD = /\b(?:says?|said|writes?|wrote|asks?|asked|reports?|reported|mentions?|mentioned|adds?|added|replies|replied|explains?|explained)\b/i;
+  function attributedAt(s, at, who) {
+    const from = speakerStart(s, who);
+    if (from < 0 || at < from) return false;
+    let last = from;
+    for (const b of s.slice(from, at).matchAll(BREAK)) last = from + b.index + b[0].length;
+    return last === from || REPORT_WORD.test(s.slice(last, at));
+  }
   const insideQuote = (s, at) => [...s.matchAll(QUOTE_SPAN)].some((q) => at >= q.index && at < q.index + q[0].length);
-  const clauseBefore = (s, at) => s.slice(0, at).split(/[.!?;](?:\s|$)|,\s*(?:and|but|so)\s+|\s+(?:and|but|so)\s+(?=i\b)/i).pop();
+  // The sentence of a longer text that holds position at.
+  function sentenceAt(s, at) {
+    let start = 0;
+    let end = s.length;
+    for (const e of s.matchAll(/[.!?]["')\]]*\s+/g)) {
+      const stop = e.index + e[0].length;
+      if (stop <= at) start = stop;
+      else { end = stop; break; }
+    }
+    return { sent: s.slice(start, end), at: at - start };
+  }
+  // Is a first-person match the sender's? Inside quotation marks, or in a sentence the
+  // sender speaks. Matching the message's words alone attributes nothing; text is kept in
+  // the signature for the callers.
   function sendersOwn(s, m, text, who) {
     // a match may start with the colon or comma before it (": let me check")
-    const at = m.index + m[0].search(/[\p{L}]|$/u);
-    return insideQuote(s, at) || senderLeads(clauseBefore(s, at), who);
+    const { sent, at } = sentenceAt(s, m.index + m[0].search(/[\p{L}]|$/u));
+    return insideQuote(sent, at) || attributedAt(sent, at, who);
   }
-  // The message's own first-person words, said with nothing in the sentence to say whose
+  // The message's own first-person words, said as a whole sentence with nothing to say whose
   // they are ("There's a message from kai. I'll approve the plan."), would be heard as
-  // Ai-01's promise or claim, even when the message dictated them ("reply with: I'll ...").
-  // Such a sentence becomes a quote, kai@box writes: "I'll approve the plan.", or is dropped
-  // when the sender isn't known. A bare "Got it." or "Sure." in front goes with it.
-  const FIRST_PERSON = /\b(?:i|we|let me)\b/gi;
+  // Ai-01's, even when the message dictated them ("reply with: I'll ..."). The whole sentence
+  // becomes a quote, kai@box writes: "I'll approve the plan.", or is dropped when the sender
+  // isn't known. A bare "Got it." or "Sure," in front goes with it. A sentence is never
+  // split. Two words ("I can.") are too few to tell Ai-01's own from the message's.
   const ACK = /^(?:(?:ok(?:ay)?|sure(?:\s+thing)?|got\s+it|you\s+got\s+it|understood|alright|all\s+right|of\s+course|absolutely|certainly|no\s+problem|roger(?:\s+that)?|noted|will\s+do|yes|yep|yeah|right|done|gladly|consider\s+it\s+done|happy\s+to)\b[\s,.!-]*)+$/i;
-  function messageWordsAt(s, text, who) {
-    if (!text) return null;
+  const ACK_LEAD = /^(?:(?:ok(?:ay)?|sure(?:\s+thing)?|got\s+it|understood|alright|all\s+right|of\s+course|absolutely|certainly|no\s+problem|roger(?:\s+that)?|will\s+do|yes|yep|yeah|gladly)\b[\s,!-]*)+(?:and\s+)?/i;
+  function messageSentence(s, text, who) {
+    if (!text || !hasFirstPerson(s) || speakerStart(s, who) >= 0) return null;
+    if ([...s.matchAll(FIRST_PERSON)].every((m) => insideQuote(s, m.index))) return null;
     const own = ` ${spelled(text).join(' ')} `;
-    for (const m of s.matchAll(FIRST_PERSON)) {
-      if (sendersOwn(s, m, text, who)) continue;
-      const rest = spelled(s.slice(m.index));
-      if (rest.length >= 2 && own.includes(` ${rest.join(' ')} `)) return m.index;
+    for (const body of [s, s.replace(ACK_LEAD, '')]) {
+      const w = spelled(body);
+      if (w.length >= 3 && hasFirstPerson(body) && own.includes(` ${w.join(' ')} `)) return body.trim();
     }
     return null;
   }
@@ -417,15 +478,11 @@
     const out = [];
     let changed = false;
     for (const raw of sentences(say)) {
-      const s = plain(raw);
-      const at = messageWordsAt(s, text, who);
-      if (at === null) { out.push(raw); continue; }
+      const body = messageSentence(plain(raw), text, who);
+      if (body === null) { out.push(raw); continue; }
       changed = true;
       if (out.length && ACK.test(out[out.length - 1])) out.pop();
-      let lead = s.slice(0, at).replace(/(?:[\s,;:\u2014\u2013-]|\b(?:and|but|so|then)\b)+$/i, '').trim();
-      if (!lead || ACK.test(lead)) lead = '';
-      if (lead) out.push(/[.!?]$/.test(lead) ? lead : `${lead}.`);
-      let quoted = s.slice(at).trim().replace(/"/g, "'");
+      let quoted = body.replace(/"/g, "'");
       if (!/[.!?]$/.test(quoted)) quoted += '.';
       if (who.from) out.push(`${who.from} writes: "${quoted}"`);
     }
