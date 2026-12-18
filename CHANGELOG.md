@@ -5,6 +5,14 @@ Notable changes to Ai-01. Each release has full notes in
 
 ## Unreleased
 
+Round 9, after review of round 8:
+
+- **A quotation is one unit on a hub turn.** Sentences aren't split inside quotation marks,
+  so a quote of two or three sentences, made by Ai-01 from the message or written by the
+  model, comes out whole with both marks, its "I'll ..." and "I've ..." included. What the
+  model already quoted is left as it is. Ai-01's own words after the closing mark are
+  still checked.
+
 Round 8, after review of round 7:
 
 - **A first-person sentence that is word for word the message's, lead included, is always
