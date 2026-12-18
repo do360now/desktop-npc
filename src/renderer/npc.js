@@ -1,4 +1,4 @@
-/* global NpcSprite, NpcPixels, NpcTurns, NpcSpeech, NpcBreaker, NpcFrames, NpcCommands, NpcStatus, NpcAudioFx, NpcChips, NpcCourier, NpcDesk, NpcScreen, NpcContacts, NpcEmail, NpcDrafts, NpcQuiet */
+/* global NpcSprite, NpcPixels, NpcTurns, NpcSpeech, NpcBreaker, NpcFrames, NpcCommands, NpcStatus, NpcAudioFx, NpcChips, NpcCourier, NpcDesk, NpcScreen, NpcPoint, NpcClick, NpcContacts, NpcEmail, NpcDrafts, NpcQuiet */
 // Ai-01's body: movement, depth, jumping, animation, speech, senses and controls.
 // What it does with the body is decided by the model (see brain.js); this file only
 // carries those decisions out. Depth z runs 0 (front, full size) to 1 (far
@@ -718,18 +718,21 @@ function present(tick, result, event) {
   if (tick && (st.reminder || offer)) return; // a reminder or an offer is on show: don't talk or wander over it
   if (result.ok) setMood(result.mood);
   if (!tick && result.ok) sfx('blip');
-  if (!tick && result.postOffer) showPostOffer(result.postOffer); // S22: "tell the room ...": the exact text, to confirm
+  // S33: asked for a click and given a spot: the words wait a moment for main's card or its no
+  const clickAsk = !tick && result.ok && result.point && event.shot && !result.postOffer && !result.privateOffer && NpcPoint.wantsClick(event.text);
+  if (clickAsk) { /* pointAt says them */ }
+  else if (!tick && result.postOffer) showPostOffer(result.postOffer); // S22: "tell the room ...": the exact text, to confirm
   else if (!tick && result.privateOffer) showPrivateOffer(result.privateOffer, result.say); // rsi-ai01: private-looking, ask first
   else if (result.say) say(result.say, { code: tick ? '' : result.code });
   else if (!tick) hideBubble();
-  if (!tick && result.ok && result.say && !result.postOffer && !result.privateOffer) {
+  if (!tick && result.ok && result.say && !clickAsk && !result.postOffer && !result.privateOffer) {
     setChips(result.code ? NpcChips.forCode(result.code) : NpcChips.forReply(result.say)); // code or a long answer: Copy
   }
   // the time the harness set, whatever the reply says, so a wrong one shows (S18)
   if (result.reminderAt) showNote(`Reminder set for ${dueLabel(result.reminderAt)}`);
   else if (result.reminderAt === 0) showNote("I couldn't set that reminder (too many waiting)");
   if (!tick) quiet().then(() => api.replied()); // wake mode listens without the wake word a while (S15)
-  if (result.point && event.shot) pointAt(event.shot, result.point, result.actions || []);
+  if (result.point && event.shot) pointAt(event.shot, result.point, result.actions || [], clickAsk ? { say: result.say, image: event.image } : null);
   else play(result.actions || []);
 }
 
@@ -738,10 +741,17 @@ function present(tick, result, event) {
 // to it and raises its arm once, from where it stands. The reply's other actions come after;
 // its wave is this one.
 const MARK_SECONDS = 4;
-async function pointAt(id, spot, actions) {
+async function pointAt(id, spot, actions, ask = null) {
   const plan = ++st.plan;
+  const bubble = speech;
   let r;
   try { r = await api.screenPlace(id, spot.x, spot.y); } catch { r = null; }
+  if (ask && bubble === speech && st.mode === 'active' && !(r?.click && st.quiet)) { // S33: the card, or the words and why there is none
+    if (r?.click) showClickOffer(r.click, ask, spot);
+    else if (r?.refused) say(`${ask.say} ${r.refused}`.trim());
+    else if (ask.say) say(ask.say);
+    else hideBubble();
+  } else if (r?.click) api.clickCancel(r.click.id); // the user went on meanwhile
   if (plan !== st.plan || st.mode !== 'active') return;
   if (r?.ok) {
     if (r.inside) {
@@ -806,7 +816,7 @@ function endHub() {
 // E1: a contact: { id, op, name, address, to, until }, saved, renamed or removed only on a yes.
 // rsi-ai01: a private-looking note or reminder: { id, what, label, text, at?, until }, kept only on a yes.
 // S30: a picture of the front window: { id, app, image, question, until }, sent only on a yes.
-let offer = null; // { kind: 'post' | 'open' | 'front' | 'contact' | 'private' | 'screen', id, until (ms), room | name | what, speech }
+let offer = null; // { kind: 'post' | 'open' | 'front' | 'contact' | 'private' | 'screen' | 'click', id, until (ms), room | name | what, speech }
 
 // Is the offer still the bubble on show? Another bubble (a reply, a notice), Esc or a
 // reset ends it: a yes after that answers nothing.
@@ -823,6 +833,7 @@ function cancelOffer(o) {
   else if (o.kind === 'contact') api.contactsCancel(o.id);
   else if (o.kind === 'private') api.privateDrop(o.id);
   else if (o.kind === 'screen') api.screenCancel(o.id);
+  else if (o.kind === 'click') api.clickCancel(o.id);
   else api.hubCancel(o.id);
 }
 
@@ -911,21 +922,39 @@ function showScreenOffer(o, event) {
   shotImg.src = o.image;
   bubbleEl.append(shotImg);
 }
+// S33: the same picture with the spot marked, and the question. Only the Click button or
+// "click it" clicks there, once; main holds the place.
+function showClickOffer(o, ask, spot) {
+  showOffer({ kind: 'click', id: o.id, name: o.name, until: o.until }, `${ask.say ? `${ask.say}\n\n` : ''}${NpcClick.offerText(o.name)}`,
+    `${ask.say} ${NpcClick.offerSpoken(o.name)}`.trim(), NpcChips.forClick(o.id), 'Not clicked (no answer in 30 seconds)');
+  shotImg = document.createElement('div');
+  shotImg.className = 'shot';
+  const img = document.createElement('img');
+  img.alt = '';
+  img.src = `data:image/jpeg;base64,${ask.image}`;
+  const mark = document.createElement('span');
+  mark.style.left = `${spot.x * 100}%`;
+  mark.style.top = `${spot.y * 100}%`;
+  shotImg.append(img, mark);
+  bubbleEl.append(shotImg);
+}
 // Every frame (syncChips): the picture goes when its offer does.
 function dropShot() {
-  if (!shotImg || offer?.kind === 'screen') return;
+  if (!shotImg || offer?.kind === 'screen' || offer?.kind === 'click') return;
   shotImg.remove();
   shotImg.removeAttribute('src');
   shotImg = null;
 }
-// Quiet, a lock or leaving during the preview: not sent.
+// Quiet, a lock or leaving during the preview: not sent, and not clicked.
 function dropScreenOffer(why) {
-  if (offer?.kind !== 'screen') return;
+  if (offer?.kind !== 'screen' && offer?.kind !== 'click') return;
+  const note = offer.kind === 'click' ? why.replace('Not sent', 'Not clicked') : why;
   const showing = offerShowing();
   dropOffer();
-  if (showing) { hideBubble(); showNote(why); }
+  if (showing) { hideBubble(); showNote(note); }
 }
 const screenShowing = () => offer?.kind === 'screen' && offerShowing();
+const clickShowing = () => offer?.kind === 'click' && offerShowing();
 
 async function answerScreen(o, yes) {
   if (yes && st.quiet) { api.screenCancel(o.id); hideBubble(); showNote("Not sent: I'm being quiet"); return; }
@@ -949,6 +978,14 @@ async function answerOffer(yes) {
   offer = null;
   chips = [];
   if (o.kind === 'screen') { await answerScreen(o, yes); return true; }
+  if (o.kind === 'click') {
+    if (!yes) { api.clickCancel(o.id); hideBubble(); showNote('Not clicked'); return true; }
+    showChip(`Clicking in ${o.name}...`);
+    let r;
+    try { r = await api.clickGo(o.id); } catch { r = null; }
+    say(r?.say || NpcClick.WHY.failed);
+    return true;
+  }
   if (o.kind === 'private') {
     const reminder = o.what === 'reminder';
     if (!yes) { api.privateDrop(o.id); hideBubble(); showNote(reminder ? 'Reminder not set' : 'Not remembered'); return true; }
@@ -989,7 +1026,8 @@ function answersOffer(text) {
   if (!offerShowing()) return false;
   // E1: "send it" is an email's word now; said to a post offer it posts nothing, and the offer stays
   if (offer.kind === 'post' && NpcCourier.isSendWord(text)) { showNote(NpcCourier.SEND_HINT, 6); return true; }
-  const a = NpcDesk.answer(text, offer.kind);
+  const a = offer.kind === 'click' ? NpcClick.answer(text) : NpcDesk.answer(text, offer.kind);
+  if (a === 'hint') { showNote(NpcClick.HINT, 6); return true; } // S33: a plain yes doesn't click
   if (!a) return false;
   answerOffer(a === 'yes');
   return true;
@@ -1304,9 +1342,9 @@ async function useChip(chip, button) {
     button.disabled = true;
     return;
   }
-  if (['post', 'launch', 'bring', 'confirm', 'keep', 'setit', 'shot', 'cancel'].includes(chip.kind)) {
+  if (['post', 'launch', 'bring', 'confirm', 'keep', 'setit', 'shot', 'click', 'cancel'].includes(chip.kind)) {
     // only for the offer that is showing, and only its own button: never on to reminderAct
-    const own = { open: 'launch', front: 'bring', contact: 'confirm', screen: 'shot', private: offer?.what === 'reminder' ? 'setit' : 'keep' }[offer?.kind] || 'post';
+    const own = { open: 'launch', front: 'bring', contact: 'confirm', screen: 'shot', click: 'click', private: offer?.what === 'reminder' ? 'setit' : 'keep' }[offer?.kind] || 'post';
     if (offer?.id === chip.arg && (chip.kind === 'cancel' || chip.kind === own)) answerOffer(chip.kind !== 'cancel');
     return;
   }
@@ -1793,7 +1831,7 @@ window.addEventListener('keydown', (e) => {
         else sendTyped({ kind: 'typed', text });
       })))));
     } else if (e.key === 'Escape') {
-      if (screenShowing()) answerOffer(false); // S30: Esc drops the picture; the box stays open
+      if (screenShowing() || clickShowing()) answerOffer(false); // S30, S33: Esc drops the picture; the box stays open
       else if (clipOffer) dropClipOffer(); // Esc cancels the preview; the box stays open
       else closeInput();
     }
@@ -1803,7 +1841,7 @@ window.addEventListener('keydown', (e) => {
   if (KEYMAP[e.code]) keys.add(KEYMAP[e.code]);
   else if (e.code === 'Space') jump();
   else if (e.key === 'Enter') { e.preventDefault(); openInput(); }
-  else if (e.key === 'Escape') { if (screenShowing()) answerOffer(false); else release(); }
+  else if (e.key === 'Escape') { if (screenShowing() || clickShowing()) answerOffer(false); else release(); }
 });
 window.addEventListener('keyup', (e) => { if (KEYMAP[e.code]) keys.delete(KEYMAP[e.code]); });
 

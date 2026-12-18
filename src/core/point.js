@@ -1,7 +1,7 @@
 // Point at a spot in the picture of the front window (S31). The brain gives two fractions of
 // the picture; here they are checked, turned into a place on the desktop, and the window is
-// compared with how it was when the picture was taken. A mark only: nothing here, or that
-// uses it, moves the pointer or clicks. Pure logic, no Electron. Loads with require() and
+// compared with how it was when the picture was taken. Nothing here moves the pointer
+// or clicks; what may (S33) is in click.js. Pure logic, no Electron. Loads with require() and
 // with a <script> tag.
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();
@@ -9,6 +9,11 @@
 })(typeof self !== 'undefined' ? self : this, function () {
   const SLACK = 8; // px: each edge of the window may have moved by this much
   const MOVED = "The window moved, so I'm not pointing at it.";
+
+  // S33: does the question ask for a click? "click the Format menu", "please click Save". Not
+  // "where do I click", "don't click", "double-click it" or "click twice": there is one click.
+  const CLICK_ASK = /^(?:(?:please|now|then|ok(?:ay)?|can you|could you|will you|would you)[,\s]+)*click\b(?![-\s]*(?:twice|and drag|and hold)\b)/i;
+  const wantsClick = (question) => CLICK_ASK.test(String(question == null ? '' : question).trim());
 
   const fraction = (n) => typeof n === 'number' && n >= 0 && n <= 1; // NaN fails both
 
@@ -50,5 +55,5 @@
     return a.every((edge, i) => Math.abs(edge - b[i]) <= SLACK);
   }
 
-  return { SLACK, MOVED, fromReply, area, toScreen, stillThere };
+  return { SLACK, MOVED, wantsClick, fromReply, area, toScreen, stillThere };
 });

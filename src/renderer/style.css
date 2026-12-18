@@ -65,6 +65,30 @@ html, body {
   border: 2px solid #1b1326;
 }
 
+/* S33: the picture on a click offer, with the spot marked on it */
+#bubble .shot {
+  position: relative;
+  width: fit-content;
+  max-width: 100%;
+  margin-top: 6px;
+  border: 2px solid #1b1326;
+}
+
+#bubble .shot img {
+  margin: 0;
+  border: 0;
+}
+
+#bubble .shot span {
+  position: absolute;
+  width: 18px;
+  height: 18px;
+  margin: -9px 0 0 -9px;
+  box-sizing: border-box;
+  border: 3px solid #e0245e;
+  box-shadow: 0 0 0 1px #fdf6e3;
+}
+
 /* S31: the spot Ai-01 points at in the window the user showed it; a mark, never a click */
 #mark {
   position: absolute;

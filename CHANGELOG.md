@@ -3,6 +3,16 @@
 Notable changes to Ai-01. Each release has full notes in
 [docs/release-notes](docs/release-notes).
 
+## 0.16.0 (2026-12-18)
+
+- **One click in a ticked app** (S33, Windows): tick **Clicks** in the tray, then ask with a
+  picture, `/screen click the Format menu`. Ai-01 marks the spot and shows it on the picture;
+  only **Click** or "click it" clicks there, once, and the pointer goes back to where it was.
+  Off by default. It refuses when anything about the window changed, while quiet or locked,
+  in private apps, calls and administrator apps, and in the window's close corner.
+- A reply that says "I clicked it" is now also caught on the turns after the picture, unless
+  Ai-01 really did click for you.
+
 ## 0.15.0 (2026-12-18)
 
 - **Sign in with ChatGPT** (S34): use OpenAI on your ChatGPT plan, without an API key. In

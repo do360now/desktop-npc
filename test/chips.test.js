@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const Chips = require('../src/core/chips.js');
 
 test('chips come only from the fixed list, with fixed labels', () => {
-  assert.deepEqual(Object.keys(Chips.KINDS), ['snooze', 'done', 'copy', 'open', 'mute', 'reply', 'post', 'cancel', 'launch', 'bring', 'confirm', 'keep', 'setit', 'shot']);
+  assert.deepEqual(Object.keys(Chips.KINDS), ['snooze', 'done', 'copy', 'open', 'mute', 'reply', 'post', 'cancel', 'launch', 'bring', 'confirm', 'keep', 'setit', 'click', 'shot']);
   assert.equal(Chips.make('open-url', 'https://example.com'), null);
   assert.equal(Chips.make('__proto__'), null);
   assert.equal(Chips.make('toString'), null);

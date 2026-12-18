@@ -24,6 +24,7 @@ const Kokoro = require('./voice/kokoro.js');
 const SpeechApi = require('./voice/speech-api.js');
 const WinCtx = require('./core/winctx.js');
 const { createWindowWatch, helperCommand, raiseWindow } = require('./windows.js');
+const { clickOnce } = require('./click.js'); // S33
 const Hub = require('./hub.js');
 const HubLink = require('./hublink.js');
 const HubPolicy = require('./core/hubpolicy.js');
@@ -32,6 +33,7 @@ const Private = require('./core/private.js');
 const Desk = require('./core/desk.js');
 const Point = require('./core/point.js');
 const FrontShot = require('./core/screen.js'); // S30 (Electron's own `screen` is the displays)
+const Click = require('./core/click.js');
 const Contacts = require('./core/contacts.js');
 const Mail = require('./mail.js');
 const Email = require('./core/email.js');
@@ -532,6 +534,7 @@ function offerPrivate(held, result) {
   else if (held.remember && result.remember && memory.enabled) what = 'remember';
   if (!what) return undefined;
   deskConfirm.cancel(); // one offer at a time, as with posts and opens
+  clickConfirm.cancel();
   screenConfirm.cancel();
   contactConfirm.cancel();
   const text = what === 'reminder' ? result.reminder.text : result.remember;
@@ -1024,6 +1027,7 @@ function refreshTray() {
       : { label: 'Listen (not available in this build)', enabled: false },
     { label: 'See (camera)', type: 'checkbox', checked: prefs.camera, click: (item) => setCamera(item.checked) },
     ...(canWatchWindows() ? [{ label: 'See the screen (one picture, when you ask)', type: 'checkbox', checked: screensCfg.seeScreen, click: (item) => setSeeScreen(item.checked) }] : []),
+    ...(CAN_CLICK ? [{ label: 'Clicks (one, when you ask and say so, in apps ticked under Desk)', type: 'checkbox', checked: screensCfg.clicks, click: (item) => setScreens({ clicks: item.checked }) }] : []),
     { type: 'separator' },
     { label: 'Follow me across screens', type: 'checkbox', checked: screensCfg.follow, enabled: screen.getAllDisplays().length > 1, click: (item) => setScreens({ follow: item.checked }) },
     { label: 'Hide during full-screen apps', type: 'checkbox', checked: screensCfg.duck, click: (item) => setScreens({ duck: item.checked }) },
@@ -1053,7 +1057,7 @@ function refreshTray() {
 
 // ---- IPC ----
 ipcMain.on('npc:click-through', (_e, on) => {
-  if (!overlay) return;
+  if (!overlay || clicking) return; // S33: a click on its way goes through the overlay
   if (on) overlay.setIgnoreMouseEvents(true, { forward: true });
   else overlay.setIgnoreMouseEvents(false);
 });
@@ -1143,7 +1147,8 @@ ipcMain.handle('npc:chat', async (_e, event, body, requestId) => {
   // inCall (rsi-ai01): a video call is in front, so ticks stay silent; never sent to the model.
   // memory: whether a note can be kept at all, so Ai-01 doesn't say "I'll remember that"
   // with memory off; never sent to the model either.
-  body = { x: Number(body?.x) || 0, depth: Number(body?.depth) || 0, app: appContextLine() || undefined, inCall: inCallNow(), memory: memory.enabled };
+  body = { x: Number(body?.x) || 0, depth: Number(body?.depth) || 0, app: appContextLine() || undefined, inCall: inCallNow(), memory: memory.enabled,
+    clicked: Click.said(lastClick, Date.now()) && !Point.wantsClick(event?.text) }; // S33: may a reply say "I clicked it"?
   try {
     const result = await brain.think(event, body, rt, true, controller.signal);
     if (result.error) console.warn(`[brain] ${new Date().toISOString().slice(11, 19)} ${event.kind} (${role}) failed: ${result.error.code}`);
@@ -1421,7 +1426,7 @@ ipcMain.handle('setup:get', () => ({ model: providerCfg('ollama').model }));
 // full-screen apps, or app context. Without it (no helper, or it stopped), following
 // falls back to the cursor staying on another display for 3 seconds.
 const screensFile = () => path.join(app.getPath('userData'), 'screens.json');
-const screensCfg = { follow: true, duck: true, appContext: false, seeScreen: false, exclusions: [...WinCtx.DEFAULT_EXCLUSIONS] };
+const screensCfg = { follow: true, duck: true, appContext: false, seeScreen: false, clicks: false, exclusions: [...WinCtx.DEFAULT_EXCLUSIONS] };
 let overlayDisplayId = null;
 let pendingDisplay = null; // where Ai-01 goes once it has stepped out
 let stepping = false; // the overlay is walking Ai-01 off before a move or a duck
@@ -1438,7 +1443,7 @@ const dwell = WinCtx.createDwell();
 function loadScreensCfg() {
   try {
     const saved = JSON.parse(fs.readFileSync(screensFile(), 'utf8'));
-    for (const k of ['follow', 'duck', 'appContext', 'seeScreen']) if (typeof saved[k] === 'boolean') screensCfg[k] = saved[k];
+    for (const k of ['follow', 'duck', 'appContext', 'seeScreen', 'clicks']) if (typeof saved[k] === 'boolean') screensCfg[k] = saved[k];
     if (Array.isArray(saved.exclusions)) screensCfg.exclusions = WinCtx.normalizeExclusions(saved.exclusions);
   } catch { /* no screens.json yet: the defaults */ }
 }
@@ -1449,6 +1454,7 @@ function setScreens(change) {
   try { fs.writeFileSync(screensFile(), JSON.stringify(screensCfg, null, 2)); } catch (e) { console.error('[screens]', e.message); }
   if (!screensCfg.appContext && !screensCfg.seeScreen) lastWindow = null;
   if (!screensCfg.seeScreen) screenConfirm.cancel(); // unticked while a picture waits: it can't be sent
+  if (!screensCfg.seeScreen || !screensCfg.clicks) clickConfirm.cancel(); // S33: nor clicked
   if (!screensCfg.duck) setDucked(false);
   updateWindowWatch();
   refreshTray();
@@ -1664,7 +1670,7 @@ async function captureWindow(info) {
     const part = Point.area(monitor, cut);
     const whole = { x: Math.round(part.x), y: Math.round(part.y), width: Math.round(part.width), height: Math.round(part.height) };
     const crop = process.platform === 'win32' ? screen.screenToDipRect(null, whole) : whole;
-    const window = { exe: info.exe, app: info.app, bounds: info.frame || info.bounds };
+    const window = { hwnd: info.hwnd, pid: info.pid, exe: info.exe, app: info.app, bounds: info.frame || info.bounds };
     return { image: `data:image/jpeg;base64,${jpeg.toString('base64')}`, seen: { window, crop } };
   } finally {
     for (const w of ours) if (alive(w)) w.setContentProtection(false);
@@ -1699,6 +1705,8 @@ ipcMain.handle('screen:preview', async (e, event) => {
     deskConfirm.cancel();
     contactConfirm.cancel();
     privateConfirm.cancel();
+    clickConfirm.cancel();
+    if (seen) seen.click = Point.wantsClick(asked.question); // S33: only the user's own words ask for a click
     const offer = screenConfirm.propose({ ...r, seen });
     console.log('[screen] one picture taken, waiting for the yes');
     return { id: offer.id, app: offer.app, image: r.image, question: asked.question, until: offer.until };
@@ -1714,6 +1722,7 @@ ipcMain.handle('screen:send', (e, id) => {
   const offer = fromOverlay(e) ? screenConfirm.take(String(id)) : null;
   const why = FrontShot.refuseSend(offer, frontWindow(), frontState());
   sentShot = why ? null : { id: offer.id, seen: offer.seen };
+  lastClick = null; // S33: an earlier click says nothing about this picture
   console.log(`[screen] ${why ? 'not sent' : 'sent on the yes'}`);
   return why ? { ok: false, say: why } : { ok: true };
 });
@@ -1736,8 +1745,93 @@ ipcMain.handle('screen:place', async (e, id, x, y) => {
   const inside = Boolean(at) && at.x >= b.x && at.y >= b.y && at.x < b.x + b.width && at.y < b.y + b.height;
   bus.emit('screen', { pointed: inside });
   console.log(`[screen] ${at ? (inside ? 'pointed' : 'pointed off the overlay: no mark') : 'not pointed: the window changed'}`);
-  return at ? { ok: true, x: at.x - b.x, y: at.y - b.y, inside } : { ok: false, say: Point.MOVED };
+  return at ? { ok: true, x: at.x - b.x, y: at.y - b.y, inside, ...(seen.click ? offerClick(seen, spot) : {}) } : { ok: false, say: Point.MOVED };
 });
+
+// ---- one click in that window (S33) ----
+// "/screen click the Format menu": after the mark, an offer to click there, once. The spot is
+// the one in the picture the user saw, never anything the overlay sends back: it answers with
+// an offer id. click.js holds every floor; they run when the offer is made and once more when
+// the system's helper is ready, right before it clicks. Windows only.
+const CAN_CLICK = process.platform === 'win32';
+const clickConfirm = Click.createConfirm();
+let clicking = false;
+let lastClick = null; // { id, at } of the last click Windows took: no place, no app
+
+// The desk's ticked apps, with the program each one starts.
+const clickable = () => openable().filter((e) => e.kind === 'app' && e.on)
+  .map((e) => ({ ...e, exe: Desk.isShortcut(e.kind, e.path, process.platform) ? deskShortcut(e)?.target || '' : e.path }));
+
+// May it click there now? { ok: true, at, info } or { ok: false, why }.
+function clickGate(entry, seen, point) {
+  const info = frontWindow();
+  const r = info?.frame || info?.bounds;
+  const verdict = Click.allowClick({
+    ...frontState(), on: screensCfg.clicks && screensCfg.seeScreen, supported: CAN_CLICK, info, entry, point, crop: seen.crop,
+    frame: r && CAN_CLICK ? screen.screenToDipRect(null, r) : r,
+  });
+  const same = Click.sameWindow(seen.window, info);
+  // a window that moved away from the spot: say that, not that the spot is outside it
+  const place = verdict.why === Click.WHY.outside || verdict.why === Click.WHY.corner;
+  if (!verdict.ok && (same || !place)) return verdict;
+  return same ? { ...verdict, info } : { ok: false, why: Click.WHY.moved };
+}
+
+// { click: { id, name, until } } for the card, or { refused } with the reason there is none.
+function offerClick(seen, point) {
+  const entry = Click.entryFor(frontWindow(), clickable());
+  const gate = clickGate(entry, seen, point);
+  console.log(`[click] ${gate.ok ? 'asking' : 'not offered'}`); // never where, nor in which app
+  if (!gate.ok) return { refused: gate.why };
+  hubLink.cancel(); // one offer at a time
+  deskConfirm.cancel();
+  screenConfirm.cancel();
+  contactConfirm.cancel();
+  privateConfirm.cancel();
+  const offer = clickConfirm.propose({ entry, seen, point });
+  return { click: { id: offer.id, name: offer.name, until: offer.until } };
+}
+
+async function clickFor(offer) {
+  const entry = desk.entries.find((x) => x.id === offer.entryId);
+  if (!Desk.stillTicked(offer, entry)) return Click.WHY.unticked;
+  const first = clickGate(clickable().find((x) => x.id === offer.entryId), offer.seen, offer.point);
+  if (!first.ok) return first.why;
+  if (!(await Desk.check(entry, deskDeps())).ok) return Click.WHY.unticked;
+  let paths;
+  try {
+    const exe = Desk.isShortcut(entry.kind, entry.path, process.platform) ? shell.readShortcutLink(entry.path).target : entry.path;
+    paths = [...new Set([exe, await fs.promises.realpath(exe)])];
+  } catch { return Click.WHY.unticked; }
+  const r = await clickOnce({
+    spawn, paths,
+    last: () => { // the helper is ready: everything again, with the app and the window as they are now
+      const now = clickable().find((x) => x.id === offer.entryId);
+      if (!Desk.stillTicked(offer, now)) return { why: Click.WHY.unticked };
+      const gate = clickGate(now, offer.seen, offer.point);
+      if (!gate.ok) return { why: gate.why };
+      const at = screen.dipToScreenPoint(gate.at);
+      overlay?.setIgnoreMouseEvents(true, { forward: true }); // the pointer may be on the Click button
+      return { hwnd: gate.info.hwnd, bounds: gate.info.frame || gate.info.bounds, at: { x: Math.round(at.x), y: Math.round(at.y) }, pid: process.pid };
+    },
+  });
+  if (r.word === 'clicked' && !r.back) console.warn('[click] the pointer was not seen back where it was');
+  return r.why || Click.refused(r.word);
+}
+
+// The yes: an offer id only.
+ipcMain.handle('click:go', async (e, id) => {
+  const offer = fromOverlay(e) && !clicking ? clickConfirm.take(String(id)) : null;
+  if (!offer) return { ok: false, say: Click.WHY.gone };
+  clicking = true;
+  let why = Click.WHY.failed;
+  try { why = await clickFor(offer); } catch (error) { console.error('[click]', error.message); } finally { clicking = false; }
+  if (!why) lastClick = { id: offer.id, at: Date.now() };
+  console.log(`[click] ${why ? 'not clicked' : 'clicked once'}`);
+  bus.emit('click', { ok: !why });
+  return why ? { ok: false, say: why } : { ok: true, say: Click.done(offer.name) };
+});
+ipcMain.handle('click:cancel', (e, id) => fromOverlay(e) && clickConfirm.cancel(String(id)));
 ipcMain.handle('screen:cancel', (e, id) => fromOverlay(e) && screenConfirm.cancel(String(id)));
 
 function openApps() {
@@ -1980,6 +2074,7 @@ function offerPost(room, text) {
   const name = Courier.findRoom(room, hubRoomNames());
   if (!name) return { error: hubRoomNames().length ? "Which room? Say or type its name, for example /reply ai-01-roadmap thanks." : "I'm not watching any hub room. Choose some in Hub settings." };
   deskConfirm.cancel(); // S26: one offer at a time, post or open
+  clickConfirm.cancel();
   screenConfirm.cancel();
   contactConfirm.cancel(); // E1: or a contact
   // S27a: bound to this hub, account and room; checked again at the yes
@@ -2213,6 +2308,7 @@ ipcMain.handle('desk:propose', (e, event) => {
 const openable = () => desk.entries.filter((x) => !deskProblems.has(x.id));
 function deskOffer(entry, front = false) {
   hubLink.cancel(); // one offer at a time, post or open
+  clickConfirm.cancel();
   screenConfirm.cancel();
   contactConfirm.cancel(); // E1: or a contact
   const offer = deskConfirm.propose({ ...entry, front });
@@ -2582,6 +2678,7 @@ ipcMain.handle('contacts:propose', (e, event) => {
   hubLink.cancel(); // one offer at a time
   deskConfirm.cancel();
   screenConfirm.cancel();
+  clickConfirm.cancel();
   const o = contactConfirm.propose(what);
   return { id: o.id, op: o.op, name: o.name, address: o.address, to: o.to, until: o.until };
 });

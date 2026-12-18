@@ -29,11 +29,13 @@
 // |            |   never its name or its path                                             |
 // | `screen`   | { pointed } a reply pointed at the window in a picture (S31): true when   |
 // |            |   the mark was shown, false when not; never where, never which window    |
+// | `click`    | { ok } a click the user confirmed was delivered (S33), or was not:        |
+// |            |   never where, never in which app                                        |
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();
   else root.NpcBus = factory();
 })(typeof self !== 'undefined' ? self : this, function () {
-  const TYPES = ['input', 'reply', 'state', 'speech', 'reminder', 'hub', 'desk', 'screen'];
+  const TYPES = ['input', 'reply', 'state', 'speech', 'reminder', 'hub', 'desk', 'screen', 'click'];
   const INPUT_KINDS = ['typed', 'heard', 'tick', 'back', 'reminder', 'hub'];
 
   // log(type, error): where a throwing handler is reported; it never breaks emit().

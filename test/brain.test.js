@@ -425,6 +425,17 @@ test('a /screen picture is sent once; history says which app, with no title and 
   assert.ok(!past.includes('AAAA') && !past.includes('SECRET'));
 });
 
+test('"I clicked it" on the turn after a /screen picture goes, unless main recorded a click (S33)', async () => {
+  brain.forget();
+  const claim = () => reply({ say: 'I clicked it.', actions: [], next_check_seconds: 60 });
+  stubFetch(okReply(), claim(), claim());
+  const visionRt = { ...rt, vision: true };
+  await brain.think({ kind: 'typed', text: 'where is Save?', image: 'AAAA', camera: 'fresh', shared: 'screen', app: 'Notepad' }, body, visionRt);
+  assert.doesNotMatch((await brain.think(typed('go ahead'), body, visionRt)).say, /I clicked/);
+  assert.equal((await brain.think(typed('did it work?'), { ...body, clicked: true }, visionRt)).say, 'I clicked it.');
+  brain.forget();
+});
+
 test('canSee(): Claude yes, compat by its setting, Ollama by capability', async () => {
   assert.equal(await brain.canSee({ kind: 'claude' }), true);
   assert.equal(await brain.canSee({ kind: 'compat', vision: false }), false);
