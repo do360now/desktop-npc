@@ -51,6 +51,7 @@ passed explicitly, not broadcast.
 | `reminder` | `{ id, fired, missed }` / `{ id, snoozed }` / `{ id, done }` | `deliverReminder`, `reminder:act` |
 | `hub` | `{ state, code }` / `{ room, seq, reason, held }` / `{ id, room, count, told }` | `setHubState`, `onHubMessage`, `pumpHub` (S21) |
 | `screen` | `{ pointed }`: whether a mark was shown; never where, or on which window | `screen:place` (S31) |
+| `click` | `{ ok }`: whether a click the user confirmed was delivered; never where, or in which app | `click:go` (S33) |
 
 `AI01_DEBUG_BUS=1` prints every event to the terminal.
 
