@@ -1770,8 +1770,11 @@ function clickGate(entry, seen, point) {
     ...frontState(), on: screensCfg.clicks && screensCfg.seeScreen, supported: CAN_CLICK, info, entry, point, crop: seen.crop,
     frame: r && CAN_CLICK ? screen.screenToDipRect(null, r) : r,
   });
-  if (!verdict.ok) return verdict;
-  return Click.sameWindow(seen.window, info) ? { ...verdict, info } : { ok: false, why: Click.WHY.moved };
+  const same = Click.sameWindow(seen.window, info);
+  // a window that moved away from the spot: say that, not that the spot is outside it
+  const place = verdict.why === Click.WHY.outside || verdict.why === Click.WHY.corner;
+  if (!verdict.ok && (same || !place)) return verdict;
+  return same ? { ...verdict, info } : { ok: false, why: Click.WHY.moved };
 }
 
 // { click: { id, name, until } } for the card, or { refused } with the reason there is none.
