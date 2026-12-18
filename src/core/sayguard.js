@@ -49,13 +49,24 @@
   // phone will remind me", "those photos remind me of home"), and so is a question about
   // the past ("Did I already ask you to remind me?").
   const CLAUSES = (said) => plain(said).toLowerCase()
-    .split(/[.!?;:\n]+|,\s*|\s+(?:and|but|so|then)\s+(?=(?:please\s+)?(?:remind|set|start|ping|nudge|wake|can|could|will|would|don't|do not|make|tell|let|add|create|give|put|schedule|i)\b)/)
+    .split(/(?:[!?;\n]|[.:](?!\d))+|,\s*|\s+(?:and|but|so|then)\s+(?=(?:please\s+)?(?:remind|set|start|ping|nudge|wake|can|could|will|would|don't|do not|make|tell|let|add|create|give|put|schedule|i)\b)/)
     .map((c) => c.trim()).filter(Boolean);
   const FILL = "(?:(?:ok(?:ay)?|hey|hi|hello|so|and|also|oh|ai-?01|now|just|then|please|pls|plz|kindly|actually|but|yes|yeah|sure|great|thanks|alright|right|um|uh|well|quickly|btw|hmm)\\b[\\s,]*)*";
   const MODAL_YOU = "(?:(?:can|could|will|would|won't|can't)\\s+(?:you|u|ya)\\s+(?:(?:please|maybe|just|also|quickly|kindly)\\s+)*)";
   const WANT = "(?:(?:i\\s+(?:want|need|would\\s+like|'d\\s+like|'d\\s+love|would\\s+love|wanna|will\\s+need|'ll\\s+need)|i'd\\s+(?:like|love))\\s+(?:(?:you\\s+)?to\\s+)?|(?:can|could|may)\\s+(?:i|we)\\s+(?:get|have)\\s+|let'?s\\s+)";
   const TO = "(?:(?:(?:don't|do not|never)\\s+forget|be\\s+sure|remember|try|go\\s+ahead\\s+and|you\\s+(?:can|could|should|must|need|have))\\s+(?:to\\s+)?|make\\s+sure\\s+(?:you\\s+|to\\s+)?)";
-  const HEAD = `^${FILL}(?:${MODAL_YOU}|${WANT}|${TO})?(?:please\\s+)?`;
+  // A time or a topic may come first, with or without a comma, since speech recognition
+  // seldom gives one: "at 5 remind me", "tomorrow morning remind me", "every day at 9 ...",
+  // "for the pasta set a timer", "when I get home remind me". A lead is a time word or a
+  // short phrase that starts with a preposition and holds no subject: in "after lunch Sam
+  // will remind me" the clause still has its own subject, so it stays a remark.
+  const PRONOUN = "(?:i|he|she|they|we|you|it|someone|somebody|everyone|nobody)";
+  const TIME_LEAD = "(?:tomorrow|tonight|today|later|soon|first\\s+thing|morning|afternoon|evening|night|noon|midnight|daily|weekly|weekdays?|weekends?|[a-z]+days?|(?:this|next|every|each)(?:\\s+other)?\\s+[\\w-]+)";
+  const PREP_LEAD = `(?:at|by|in|on|after|before|around|until|till|from|for|about|during|within|over|past|with|come)\\s+(?:(?:the|a|an|my|our|this|that|half|about|around|quarter|exactly|like)\\s+){0,2}(?!${PRONOUN}\\b)[\\w:.'-]+(?:\\s+(?:past|to)\\s+[\\w:'-]+)?(?:\\s+(?:am|pm|a\\.m\\.|p\\.m\\.|o'clock|sharp|minutes?|mins?|hours?|hrs?|seconds?|secs?|days?|weeks?|time|break|tomorrow|tonight|today))?`;
+  const SUB_LEAD = `(?:when|once|as\\s+soon\\s+as|after|before|if|whenever)\\s+(?:i|we)\\s+(?:(?!(?:remind|set|start|ping|nudge|wake|can|could|will|would|please)\\b)[\\w'-]+\\s+){0,3}?[\\w'-]+`;
+  const LEAD = `(?:(?:${TIME_LEAD}|${PREP_LEAD}|${SUB_LEAD})[\\s,]+${FILL}){0,3}`;
+  const START = `^${FILL}${LEAD}`;
+  const HEAD = `${START}(?:${MODAL_YOU}|${WANT}|${TO})?(?:please\\s+)?`;
   const NOUN = "(?:reminders?|timers?|alarms?|alarm clock|wake-?up call|nudge|heads[- ]?up)";
   const SET_VERB = "(?:set|start|add|create|make|schedule|put|give|get|run|book|pop|stick|throw|need|want|have|arrange|program|queue|leave|fire)";
   const FRAGMENT_DET = "(?:a|an|another|one|two|three|four|five|\\d[\\w.-]*|quick|little|short|new|egg|kitchen|oven|tea|pasta|pomodoro|morning|wake-?up|[a-z]+-(?:minute|min|hour|second)s?|minutes?|mins?|hours?|seconds?|secs?)";
@@ -65,16 +76,16 @@
     `${HEAD}get\\s+(?:me|us)\\s+up\\b`,
     `${HEAD}(?:tell|let)\\s+(?:me|us)\\s+(?:know\\s+)?(?:to|when|at|in|after|once)\\b`,
     `${HEAD}(?:(?:don't|do not|never)\\s+let\\s+(?:me|us)\\s+forget|make\\s+sure\\s+(?:i|we)\\s+(?:don't\\s+forget|remember))\\b`,
-    `^${FILL}(?:would|do)\\s+you\\s+mind\\s+(?:(?:reminding|pinging|nudging|waking)\\s+(?:me|us)|setting\\s+(?:[\\w'-]+\\s+){0,3}?${NOUN})\\b`,
+    `${START}(?:would|do)\\s+you\\s+mind\\s+(?:(?:reminding|pinging|nudging|waking)\\s+(?:me|us)|setting\\s+(?:[\\w'-]+\\s+){0,3}?${NOUN})\\b`,
     // "set a 10 minute timer", "set my alarm for 7", "I need a reminder", "can I get a timer"
     `${HEAD}${SET_VERB}(?:\\s+up)?\\s+(?:[\\w'-]+\\s+){0,3}?${NOUN}\\b`,
-    `^${FILL}${WANT}(?:${SET_VERB}\\s+)?(?:[\\w'-]+\\s+){0,3}?${NOUN}\\b`,
+    `${START}${WANT}(?:${SET_VERB}\\s+)?(?:[\\w'-]+\\s+){0,3}?${NOUN}\\b`,
     // a bare request: "timer for 10 minutes please", "reminder: call mum at 6", "a reminder at 5"
-    `^${FILL}(?:${FRAGMENT_DET}\\s+){0,3}${NOUN}(?:\\s*$|\\s+(?:for|at|in|to|about|on|please|of|tomorrow|tonight|today|this|next|every|\\d))`,
+    `${START}(?:${FRAGMENT_DET}\\s+){0,3}${NOUN}(?:\\s*$|\\s+(?:for|at|in|to|about|on|please|of|tomorrow|tonight|today|this|next|every|\\d))`,
   ].join('|'), 'i');
   // "Don't remind me", "no need for a timer", "I don't need a reminder", "cancel the alarm".
   // A remark that holds a no ("I have no alarm") is not one, nor is "don't forget to remind me".
-  const REFUSES = new RegExp(`^${FILL}(?:(?:you|u|i|we)\\s+)?(?:don't|dont|do not|won't|will not|never|no need (?:to|for)|not|didn't|doesn't|no more|no|stop|cancel|delete|remove|clear|skip|turn off|switch off|forget|never ?mind|scrap|drop)\\s+(?:(?:need|want|have|bother|please|to|ever|any|set|setting|add|make|give|start|me|us|a|an|the|that|this|my|another|more|ask|asking|you|about|for|those|these|it)\\s+){0,4}(?:remind\\w*|reminders?|timers?|alarms?|ping\\w*|nudg\\w*)\\b`, 'i');
+  const REFUSES = new RegExp(`${START}(?:(?:you|u|i|we)\\s+)?(?:don't|dont|do not|won't|will not|never|no need (?:to|for)|not|didn't|doesn't|no more|no|stop|cancel|delete|remove|clear|skip|turn off|switch off|forget|never ?mind|scrap|drop)\\s+(?:(?:need|want|have|bother|please|to|ever|any|set|setting|add|make|give|start|me|us|a|an|the|that|this|my|another|more|ask|asking|you|about|for|those|these|it)\\s+){0,4}(?:remind\\w*|reminders?|timers?|alarms?|ping\\w*|nudg\\w*)\\b`, 'i');
   const refusedReminder = (said) => CLAUSES(said).some((c) => REFUSES.test(c));
   const askedForReminder = (said) => {
     const clauses = CLAUSES(said);
@@ -285,14 +296,34 @@
   // 10): "I'll check the backup warnings right away", "I'm on it", "I passed it along",
   // "I've told Wren it's fine", "I'll ping you at 5". Not "I can't post from here".
   const HUB_PROMISE = new RegExp([
-    "\\b(?:i'll|i will|i'm going to|i am going to|i'm gonna|i shall|let me|we'll|i'd be (?:happy|glad) to)\\b",
+    "\\b(?:i'll|i will|i'm going to|i am going to|i'm gonna|i shall|we'll|i'd be (?:happy|glad) to)\\b",
+    // "Let me check" offers to act; "let me know" asks, and "Maya let me know" is someone else.
+    "(?:^|[,;:]\\s*)(?:(?:ok(?:ay)?|sure|right|so|alright|now)[\\s,]+)*let me (?!know\\b)",
     "\\bi can (?:do|handle|take care|check|fix|look into|sort|follow|pass|forward|send|post|reply|let)\\b",
     "\\b(?:i'm|i am) (?:on (?:it|that|this)|looking into|checking|handling|working on|taking care|passing|forwarding|sorting|following up)\\b",
     "\\bleave (?:it|that|this) (?:to|with) me\\b|\\bconsider it (?:done|handled|sorted)\\b|^(?:will do|on it)\\b",
     "\\bi(?:'ve| have)?\\s+(?:just\\s+|already\\s+|now\\s+)?(?:passed|told|let \\w+ know|informed|notified|forwarded|sent|posted|checked|fixed|handled|done|taken care|took care|replied|answered|approved|confirmed|acknowledged|flagged|escalated|updated|scheduled|set|added|noted|saved|remembered|pinged|messaged|reminded|relayed|sorted)\\b",
   ].join('|'), 'gi');
-  const isHubPromise = (s) => !isQuestion(s) && [...plain(s).matchAll(HUB_PROMISE)].some((m) => !NEGATED.test(m[0]) && !NEGATED.test(plain(s).slice(Math.max(0, m.index - 12), m.index)));
-  const dropHubPromises = (say) => join(sentences(say).filter((s) => !isHubPromise(s)));
+  // People write hub messages in the first person, and the model often passes them on word
+  // for word. Such an "I" is the sender's, not Ai-01's: a match inside quotation marks; one
+  // after a colon or a word like "says" in its own clause ("From juno: I fixed the login
+  // bug"); and one whose words, from the match on, are the message's own words, even when
+  // the message is short ("I'll be late"). Only what is left is Ai-01's promise.
+  const QUOTE_SPAN = /"[^"]*"|“[^”]*”|(?:^|\s)'[^']*'(?=[\s.,;:!?]|$)/g;
+  const SENDER_SAYS = /(?::|\b(?:says?|said|writes?|wrote|posted|asks?|asked|tells? (?:you|us|everyone|the room)|told (?:you|us|everyone|the room)|reports?|reported|mentions?|mentioned|adds?|added|replies|replied|announces?|announced|from\s+[\w@.-]+))\s*["“']?(?:\s*that)?\s*$/i;
+  const firstWords = (s, at, n) => words(s.slice(at)).slice(0, n);
+  function sendersOwn(s, m, text) {
+    for (const q of s.matchAll(QUOTE_SPAN)) if (m.index >= q.index && m.index < q.index + q[0].length) return true;
+    // the clause up to the match: a sender and a reporting word or a colon lead into it
+    const before = s.slice(0, m.index).split(/[;]|,\s*(?:and|but|so)\s+|\s+(?:and|but|so)\s+(?=i\b)/i).pop();
+    if (SENDER_SAYS.test(before)) return true;
+    // four words from the match on, or fewer when the sentence ends sooner
+    const w = firstWords(s, m.index, 4);
+    return Boolean(text) && w.length >= 2 && ` ${words(text).join(' ')} `.includes(` ${w.join(' ')} `);
+  }
+  const isHubPromise = (s, text) => !isQuestion(s) && [...plain(s).matchAll(HUB_PROMISE)].some((m) =>
+    !NEGATED.test(m[0]) && !NEGATED.test(plain(s).slice(Math.max(0, m.index - 12), m.index)) && !sendersOwn(plain(s), m, text));
+  const dropHubPromises = (say, text) => join(sentences(say).filter((s) => !isHubPromise(s, text)));
 
   // An approval, a sign-off or a go-ahead, in any common wording (item 11): what a hub message
   // must never get the user to have given.

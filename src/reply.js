@@ -383,7 +383,7 @@
     // warnings right away" is taken out, the report stays (#7933). The fix name doesn't end
     // in "on hub", so brain.js keeps what is left.
     if (kind === 'hub' && say) {
-      const kept = Guard.dropHubPromises(say);
+      const kept = Guard.dropHubPromises(say, hub && hub.text);
       if (kept !== say) fixes.add('dropped promise in hub report');
       say = kept;
     }

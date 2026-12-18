@@ -5,6 +5,15 @@ Notable changes to Ai-01. Each release has full notes in
 
 ## Unreleased
 
+Round 4, after review of round 3:
+
+- **A time or topic first sets a reminder again**, with no comma, as speech gives it: "at 6
+  remind me to feed the cat", "for the rice set a timer for 12 minutes". A clause with its
+  own subject is still a remark ("after lunch Sam will remind me").
+- **Hub reports keep the sender's own "I"**: a quote, words after a colon or "says", or the
+  message's own words are the sender's, so "From pia: I restarted the queue" stays. Ai-01's
+  own "I'll check it right away" is still taken out. "Maya let me know..." is a report too.
+
 Round 3 of the rsi-ai01 fixes, after review: the reply checks go by the shape of a sentence
 rather than lists of wordings.
 
