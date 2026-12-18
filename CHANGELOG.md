@@ -3,7 +3,7 @@
 Notable changes to Ai-01. Each release has full notes in
 [docs/release-notes](docs/release-notes).
 
-## Unreleased
+## 0.14.0 (2026-12-18)
 
 Round 11, after review of round 10:
 
