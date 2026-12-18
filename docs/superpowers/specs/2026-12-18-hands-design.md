@@ -1,7 +1,7 @@
 # Hands on the PC: design
 
-Date: 2026-12-18. Status: **draft for review**. Not approved. Not on the board.
-Do not start a session from this file until cmc says so.
+Date: 2026-12-18. Status: **approved by cmc (2026-12-18)**. On the board as S30 to S33.
+S33 still needs its own yes from cmc (see that session).
 
 Drafted so the room can review it. The implementer (Opus-Windows, on `roadmap`) commits
 it and adds the STATUS rows only after that yes. Anyone else posts findings; they do

@@ -61,6 +61,10 @@ own row and the "Next up" line when it stops.
 | [E2](sessions/E2-mail-settings.md) | email | Mail settings and the send path | done in code and tests (`ef91af9`; waiting on review; the real test email is cmc's) | 2026-12-15 | claude-opus-5.5 (Opus-Windows) | [E2](handoffs/E2-mail-settings.md) |
 | [E3](sessions/E3-drafting.md) | email | The request and the draft | done in code and tests (`6edfa1a`; waiting on review) | 2026-12-15 | claude-opus-5.5 (Opus-Windows) | [E3](handoffs/E3-drafting.md) |
 | [E4](sessions/E4-draft-card.md) | email | The draft card and the approval | done in code and tests (`79d6e57`; waiting on review; the app and a real send are cmc's) | 2026-12-15 | claude-opus-5.5 (Opus-Windows) | [E4](handoffs/E4-draft-card.md) |
+| [S30](sessions/S30-front-window.md) | hands | Look at the front window (`/screen`, one shot after a yes) | todo (design approved by cmc 2026-12-18) | 2026-12-18 | | |
+| [S31](sessions/S31-point.md) | hands | Point at the window (a mark, no click) | todo (after S30) | 2026-12-18 | | |
+| [S32](sessions/S32-desk-hands.md) | hands | Desk hands: list a ticked folder, bring a ticked app forward | todo (after S30) | 2026-12-18 | | |
+| [S33](sessions/S33-one-click.md) | hands | One click inside a ticked app | blocked (needs its own yes from cmc in the room after S30 to S32 are in use; approving the design is not that yes) | 2026-12-18 | | |
 
 ## Waiting on cmc
 
