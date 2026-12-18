@@ -141,6 +141,9 @@ public static class Ai01Raise {
   [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
   [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
+  [DllImport("user32.dll")] static extern bool BringWindowToTop(IntPtr h);
+  [DllImport("user32.dll")] static extern bool AttachThreadInput(uint from, uint to, bool on);
+  [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
   [DllImport("user32.dll")] static extern bool ShowWindowAsync(IntPtr h, int cmd);
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
   [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int a, out int v, int n);
@@ -182,11 +185,24 @@ public static class Ai01Raise {
     if (found == IntPtr.Zero) return "none";
     if (IsIconic(found)) ShowWindowAsync(found, 9);
     SetForegroundWindow(found);
-    for (int i = 0; i < 20; i++) {
-      if (GetForegroundWindow() == found && !IsIconic(found)) return "raised";
+    if (Seen(found, 6)) return "raised";
+    Joined(found);
+    return Seen(found, 20) ? "raised" : "blocked";
+  }
+  static bool Seen(IntPtr h, int tries) {
+    for (int i = 0; i < tries; i++) {
+      if (GetForegroundWindow() == h && !IsIconic(h)) return true;
       Thread.Sleep(50);
     }
-    return "blocked";
+    return false;
+  }
+  // Windows refuses a program the user did not just click or type in. The user did say yes,
+  // so ask once more as part of the front window's input queue. Nothing is put in the queue.
+  static void Joined(IntPtr h) {
+    uint pid, me = GetCurrentThreadId(), front = GetWindowThreadProcessId(GetForegroundWindow(), out pid);
+    if (front == 0 || front == me || !AttachThreadInput(me, front, true)) return;
+    try { BringWindowToTop(h); SetForegroundWindow(h); }
+    finally { AttachThreadInput(me, front, false); }
   }
 }
 "@
