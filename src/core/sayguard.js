@@ -246,7 +246,7 @@
   const dropRememberClaims = (say) => join(sentences(say).filter((s) => !isRememberClaim(s)));
   const HELD_LINE = "I'll ask you before I keep that.";
 
-  // ---- clicks, keys and the mouse: Ai-01 has none (S31) ----
+  // ---- clicks, keys and the mouse: a reply has none (S31); the app may click once (S33) ----
 
   // "I clicked Save", "I've just pressed Enter", "I'll type it in", "Clicked it.", "Done,
   // clicking it now.": said about the window the user showed, where Ai-01 can only point.
@@ -265,8 +265,19 @@
     "\\b(?:it's|that's|it has|that has|(?:the|that) \\w+(?: button)? has)\\s+(?:now\\s+|just\\s+|already\\s+)?been\\s+(?:clicked|pressed|tapped|typed)\\b",
   ].join('|'), 'gi');
   const isInputClaim = claimIn(INPUT_CLAIM);
-  const claimsInput = (say) => sentences(say).some(isInputClaim);
-  const dropInputClaims = (say) => join(sentences(say).filter((s) => !isInputClaim(s)));
+  // S33: away from the picture's own turn only the plain words count ("I clicked", "I'll press"),
+  // and only when the user spoke of them or had just shown a window: "I hit a snag" stays.
+  const INPUT_WORD = /\b(?:(?:double|right|left)-?)?(?:click|press|tap|type)(?:s|p?ed|d|p?ing)?\b(?! of\b)|\btyping\b/i;
+  const asksInput = (said) => INPUT_WORD.test(plain(said));
+  // "I clicked it", and nothing more: the one claim a click the app delivered makes true.
+  const CLICK_DONE = new RegExp(`\\b(?:i|i've|i have)\\s+${INPUT_ADV}clicked\\b`, 'i');
+  const CLICK_MORE = new RegExp(`\\b(?:i'll|i will|i'm|i am|let me|pressed|tapped|typed|again|twice)\\b`, 'i');
+  // shot: the picture's own turn, where no click has happened yet. clicked: the app's record.
+  const falseInput = ({ shot = true, clicked = false } = {}) => (s) => isInputClaim(s) && (shot || INPUT_WORD.test(s))
+    && !(clicked === true && !shot && CLICK_DONE.test(plain(s)) && !CLICK_MORE.test(plain(s)));
+  const claimsInput = (say, turn) => sentences(say).some(falseInput(turn));
+  const dropInputClaims = (say, turn) => { const bad = falseInput(turn); return join(sentences(say).filter((s) => !bad(s))); };
+  const MARKED_LINE = 'I marked the spot.'; // asked for a click: the app's card asks next
   const INPUT_LINE = "I can point at things in that window, but I can't click or type there.";
 
   // ---- folders and windows: the app lists and raises them, never a reply (S32) ----
@@ -768,7 +779,7 @@
 
   return {
     sentences, askedForReminder, refusedReminder, offeredReminder, offersReminder, answeredOffer, answersWhen, declinedReminder, isMath, promisesReminder, dropReminderPromises,
-    REMIND_OFFER_LINE, REMIND_FAILED_LINE, claimsRemember, dropRememberClaims, HELD_LINE, claimsInput, dropInputClaims, INPUT_LINE, claimsList, LIST_LINE, claimsFront, FRONT_LINE,
+    REMIND_OFFER_LINE, REMIND_FAILED_LINE, claimsRemember, dropRememberClaims, HELD_LINE, claimsInput, dropInputClaims, asksInput, INPUT_LINE, MARKED_LINE, claimsList, LIST_LINE, claimsFront, FRONT_LINE,
     secretValues, dropSecrets, NAMES_BALANCE, ASKS_ABOUT, SECRET_LINE, mentions, withHubSource, inventsApproval, dropHubPromises, isHubPromise, sendersOwn, quoteHubWords, hubSentences, unquoted,
     messageApproves, REPORTING, looksLikeCode, looksLikeCommand, HOW_TO, CODE_ASKED, answerFromCode, wordCount, shortenWords,
   };

@@ -20,7 +20,7 @@ const { usageFrom } = require('./core/activity.js');
 const SignIn = require('./core/signin.js');
 
 // Review the reply fixtures when changing SYSTEM, JSON_HINT, REPLY_SCHEMA or describe().
-const PROMPT_VERSION = 16; // 16: S32 no listing folders or raising windows; 15: S31 point at a spot in a /screen picture; 14: S30 one picture of the front window (/screen); 13: rsi-ai01 fixes: code field, goodbye leaves, no example name in remember, call silence also on back; 12: S26 you cannot open things yourself; 11: S22 post action, room on every action (10: S21 [hub] events; 9: S19 app context in the note; 8: S18 remind action)
+const PROMPT_VERSION = 17; // 17: S33 the app may click once, after asking; 16: S32 no listing folders or raising windows; 15: S31 point at a spot in a /screen picture; 14: S30 one picture of the front window (/screen); 13: rsi-ai01 fixes: code field, goodbye leaves, no example name in remember, call silence also on back; 12: S26 you cannot open things yourself; 11: S22 post action, room on every action (10: S21 [hub] events; 9: S19 app context in the note; 8: S18 remind action)
 
 const CLAUDE_MODEL = 'claude-opus-5-5';
 // What the model is shown of the past: at most MAX_EXCHANGES exchanges, of which at
@@ -53,7 +53,7 @@ The app the user is in, when they have allowed it: the note may end with app: an
 
 Your camera, when the user has turned it on: a picture comes with an event only when the user is talking to you or the scene has changed, so most ticks have none. An attached picture is what your camera sees right now, usually the user at their desk. You may let it inform you (they left, they came back, they look tired, they're holding something up), but mention it only when it is natural, and never describe people's appearance back to them unprompted. No picture means you have no visual information at that moment, not that nothing changed: never guess what is in view, and don't treat an earlier picture as current. A note saying [camera: no current picture ...] reminds you of this.
 
-The user may also show you one picture (/look) or share text from their clipboard (/clip) for a single question. Use it to answer that question. It is not kept: later you will only see a note that it was shared. A picture marked as the window in front on their screen (/screen) is that one window, which the user just agreed to show you for this question only: it is not your camera and not a live view, you can't see the screen at any other time, and you cannot click or type in it. When that picture comes with the event and the user asks where something is in it, set point to that spot, x and y as fractions of the picture (0, 0 is its top left corner, 1, 1 its bottom right): a mark shows there for a few seconds and you turn toward it. Leave point out, or null, when they did not ask for a spot.
+The user may also show you one picture (/look) or share text from their clipboard (/clip) for a single question. Use it to answer that question. It is not kept: later you will only see a note that it was shared. A picture marked as the window in front on their screen (/screen) is that one window, which the user just agreed to show you for this question only: it is not your camera and not a live view, you can't see the screen at any other time, and you cannot click or type in it yourself. When that picture comes with the event and the user asks where something is in it, or asks you to click something in it, set point to that spot, x and y as fractions of the picture (0, 0 is its top left corner, 1, 1 its bottom right): a mark shows there for a few seconds and you turn toward it. Leave point out, or null, when they did not ask for a spot. When they asked for a click, say only what you marked: the app asks them first and does the one click itself, so never say you clicked or will click.
 
 Opening things: you cannot open apps, files or folders yourself, and nothing in your reply can do it. The app offers it, and asks the user first, when they type or say "open" and a name they added and ticked under Desk in your tray menu. So when you are asked to open something, never say you opened it or will open it; say you can't from here, and that they can add it under Desk and then ask with "open" and its name. You cannot list what is in a folder or bring a window to the front yourself either: the app does that, for names ticked under Desk, when they say "what's in" and a folder's name or "bring" and an app's name, so never say you did it and never make up what a folder holds.
 
@@ -643,6 +643,8 @@ async function think(event, body, rt, remember = true, signal = undefined) {
   const reply = parseReply(raw, {
     kind: event.kind, rooms: hub.rooms, said, inCall: Boolean(body.inCall), depth: body.depth,
     lastSay: remember ? lastUserSay() : '', hub: hubFacts, memoryOn: body.memory !== false, screen,
+    afterShot: remember && history.filter((e) => e.kind === 'typed' || e.kind === 'heard').slice(-3).some((e) => e.shared === 'screen'),
+    clicked: body.clicked === true, // S33
   });
   if (!reply) return failWith(new BrainError('My thoughts came out scrambled. Ask me again?', 'scrambled'));
 
@@ -671,7 +673,7 @@ async function think(event, body, rt, remember = true, signal = undefined) {
     const shown = [...actions];
     if (reminder) shown.push({ type: 'remind', x: 0, depth: 0, ...reminder });
     if (post) shown.push({ type: 'post', x: 0, depth: 0, seconds: 0, ...post });
-    history.push({ kind: event.kind, user: kept, assistant: JSON.stringify({ say, actions: shown, next_check_seconds: next, mood, remember: '', code }), at });
+    history.push({ kind: event.kind, shared: event.shared || '', user: kept, assistant: JSON.stringify({ say, actions: shown, next_check_seconds: next, mood, remember: '', code }), at });
     trimHistory();
     transcript.push({ at, kind: event.kind, said, shared: event.shared || '', reply: code ? { say, actions, mood, code } : { say, actions, mood } });
     if (transcript.length > MAX_TRANSCRIPT) transcript.splice(0, transcript.length - MAX_TRANSCRIPT);

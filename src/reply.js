@@ -153,7 +153,9 @@
   // switched off, so nothing said can be kept.
   // screen (S31): the user's question came with a picture of the front window. Only then may
   // the reply point: point is { x, y } in fractions of that picture, and is left out otherwise.
-  function validateReply(obj, { kind, rooms = [], said = '', inCall = false, depth = 0, lastSay = '', hub = null, memoryOn = true, screen = false } = {}) {
+  // afterShot (S33): a window was shown a turn or two ago. clicked: the app delivered a click
+  // the user confirmed, moments ago; main's record, never the model's word.
+  function validateReply(obj, { kind, rooms = [], said = '', inCall = false, depth = 0, lastSay = '', hub = null, memoryOn = true, screen = false, afterShot = false, clicked = false } = {}) {
     if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return { ok: false, reason: 'the reply is not an object' };
     if (typeof obj.say !== 'string') return { ok: false, reason: 'say is missing or not a string' };
     // A long list of bad actions must not create an unbounded log or echo model text.
@@ -395,11 +397,13 @@
         if (remember && held.remember && memoryOn) say = `${say} ${Guard.HELD_LINE}`.trim();
         else fallback = fallback || 'Okay.';
       }
-      // Ai-01 can point at the window in the picture, and that is all it can do there (S31).
-      if (shot && Guard.claimsInput(say)) {
-        say = Guard.dropInputClaims(say);
+      // A reply can point at the window in the picture, and that is all it can do there (S31).
+      // The turns after it too, unless the app did click (S33).
+      const turn = { shot, clicked };
+      if ((shot || (USER_TURNS.includes(kind) && (afterShot || Guard.asksInput(said)))) && Guard.claimsInput(say, turn)) {
+        say = Guard.dropInputClaims(say, turn);
         fixes.add('dropped click claim');
-        if (!say) fallback = Guard.INPUT_LINE;
+        if (!say) fallback = point && Point.wantsClick(said) ? Guard.MARKED_LINE : Guard.INPUT_LINE;
       }
       if (!say && before && USER_TURNS.includes(kind)) say = fallback || 'Okay.';
     }

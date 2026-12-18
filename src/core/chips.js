@@ -20,6 +20,7 @@
     confirm: 'Yes', // a contact echo (E1): save, rename or remove what main holds for that offer id
     keep: 'Remember', // a private-looking note (rsi-ai01): keep what main holds for that offer id
     setit: 'Set it', // a private-looking reminder (rsi-ai01): set what main holds for that offer id
+    click: 'Click', // a click offer (S33): one click at the spot main holds for that offer id
     shot: 'Send', // a picture of the front window (S30), shown above the chips: send that one
   });
   const MAX = 3;
@@ -48,6 +49,7 @@
   // rsi-ai01: the offer id; what is 'remember' or 'reminder'
   const forPrivate = (id, what) => row([[what === 'reminder' ? 'setit' : 'keep', id], ['cancel', id]]);
   const forScreen = (id) => row([['shot', id], ['cancel', id]]); // S30: the offer id
+  const forClick = (id) => row([['click', id], ['cancel', id]]); // S33: the offer id, never a place
   // Code shown under the speech (cmc, 2026-12-16): Copy puts the code alone on the clipboard.
   const forCode = (code) => (String(code || '').trim() ? row([['copy', code]]) : []);
 
@@ -55,5 +57,5 @@
   // A user's answer worth copying: longer than about COPY_WORDS words.
   const forReply = (say) => (words(say) > COPY_WORDS ? row([['copy', say]]) : []);
 
-  return { KINDS, MAX, COPY_WORDS, make, row, forReminder, forReply, forHub, forPost, forDesk, forFront, forContact, forPrivate, forScreen, forCode, words };
+  return { KINDS, MAX, COPY_WORDS, make, row, forReminder, forReply, forHub, forPost, forDesk, forFront, forContact, forPrivate, forScreen, forClick, forCode, words };
 });

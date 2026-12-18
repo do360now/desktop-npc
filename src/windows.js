@@ -53,7 +53,7 @@ while ($true) {
     [void][Ai01Win]::GetMonitorInfo([Ai01Win]::MonitorFromWindow($h, 2), [ref]$mi)
     $m = $mi.rcMonitor
     $line = [ordered]@{
-      pid = $procId; exe = $names[$procId][0]; app = $names[$procId][1]
+      hwnd = $h.ToInt64(); pid = $procId; exe = $names[$procId][0]; app = $names[$procId][1]
       title = [Ai01Win]::Text($h); cls = [Ai01Win]::Cls($h); min = [Ai01Win]::IsIconic($h)
       bounds = @($r.L, $r.T, ($r.R - $r.L), ($r.B - $r.T))
       frame = @($v.L, $v.T, ($v.R - $v.L), ($v.B - $v.T))
