@@ -1,14 +1,16 @@
 # Status
 
-**S37, bring the open window forward: done** (2026-12-18, `34b4ac2` on `roadmap`, not released, not pushed): on Windows "bring" raises the window an app already has instead of opening a second one. Latest handoff: [S37](handoffs/S37-raise-window.md). Next: cmc's checks of S30, S31, S32, S34 and S37; S33 stays blocked on its own yes.
+**S37, bring the open window forward: done** (2026-12-18, `34b4ac2` on `roadmap`, released in 0.15.0): on Windows "bring" raises the window an app already has instead of opening a second one. Latest handoff: [S37](handoffs/S37-raise-window.md). Next: cmc's checks of S30, S31, S32, S34 and S37; S33 has cmc's own yes (2026-12-18, typed to the implementer).
 
-**S32, desk hands: done** (2026-12-18, `7438d77` on `roadmap`, not released, not pushed). Handoff: [S32](handoffs/S32-desk-hands.md).
+**S32, desk hands: done** (2026-12-18, `7438d77` on `roadmap`, released in 0.15.0). Handoff: [S32](handoffs/S32-desk-hands.md).
 
-**S31, point at the window: done** (2026-12-18, `4079b5f` on `roadmap`, not released, not pushed). Handoff: [S31](handoffs/S31-point.md).
+**S31, point at the window: done** (2026-12-18, `4079b5f` on `roadmap`, released in 0.15.0). Handoff: [S31](handoffs/S31-point.md).
 
-**S34, Sign in with ChatGPT: done** (2026-12-18, `c5a6923` on `roadmap`, not released, not pushed): cmc signed in with their own account and said it worked; `/look` while signed in is still to be checked. Handoff: [S34-2](handoffs/S34-chatgpt-login-2.md).
+**S34, Sign in with ChatGPT: done** (2026-12-18, `c5a6923` on `roadmap`, released in 0.15.0): cmc signed in with their own account and said it worked; `/look` while signed in is still to be checked. Handoff: [S34-2](handoffs/S34-chatgpt-login-2.md).
 
-**S30, look at the front window: done** (2026-12-18, `99c5001` on `roadmap`, not released, not pushed). Handoff: [S30](handoffs/S30-front-window.md).
+**S30, look at the front window: done** (2026-12-18, `99c5001` on `roadmap`, released in 0.15.0). Handoff: [S30](handoffs/S30-front-window.md).
+
+**0.15.0** (2026-12-18, on cmc's word): Sign in with ChatGPT (S34), look at the front window (S30), point (S31), desk hands (S32) and bring the open window forward (S37). `main` and tag `v0.15.0` at `e81ac9f` (merge of the version commit `8be31a9`), pushed; `roadmap` fast-forwarded to it. Installer of record `dist\v0.15.0-e81ac9f\Ai-01-Setup-0.15.0.exe`, sha256 `29aca02299f427e596d22397ca8acc0045707592a27772b8988866e87dc40454` (build stamp clean). Tests: 735/735. Released before cmc's checks of S30, S31, S32, S34 and S37, which cmc does later: "Known issues" in the [release notes](../release-notes/v0.15.0.md). Installing and the itch.io upload are cmc's.
 
 **0.14.0** (2026-12-18, on cmc's word): honest replies, the rsi-ai01 fixes (private things asked about, reminders only when asked, honest hub reports; sayguard rounds 2 to 11, prompt v13). Round 11 (`53c2053`) had Fable's go (#8019). `rsi-ai01-fixes` merged into `roadmap`; `main` and tag `v0.14.0` at `14ec66a` (merge of the version commit `8bfcb27`), pushed; `roadmap` fast-forwarded to it. Installer of record `dist\v0.14.0-14ec66a\Ai-01-Setup-0.14.0.exe`, sha256 `f6774a1168bfb91d28ffdb9d93a3e48df5698e179fa0bad495efba2120e7d7ff` (build stamp clean). Tests: 674/674. Installing and the itch.io upload are cmc's; [release notes](../release-notes/v0.14.0.md). The hands design is approved (S30 to S33 below).
 
@@ -76,7 +78,7 @@ own row and the "Next up" line when it stops.
 | [S30](sessions/S30-front-window.md) | hands | Look at the front window (`/screen`, one shot after a yes) | done (driven try-it on Windows; a real private window, a real model, the microphone and a real lock are cmc's checks) | 2026-12-18 | claude-opus-5.5 (Opus-Windows) | [S30](handoffs/S30-front-window.md) |
 | [S31](sessions/S31-point.md) | hands | Point at the window (a mark, no click) | done (driven try-it on Windows; a real model's aim, a second monitor and other scaling are cmc's checks) | 2026-12-18 | claude-opus-5.5 (Opus-Windows) | [S31](handoffs/S31-point.md) |
 | [S32](sessions/S32-desk-hands.md) | hands | Desk hands: list a ticked folder, bring a ticked app forward | done (driven try-it on Windows; the microphone, a real model and a real hub message are not checked) | 2026-12-18 | claude-opus-5.5 (Opus-Windows) | [S32](handoffs/S32-desk-hands.md) |
-| [S33](sessions/S33-one-click.md) | hands | One click inside a ticked app | blocked (needs its own yes from cmc in the room after S30 to S32 are in use; approving the design is not that yes) | 2026-12-18 | | |
+| [S33](sessions/S33-one-click.md) | hands | One click inside a ticked app | in progress (cmc's yes 2026-12-18, typed to the implementer, before the S30 to S32 checks) | 2026-12-18 | claude-opus-5.5 (Opus-Windows) | |
 | [S34](sessions/S34-chatgpt-login.md) | login | Sign in with ChatGPT instead of an API key; show an existing Claude API login | done (tried by cmc on the real OpenAI; `/look` while signed in pending) | 2026-12-18 | claude-opus-5.5 (Opus-Windows) | [S34-2](handoffs/S34-chatgpt-login-2.md) |
 | [S35](sessions/S35-grok-login.md) | login | Grok through the user's own `grok` login | blocked (xAI's terms must be read first) | 2026-12-18 | | |
 | [S36](sessions/S36-gemini-login.md) | login | Gemini through the user's own Google login | blocked (needs a clear written yes from Google) | 2026-12-18 | | |
@@ -84,6 +86,7 @@ own row and the "Next up" line when it stops.
 
 ## Waiting on cmc
 
+- 0.15.0: install `dist\v0.15.0-e81ac9f\Ai-01-Setup-0.15.0.exe` and upload it to itch.io.
 - S37, bring the open window forward, from the branch: "bring <app> to the front" with your own apps, said aloud and by clicking Bring (see the [S37 handoff](handoffs/S37-raise-window.md), "For cmc").
 - S32, desk hands, from the branch: "what's in <folder>" with your own desk (see the [S32 handoff](handoffs/S32-desk-hands.md), "For cmc").
 - S31, point at the window, from the branch: `/screen where is the close button` on Notepad with your real vision model; the same at 125% or 150%, or on a second monitor (see the [S31 handoff](handoffs/S31-point.md), "For cmc").
