@@ -3,6 +3,30 @@
 Notable changes to Ai-01. Each release has full notes in
 [docs/release-notes](docs/release-notes).
 
+## 0.15.0 (2026-12-18)
+
+- **Sign in with ChatGPT** (S34): use OpenAI on your ChatGPT plan, without an API key. In
+  Brain settings pick OpenAI, then Sign in with ChatGPT; you sign in in your own browser.
+  The API key stays as the other choice, and Ai-01 never switches to it by itself. At the
+  plan's limit, or when the sign-in runs out, it says so and stops thinking on its own
+  until you click it.
+- Brain settings and Check my setup say when an Anthropic login was found on this computer
+  and will be used for Claude, and that it bills the API account.
+- **Show Ai-01 the window in front** (S30): `/screen` or "look at this", with a question if
+  you like. Off until you tick **See the screen** in the tray. Ai-01 shows you the picture
+  and the app's name first, and sends it only on your yes (Enter, Send, "send it") within
+  30 seconds. One picture for one question, never kept. It refuses while quiet or locked,
+  and for private apps and windows, video calls, the desktop and its own windows.
+- **Ai-01 points** (S31): ask where something is in that window (`/screen where is the close
+  button`) and it marks the spot for four seconds and turns to it. If the window moved or
+  another is in front, it says so and marks nothing. It cannot click or type, the mouse
+  pointer never moves, and a reply that claims a click loses that sentence.
+- **What's in a folder, and bring an app forward** (S32): for what you ticked under Desk.
+  "What's in projects" shows the names in that folder, 30 at most, on the screen only: no
+  brain is asked and no file is read. "Bring notepad to the front" asks first and then
+  raises the window that app already has (S37, Windows); with none open, it opens the app.
+  It says a window is in front only after checking that it is.
+
 ## 0.14.0 (2026-12-18)
 
 Round 11, after review of round 10:

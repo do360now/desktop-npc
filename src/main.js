@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Tray, Menu, Notification, clipboard, dialog, globalShortcut, ipcMain, nativeImage, powerMonitor, screen, safeStorage, session, shell, systemPreferences, utilityProcess } = require('electron');
+const { app, BrowserWindow, Tray, Menu, Notification, clipboard, desktopCapturer, dialog, globalShortcut, ipcMain, nativeImage, powerMonitor, screen, safeStorage, session, shell, systemPreferences, utilityProcess } = require('electron');
 const { spawn, execFileSync } = require('child_process');
 const fs = require('fs');
 const os = require('os');
@@ -23,18 +23,22 @@ const Wake = require('./core/wake.js');
 const Kokoro = require('./voice/kokoro.js');
 const SpeechApi = require('./voice/speech-api.js');
 const WinCtx = require('./core/winctx.js');
-const { createWindowWatch, helperCommand } = require('./windows.js');
+const { createWindowWatch, helperCommand, raiseWindow } = require('./windows.js');
 const Hub = require('./hub.js');
 const HubLink = require('./hublink.js');
 const HubPolicy = require('./core/hubpolicy.js');
 const Courier = require('./core/courier.js');
 const Private = require('./core/private.js');
 const Desk = require('./core/desk.js');
+const Point = require('./core/point.js');
+const FrontShot = require('./core/screen.js'); // S30 (Electron's own `screen` is the displays)
 const Contacts = require('./core/contacts.js');
 const Mail = require('./mail.js');
 const Email = require('./core/email.js');
 const Drafts = require('./core/drafts.js');
 const Quiet = require('./core/quiet.js');
+const { createChatGPT } = require('./chatgpt.js');
+const ClaudeLogin = require('./claude-login.js');
 
 const HOTKEY_SUMMON = 'Control+Alt+N';
 const HOTKEY_TALK = 'Control+Alt+T';
@@ -88,6 +92,8 @@ function providerCfg(id) {
     baseUrl: saved.baseUrl || preset.baseUrl,
     model: preset.fixedModel ? preset.model : saved.model || preset.model || '',
     vision: Boolean(saved.vision),
+    // OpenAI only (S34): an API key, or the user's ChatGPT plan
+    ...(id === 'openai' ? { auth: saved.auth === 'chatgpt' ? 'chatgpt' : 'key' } : {}),
   };
 }
 
@@ -143,6 +149,16 @@ function saveKey(id, key) {
   fs.writeFileSync(keyFile(), safeStorage.encryptString(JSON.stringify(keys)));
 }
 
+// Sign in with ChatGPT (S34). The tokens live with the API keys and are never handed to a
+// page: only chatgpt.status() is.
+const chatgpt = createChatGPT({
+  load: () => loadKeys().chatgpt || null,
+  save: (account) => saveKey('chatgpt', account),
+  open: (url) => shell.openExternal(url),
+});
+// The provider's name in menus and windows, saying when it runs on the ChatGPT plan.
+const brainLabel = (id) => brain.PRESETS[id].label + (providerCfg(id).auth === 'chatgpt' ? ' (ChatGPT plan)' : '');
+
 // Everything brain.js needs to talk to one provider. who: a provider id, or a role:
 // 'main' (the active brain) or 'idle' (the idle brain, or the main one when it's "same").
 // The idle brain uses its provider's saved address and key; only the model can differ.
@@ -153,11 +169,13 @@ function runtime(who = 'main', override = {}) {
     id = role.id;
     if (role.model && !brain.PRESETS[id].fixedModel) override = { model: role.model, ...override };
   }
-  return { id, kind: brain.PRESETS[id].kind, ...providerCfg(id), apiKey: loadKeys()[id] || null, ...override };
+  const rt = { id, kind: brain.PRESETS[id].kind, ...providerCfg(id), apiKey: loadKeys()[id] || null, ...override };
+  // On the plan the key is not even handed over, so nothing can fall back to it.
+  return rt.auth === 'chatgpt' ? { ...rt, kind: 'chatgpt', baseUrl: brain.PRESETS[id].baseUrl, apiKey: null, token: chatgpt.token } : rt;
 }
 
 // Two runtimes that would send the same request to the same place.
-const sameBrain = (a, b) => a.id === b.id && a.model === b.model && a.baseUrl === b.baseUrl;
+const sameBrain = (a, b) => a.id === b.id && a.kind === b.kind && a.model === b.model && a.baseUrl === b.baseUrl;
 
 // Load the local models now: the main brain, and the idle one when it's a different one.
 function warmUpBrains() {
@@ -435,7 +453,7 @@ function openSettings() {
     webPreferences: { preload: path.join(__dirname, 'preload.js') },
   });
   settingsWin.loadFile(path.join(__dirname, 'renderer', 'settings.html'));
-  settingsWin.on('closed', () => { settingsWin = null; });
+  settingsWin.on('closed', () => { settingsWin = null; chatgpt.cancel(); });
 }
 
 function openVoice() {
@@ -514,6 +532,7 @@ function offerPrivate(held, result) {
   else if (held.remember && result.remember && memory.enabled) what = 'remember';
   if (!what) return undefined;
   deskConfirm.cancel(); // one offer at a time, as with posts and opens
+  screenConfirm.cancel();
   contactConfirm.cancel();
   const text = what === 'reminder' ? result.reminder.text : result.remember;
   const due = what === 'reminder' ? Date.now() + result.reminder.seconds * 1000 : undefined;
@@ -722,13 +741,16 @@ function doctorCtx(rt = runtime()) {
   const preset = brain.PRESETS[rt.id];
   const osChecks = process.platform === 'win32' || MAC;
   return {
-    rt, brain, label: Where.label(preset.label, rt.id, rt.model), needsKey: preset.needsKey,
+    rt, brain, label: Where.label(brainLabel(rt.id), rt.id, rt.model), needsKey: preset.needsKey,
+    chatgpt: rt.kind === 'chatgpt' ? chatgpt.status() : undefined,
+    claudeLogin: () => ClaudeLogin.find(),
     camera: prefs.camera, platform: process.platform,
     voiceCount,
     speechProbe: osChecks ? speechProbe : undefined,
     listen: { mode: LISTEN_LABELS[listenMode === 'off' ? listenLast : listenMode] + (listenMode === 'off' ? ' when on (now off)' : ''), lang: listenLang(), langName: Voices.languageName(listenLang()) },
     mediaAccess: osChecks ? (type) => systemPreferences.getMediaAccessStatus(type) : undefined,
     hotkeys: hotkeyState,
+    screen: { on: screensCfg.seeScreen, available: canWatchWindows() },
     hub: { enabled: hubCfg.enabled, configured: hubConfigured(), state: hubState.state, code: hubState.code, rooms: Object.keys(hubCfg.rooms).length },
   };
 }
@@ -912,7 +934,7 @@ function brainMenu() {
   const others = Object.keys(P).filter((id) => id !== 'ollama' && providerCfg(id).model);
   const active = providerCfg(brainCfg.active);
   return {
-    label: `Brain: ${active.model || P[brainCfg.active].label} · Idle: ${idleLabel()}`,
+    label: `Brain: ${active.model || brainLabel(brainCfg.active)} · Idle: ${idleLabel()}`,
     submenu: [
       ...local.map((name) => ({
         label: `${Where.isCloudModel(name) ? 'Cloud' : 'Local'} (Ollama): ${name}`, type: 'radio',
@@ -920,7 +942,7 @@ function brainMenu() {
         click: () => useBrain('ollama', { model: name }),
       })),
       ...others.map((id) => ({
-        label: `${P[id].label}: ${providerCfg(id).model}`, type: 'radio',
+        label: `${brainLabel(id)}: ${providerCfg(id).model}`, type: 'radio',
         checked: brainCfg.active === id,
         click: () => useBrain(id),
       })),
@@ -1001,6 +1023,7 @@ function refreshTray() {
     canListen() ? { label: `Listen (microphone): ${LISTEN_LABELS[listenMode]}${listener && listenMode === 'ptt' ? ', listening now' : ''}`, submenu: listenMenu() }
       : { label: 'Listen (not available in this build)', enabled: false },
     { label: 'See (camera)', type: 'checkbox', checked: prefs.camera, click: (item) => setCamera(item.checked) },
+    ...(canWatchWindows() ? [{ label: 'See the screen (one picture, when you ask)', type: 'checkbox', checked: screensCfg.seeScreen, click: (item) => setSeeScreen(item.checked) }] : []),
     { type: 'separator' },
     { label: 'Follow me across screens', type: 'checkbox', checked: screensCfg.follow, enabled: screen.getAllDisplays().length > 1, click: (item) => setScreens({ follow: item.checked }) },
     { label: 'Hide during full-screen apps', type: 'checkbox', checked: screensCfg.duck, click: (item) => setScreens({ duck: item.checked }) },
@@ -1171,6 +1194,7 @@ ipcMain.on('npc:cancel', (_e, id) => controllers.get(id)?.abort());
 function resetConversation() {
   for (const controller of controllers.values()) controller.abort();
   controllers.clear();
+  sentShot = null;
   brain.forget();
   send('reset');
 }
@@ -1276,13 +1300,28 @@ ipcMain.handle('voice:install-cancel', () => getKokoro().cancelInstall());
 ipcMain.handle('voice:remove', () => { getKokoro().remove(); return engineStatus(); });
 
 // ---- Brain settings window ----
-ipcMain.handle('brain:get', () => {
+ipcMain.handle('brain:get', async () => {
   const keys = loadKeys();
   const providers = {};
   for (const [id, preset] of Object.entries(brain.PRESETS)) {
     providers[id] = { ...preset, ...providerCfg(id), hasKey: Boolean(keys[id]) };
   }
-  return { active: brainCfg.active, idle: brainCfg.idle, providers };
+  return { active: brainCfg.active, idle: brainCfg.idle, providers, chatgpt: chatgpt.status(), claudeLogin: await ClaudeLogin.find() };
+});
+
+// Sign in with ChatGPT (S34), from the Brain settings window only.
+const fromSettingsWin = (e) => Boolean(settingsWin) && e.sender === settingsWin.webContents;
+ipcMain.handle('chatgpt:sign-in', async (e, form) => {
+  if (!fromSettingsWin(e)) return { ok: false, say: '' };
+  if (!safeStorage.isEncryptionAvailable()) return { ok: false, say: "The sign-in can't be stored encrypted on this computer." };
+  const result = await chatgpt.signIn({ another: Boolean(form?.another) });
+  if (result.ok) send('retry'); // it may be what the brain was missing
+  return result;
+});
+ipcMain.on('chatgpt:cancel', (e) => { if (fromSettingsWin(e)) chatgpt.cancel(); });
+ipcMain.handle('chatgpt:sign-out', async (e) => {
+  if (!fromSettingsWin(e)) return { ok: false };
+  try { return { ok: true, ...(await chatgpt.signOut()) }; } catch { return { ok: false }; }
 });
 
 // Brain for idle moments. form: { same: true } or { id, model }.
@@ -1317,18 +1356,19 @@ ipcMain.handle('activity:get', () => {
     totals: activity.totals(),
     presence: presence.state,
     brains: {
-      main: `${Where.label(brain.PRESETS[main.id].label, main.id, main.model)}: ${main.model || '(no model)'}`,
-      idle: brainCfg.idle ? `${Where.label(brain.PRESETS[idle.id].label, idle.id, idle.model)}: ${idle.model || '(no model)'}` : 'same as the main brain',
+      main: `${Where.label(brainLabel(main.id), main.id, main.model)}: ${main.model || '(no model)'}`,
+      idle: brainCfg.idle ? `${Where.label(brainLabel(idle.id), idle.id, idle.model)}: ${idle.model || '(no model)'}` : 'same as the main brain',
     },
   };
 });
 
-// form: { id, baseUrl, model, vision, key } - key undefined means "keep the saved one"
+// form: { id, baseUrl, model, vision, key, auth } - auth (OpenAI): 'chatgpt' or 'key'; undefined: the saved one; key undefined means "keep the saved one"
 const fromForm = (form) => runtime(form.id, {
   baseUrl: String(form.baseUrl || '').trim() || brain.PRESETS[form.id].baseUrl,
   model: brain.PRESETS[form.id].fixedModel ? brain.PRESETS[form.id].model : String(form.model || '').trim(),
   vision: Boolean(form.vision),
   ...(form.key ? { apiKey: String(form.key).trim() } : {}),
+  ...(form.id === 'openai' && form.auth ? { auth: form.auth === 'chatgpt' ? 'chatgpt' : 'key' } : {}),
 });
 
 ipcMain.handle('brain:models', (_e, form) => brain.listModels(fromForm(form)));
@@ -1346,7 +1386,8 @@ ipcMain.handle('brain:save', (_e, form) => {
       send('retry'); // a new key may be what the brain was missing
       return { ok: true };
     }
-    useBrain(form.id, { baseUrl: rt.baseUrl, model: rt.model, vision: rt.vision });
+    // on the ChatGPT plan the address is fixed: the one saved for the key stays as it was
+    useBrain(form.id, { ...(rt.kind === 'chatgpt' ? {} : { baseUrl: rt.baseUrl }), model: rt.model, vision: rt.vision, ...(rt.auth ? { auth: rt.auth } : {}) });
     if (form.id === 'ollama') refreshOllamaModels();
     return { ok: true };
   } catch (error) {
@@ -1380,7 +1421,7 @@ ipcMain.handle('setup:get', () => ({ model: providerCfg('ollama').model }));
 // full-screen apps, or app context. Without it (no helper, or it stopped), following
 // falls back to the cursor staying on another display for 3 seconds.
 const screensFile = () => path.join(app.getPath('userData'), 'screens.json');
-const screensCfg = { follow: true, duck: true, appContext: false, exclusions: [...WinCtx.DEFAULT_EXCLUSIONS] };
+const screensCfg = { follow: true, duck: true, appContext: false, seeScreen: false, exclusions: [...WinCtx.DEFAULT_EXCLUSIONS] };
 let overlayDisplayId = null;
 let pendingDisplay = null; // where Ai-01 goes once it has stepped out
 let stepping = false; // the overlay is walking Ai-01 off before a move or a duck
@@ -1389,6 +1430,7 @@ let ducked = false; // a full-screen app is in front, on Ai-01's display
 let duckOverride = false; // the user called it anyway
 const duckedAway = () => ducked && !duckOverride; // hidden for a full-screen app right now
 let lastWindow = null; // the last foreground window that wasn't one of ours
+let nothingInFront = false; // S30: the helper's last line said so; lastWindow is older than that
 let helperRestarts = 0;
 let cursorTimer = null;
 const dwell = WinCtx.createDwell();
@@ -1396,7 +1438,7 @@ const dwell = WinCtx.createDwell();
 function loadScreensCfg() {
   try {
     const saved = JSON.parse(fs.readFileSync(screensFile(), 'utf8'));
-    for (const k of ['follow', 'duck', 'appContext']) if (typeof saved[k] === 'boolean') screensCfg[k] = saved[k];
+    for (const k of ['follow', 'duck', 'appContext', 'seeScreen']) if (typeof saved[k] === 'boolean') screensCfg[k] = saved[k];
     if (Array.isArray(saved.exclusions)) screensCfg.exclusions = WinCtx.normalizeExclusions(saved.exclusions);
   } catch { /* no screens.json yet: the defaults */ }
 }
@@ -1405,7 +1447,8 @@ function setScreens(change) {
   Object.assign(screensCfg, change);
   screensCfg.exclusions = WinCtx.normalizeExclusions(screensCfg.exclusions);
   try { fs.writeFileSync(screensFile(), JSON.stringify(screensCfg, null, 2)); } catch (e) { console.error('[screens]', e.message); }
-  if (!screensCfg.appContext) lastWindow = null;
+  if (!screensCfg.appContext && !screensCfg.seeScreen) lastWindow = null;
+  if (!screensCfg.seeScreen) screenConfirm.cancel(); // unticked while a picture waits: it can't be sent
   if (!screensCfg.duck) setDucked(false);
   updateWindowWatch();
   refreshTray();
@@ -1437,7 +1480,7 @@ const windowWatch = createWindowWatch({
 });
 
 function updateWindowWatch() {
-  const need = following() || screensCfg.duck || screensCfg.appContext;
+  const need = following() || screensCfg.duck || screensCfg.appContext || screensCfg.seeScreen;
   if (need && !windowWatch.running()) {
     const command = windowCommand();
     if (command) {
@@ -1460,6 +1503,7 @@ function displayOfRect(r) {
 
 function onForeground(info) {
   helperRestarts = 0;
+  nothingInFront = Boolean(info.none);
   if (info.none || info.pid === process.pid) return; // nothing in front, or one of our own windows
   lastWindow = info;
   appsWin?.webContents.send('apps:changed');
@@ -1558,6 +1602,143 @@ function appContextLine() {
   if (!screensCfg.appContext || !windowWatch.running()) return '';
   return WinCtx.contextNote(lastWindow, { exclusions: screensCfg.exclusions, withTitle: !MAC });
 }
+
+// ---- one look at the front window (S30) ----
+// "/screen" or "look at this", typed or said: one picture of the window in front, shown to
+// the user first and sent only on their yes. screen.js decides; here is what touches the
+// system. The picture goes to the overlay and is not kept here, on disk, in a log or on
+// the bus; the log has no app name and no title either.
+const screenConfirm = FrontShot.createConfirm();
+const HELPER_LOOKS_MS = 1300; // the window helper looks once a second
+let shooting = false;
+let sentShot = null; // S31: { id, seen } of the last picture sent, until its reply has pointed once
+
+const screenAllowed = () => !MAC || systemPreferences.getMediaAccessStatus('screen') === 'granted';
+
+// macOS asks for Screen Recording at the first capture; there is nothing to ask elsewhere.
+async function setSeeScreen(on) {
+  if (on && !screenAllowed()) {
+    try { await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 1, height: 1 } }); } catch { /* refused */ }
+    if (!screenAllowed()) {
+      on = false;
+      send('note', FrontShot.WHY.permission);
+    }
+  }
+  setScreens({ seeScreen: on });
+}
+
+// The window that would be looked at. With the text box open the overlay is in front, so
+// it is the last other window; another window of ours counts as itself, and is refused.
+function frontWindow() {
+  if (!windowWatch.running() || nothingInFront) return null;
+  const mine = BrowserWindow.getFocusedWindow();
+  return mine && mine !== overlay ? { pid: process.pid } : lastWindow;
+}
+const frontState = () => ({ quiet: quietOn(), locked: Boolean(screenLocked()), ownPid: process.pid, exclusions: screensCfg.exclusions });
+
+// One still of the monitor the window is on, cut to the window. None of our own windows
+// is in it: they are kept out of captures while it is taken. Gives { image, seen }, or null.
+async function captureWindow(info) {
+  const display = displayOfRect(info.monitorBounds);
+  if (!display) return null;
+  const ours = BrowserWindow.getAllWindows();
+  const alive = (w) => !w.isDestroyed();
+  try {
+    for (const w of ours) w.setContentProtection(true);
+    // recent macOS versions ignore that for screen captures, so there the overlay is unseen too
+    if (MAC) overlay?.setOpacity(0);
+    await new Promise((r) => setTimeout(r, 150)); // a few frames, for the compositor
+    const sources = await desktopCapturer.getSources({
+      types: ['screen'],
+      thumbnailSize: { width: Math.round(display.size.width * display.scaleFactor), height: Math.round(display.size.height * display.scaleFactor) },
+    });
+    const source = sources.find((s) => s.display_id === String(display.id)) || (sources.length === 1 && screen.getAllDisplays().length === 1 ? sources[0] : null);
+    if (!source || source.thumbnail.isEmpty()) return null;
+    const monitor = { bounds: info.monitorBounds, thumb: source.thumbnail.getSize() };
+    const cut = FrontShot.crop(monitor, info.frame || info.bounds);
+    if (!cut) return null;
+    const { out, ...rect } = cut;
+    const jpeg = source.thumbnail.crop(rect).resize({ ...out, quality: 'best' }).toJPEG(88);
+    if (!jpeg.length) return null;
+    // S31: the helper's rectangles are physical pixels on Windows, the overlay's are DIPs
+    const part = Point.area(monitor, cut);
+    const whole = { x: Math.round(part.x), y: Math.round(part.y), width: Math.round(part.width), height: Math.round(part.height) };
+    const crop = process.platform === 'win32' ? screen.screenToDipRect(null, whole) : whole;
+    const window = { exe: info.exe, app: info.app, bounds: info.frame || info.bounds };
+    return { image: `data:image/jpeg;base64,${jpeg.toString('base64')}`, seen: { window, crop } };
+  } finally {
+    for (const w of ours) if (alive(w)) w.setContentProtection(false);
+    if (MAC) overlay?.setOpacity(1);
+  }
+}
+
+// The overlay hands over what the user typed or said. null: an ordinary sentence. { say }:
+// a refusal. Else the offer: { id, app, image, question, until }.
+ipcMain.handle('screen:preview', async (e, event) => {
+  const asked = fromOverlay(e) ? FrontShot.asks({ kind: event?.kind, text: event?.text }) : null;
+  if (!asked) return null;
+  // off: "look at this" is an ordinary sentence, as it was before
+  if (!screensCfg.seeScreen) return asked.command ? { say: FrontShot.WHY.off } : null;
+  if (shooting) return { say: '' }; // one is being taken
+  shooting = true;
+  let seen = null;
+  try {
+    const r = await FrontShot.preview({
+      front: frontWindow, state: frontState, permitted: screenAllowed,
+      canSee: () => brain.canSee(runtime()),
+      capture: async (info) => {
+        const shot = await captureWindow(info);
+        seen = shot && shot.seen;
+        return shot && shot.image;
+      },
+      settle: () => new Promise((done) => setTimeout(done, HELPER_LOOKS_MS)),
+    });
+    if (!r.ok) { console.log('[screen] no picture'); return { say: r.why }; }
+    if (!screensCfg.seeScreen) return { say: FrontShot.WHY.off }; // unticked meanwhile
+    hubLink.cancel(); // one offer at a time
+    deskConfirm.cancel();
+    contactConfirm.cancel();
+    privateConfirm.cancel();
+    const offer = screenConfirm.propose({ ...r, seen });
+    console.log('[screen] one picture taken, waiting for the yes');
+    return { id: offer.id, app: offer.app, image: r.image, question: asked.question, until: offer.until };
+  } catch (error) {
+    console.error('[screen]', error.message);
+    return { say: FrontShot.WHY.failed };
+  } finally {
+    shooting = false;
+  }
+});
+// The yes: an offer id only. { ok: true }: the overlay may send the picture it showed, once.
+ipcMain.handle('screen:send', (e, id) => {
+  const offer = fromOverlay(e) ? screenConfirm.take(String(id)) : null;
+  const why = FrontShot.refuseSend(offer, frontWindow(), frontState());
+  sentShot = why ? null : { id: offer.id, seen: offer.seen };
+  console.log(`[screen] ${why ? 'not sent' : 'sent on the yes'}`);
+  return why ? { ok: false, say: why } : { ok: true };
+});
+// S31: the reply to that picture points at a spot in it, in fractions. Once per picture, and
+// only if the window is still in front where it was: the helper is given time for a fresh look
+// first. { ok: true, x, y, inside }: the place in the overlay's own coordinates; inside: false
+// when it is off the overlay (another monitor, the taskbar), so there is nothing to draw on.
+// { ok: false, say }: no mark. Nothing here touches the pointer.
+ipcMain.handle('screen:place', async (e, id, x, y) => {
+  if (!fromOverlay(e) || !sentShot || sentShot.id !== String(id)) return { ok: false, say: '' };
+  const { seen } = sentShot;
+  sentShot = null;
+  const spot = Point.fromReply({ point: { x, y } }, { screen: true });
+  if (!spot || !seen) return { ok: false, say: '' };
+  await new Promise((done) => setTimeout(done, HELPER_LOOKS_MS));
+  const front = frontWindow();
+  const there = FrontShot.allow(front, { ...frontState(), quiet: false }).ok && Point.stillThere(seen.window, front);
+  const at = there && overlay ? Point.toScreen(spot, seen.crop) : null;
+  const b = at && overlay.getBounds();
+  const inside = Boolean(at) && at.x >= b.x && at.y >= b.y && at.x < b.x + b.width && at.y < b.y + b.height;
+  bus.emit('screen', { pointed: inside });
+  console.log(`[screen] ${at ? (inside ? 'pointed' : 'pointed off the overlay: no mark') : 'not pointed: the window changed'}`);
+  return at ? { ok: true, x: at.x - b.x, y: at.y - b.y, inside } : { ok: false, say: Point.MOVED };
+});
+ipcMain.handle('screen:cancel', (e, id) => fromOverlay(e) && screenConfirm.cancel(String(id)));
 
 function openApps() {
   if (appsWin) return appsWin.focus();
@@ -1799,6 +1980,7 @@ function offerPost(room, text) {
   const name = Courier.findRoom(room, hubRoomNames());
   if (!name) return { error: hubRoomNames().length ? "Which room? Say or type its name, for example /reply ai-01-roadmap thanks." : "I'm not watching any hub room. Choose some in Hub settings." };
   deskConfirm.cancel(); // S26: one offer at a time, post or open
+  screenConfirm.cancel();
   contactConfirm.cancel(); // E1: or a contact
   // S27a: bound to this hub, account and room; checked again at the yes
   const offer = hubLink.offer(name, text);
@@ -1926,6 +2108,8 @@ const deskDeps = () => ({
   realpath: (p) => fs.promises.realpath(p),
   readShortcut: (p) => shell.readShortcutLink(p),
   openPath: (p) => shell.openPath(p),
+  readdir: (p) => fs.promises.readdir(p), // S32: names only
+  ...(process.platform === 'win32' ? { raise: (paths) => raiseWindow({ spawn, paths }) } : {}), // S37
 });
 
 function deskShortcut(entry) {
@@ -2023,12 +2207,47 @@ ipcMain.handle('quiet:ask', (e, event) => {
 ipcMain.handle('desk:propose', (e, event) => {
   if (!fromOverlay(e)) return null;
   // an entry that cannot be opened is not offered: its name is an ordinary word then
-  const entry = Desk.match({ kind: event?.kind, text: event?.text }, desk.entries.filter((x) => !deskProblems.has(x.id)));
-  if (!entry) return null;
+  const entry = Desk.match({ kind: event?.kind, text: event?.text }, openable());
+  return entry ? deskOffer(entry) : null;
+});
+const openable = () => desk.entries.filter((x) => !deskProblems.has(x.id));
+function deskOffer(entry, front = false) {
   hubLink.cancel(); // one offer at a time, post or open
+  screenConfirm.cancel();
   contactConfirm.cancel(); // E1: or a contact
-  const offer = deskConfirm.propose(entry);
-  return { id: offer.id, name: offer.name, kind: offer.kind, path: offer.path, until: offer.until };
+  const offer = deskConfirm.propose({ ...entry, front });
+  return { id: offer.id, name: offer.name, kind: offer.kind, path: offer.path, front, until: offer.until };
+}
+// The log has the entry's name, the bus only whether it worked; neither has a path or a listing.
+function deskDone(ok, what, name) {
+  console.log(`[desk] ${what} ${name}`);
+  bus.emit('desk', { ok });
+}
+// S32: "what's in notes": the names in a ticked folder, for the bubble. The sentence is the
+// ask, so there is no yes; no brain is asked and no file is read. null: not for the desk.
+ipcMain.handle('desk:list', async (e, event) => {
+  if (!fromOverlay(e)) return null;
+  const said = { kind: event?.kind, text: event?.text };
+  const entry = Desk.matchList(said, openable());
+  if (!entry) {
+    const no = Desk.refuseList(said, openable());
+    if (no) deskDone(false, 'did not list', no.name);
+    return no && { say: no.say };
+  }
+  const r = await Desk.list(entry, deskDeps());
+  deskDone(r.ok, r.ok ? 'listed' : 'did not list', entry.name);
+  if (!r.ok) return { say: `I couldn't list ${entry.name}: ${r.why}.` };
+  return { say: Desk.listText(entry.name, r.names), aloud: Desk.listSpoken(entry.name) };
+});
+// S32: "bring notes to the front": an offer for a ticked app. Its yes is desk:open's.
+ipcMain.handle('desk:front', (e, event) => {
+  if (!fromOverlay(e)) return null;
+  const said = { kind: event?.kind, text: event?.text };
+  const entry = Desk.matchFront(said, openable());
+  if (entry) return deskOffer(entry, true);
+  const no = Desk.refuseFront(said, openable());
+  if (no) deskDone(false, 'did not bring forward', no.name);
+  return no && { say: no.say };
 });
 // The yes. Only an offer id comes in; what opens is the entry as the list has it now.
 ipcMain.handle('desk:open', async (e, id) => {
@@ -2036,13 +2255,18 @@ ipcMain.handle('desk:open', async (e, id) => {
   if (!offer) return { ok: false, say: "That one isn't waiting any more (cancelled, replaced or 30 seconds passed), so I didn't open it." };
   const entry = desk.entries.find((x) => x.id === offer.entryId);
   let result;
+  let did = 'opened';
   if (!Desk.stillTicked(offer, entry)) result = { ok: false, say: `I didn't open ${offer.name}: it was unticked, changed or removed under Desk after I asked.` };
-  else {
+  else if (offer.front) { // S37: the window it already has, or else an open
+    const r = await Desk.front(entry, deskDeps());
+    result = { ok: r.ok, say: Desk.frontSaid(entry.name, r) };
+    if (r.how === 'raised') did = 'brought forward';
+  } else {
     const r = await Desk.open(entry, deskDeps());
-    result = r.ok ? { ok: true, say: `Opened ${entry.name}.` } : { ok: false, say: `I couldn't open ${entry.name}: ${r.why}.` };
+    result = r.ok ? { ok: true, say: `Opened ${entry.name}.` }
+      : { ok: false, say: `I couldn't open ${entry.name}: ${r.why}.` };
   }
-  console.log(`[desk] ${result.ok ? 'opened' : 'did not open'} ${offer.name}`); // the name only, never the path
-  bus.emit('desk', { ok: result.ok });
+  deskDone(result.ok, result.ok ? did : offer.front ? 'did not bring forward' : 'did not open', offer.name);
   return result;
 });
 ipcMain.handle('desk:cancel', (e, id) => fromOverlay(e) && deskConfirm.cancel(String(id)));
@@ -2357,6 +2581,7 @@ ipcMain.handle('contacts:propose', (e, event) => {
   }
   hubLink.cancel(); // one offer at a time
   deskConfirm.cancel();
+  screenConfirm.cancel();
   const o = contactConfirm.propose(what);
   return { id: o.id, op: o.op, name: o.name, address: o.address, to: o.to, until: o.until };
 });
@@ -2562,6 +2787,7 @@ function watchPresence() {
 // ---- electron . --doctor ----
 async function doctorCli(alone) {
   loadBrainCfg();
+  loadScreensCfg(); // S30: See the screen, on or off
   loadHubCfg(); // S22: without it the hub check always said "Off"
   hubState = { state: 'stopped', code: 'cli' }; // not connected here: doctor.js says so plainly
   if (alone) {

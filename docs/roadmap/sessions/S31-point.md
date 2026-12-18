@@ -88,8 +88,8 @@ Throwaway profile.
 
 ## Done when
 
-- [ ] `src/core/point.js` and its tests.
-- [ ] The mark only after a screen shot, only if the window is still there.
-- [ ] The OS pointer never moved, in try-it step 1.
-- [ ] sayguard still catches a click claim.
-- [ ] Try-it steps reported with who saw them.
+- [x] `src/core/point.js` and its tests.
+- [x] The mark only after a screen shot, only if the window is still there.
+- [x] The OS pointer never moved, in try-it step 1.
+- [x] sayguard still catches a click claim.
+- [x] Try-it steps reported with who saw them.

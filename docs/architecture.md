@@ -50,6 +50,7 @@ passed explicitly, not broadcast.
 | `speech` | `{ id, started \| ended, engine }` | `npc:speech`, sent by the overlay's speaker when a reply's voice starts and stops |
 | `reminder` | `{ id, fired, missed }` / `{ id, snoozed }` / `{ id, done }` | `deliverReminder`, `reminder:act` |
 | `hub` | `{ state, code }` / `{ room, seq, reason, held }` / `{ id, room, count, told }` | `setHubState`, `onHubMessage`, `pumpHub` (S21) |
+| `screen` | `{ pointed }`: whether a mark was shown; never where, or on which window | `screen:place` (S31) |
 
 `AI01_DEBUG_BUS=1` prints every event to the terminal.
 

@@ -4,7 +4,7 @@
 //
 // - n consecutive failures: the next tick in min(15 x 2^n, 900) seconds, +-20% jitter;
 // - a rate limit with retryAfter: at least that long;
-// - auth or model errors: no autonomous ticks at all until reset();
+// - auth, login, plan limit or model errors: no autonomous ticks at all until reset();
 // - one success (or a refusal, which is not the brain failing) resets everything.
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();
@@ -13,7 +13,7 @@
   const BASE = 15;
   const CAP = 900;
   const JITTER = 0.2;
-  const SUSPEND = ['auth', 'model'];
+  const SUSPEND = ['auth', 'login', 'limit', 'model'];
 
   // random: a function returning [0, 1), injectable for tests.
   function create({ random = Math.random } = {}) {

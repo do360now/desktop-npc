@@ -202,3 +202,17 @@ test('hub check: off, unconfigured, connected, refused, offline', () => {
   // S22: npm run doctor (no running app) doesn't pretend the hub is down
   assert.equal(checkHub({ hub: { enabled: true, configured: true, state: 'stopped', code: 'cli', rooms: 1 } }).status, 'skip');
 });
+
+test('See the screen: one line, off, on, and refused by macOS (S30)', async () => {
+  const run = async (more) => {
+    stubFetch({});
+    return byId(await doctor.runChecks(ctxFor(ollamaRt, more)), 'screen');
+  };
+  assert.equal((await run({})).status, 'skip');
+  assert.match((await run({ screen: { on: false, available: true } })).detail, /^Off/);
+  assert.equal((await run({ screen: { on: true, available: true } })).status, 'ok');
+  assert.equal((await run({ screen: { on: true, available: false } })).status, 'skip');
+  const refused = await run({ screen: { on: true, available: true }, platform: 'darwin', mediaAccess: () => 'denied' });
+  assert.equal(refused.status, 'warn');
+  assert.match(refused.fix, /Screen Recording/);
+});

@@ -58,6 +58,9 @@
       minimized: Boolean(o.min),
       bounds, monitorBounds,
     };
+    // the visible part, where the helper reports it (S30); bounds stays the full-screen rule's
+    const frame = rect(o.frame);
+    if (frame && frame.width > 0 && frame.height > 0) info.frame = frame;
     info.shell = SHELL_CLASSES.has(info.cls);
     info.fullscreen = !info.shell && !info.minimized && isFullscreen(bounds, monitorBounds);
     return info;

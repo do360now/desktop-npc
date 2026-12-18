@@ -1,14 +1,14 @@
 // Conversation export (S17): the conversation as Markdown or JSON. Text only: the
 // record never holds pictures or clipboard text (S09), only a note that they were shared.
 // entry: { at (ms), kind: 'typed' | 'heard' | 'tick' | 'back', said (what the user
-// typed or said; '' for ticks and welcome-backs), shared ('picture' | 'clipboard' | ''),
+// typed or said; '' for ticks and welcome-backs), shared ('picture' | 'clipboard' | 'screen' | ''),
 // reply: { say, actions: [{ type, x, depth }], mood } }
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();
   else root.NpcTranscript = factory();
 })(typeof self !== 'undefined' ? self : this, function () {
   const WARNING = 'This file contains your personal conversation with Ai-01.';
-  const SHARED = { picture: 'showed a picture', clipboard: 'shared their clipboard' };
+  const SHARED = { picture: 'showed a picture', clipboard: 'shared their clipboard', screen: 'showed one window' };
   const EVENT = { typed: 'You (typed)', heard: 'You (said)', tick: 'Ai-01 on its own', back: 'You came back' };
 
   const pad = (n) => String(n).padStart(2, '0');

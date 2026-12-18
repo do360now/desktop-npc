@@ -2,7 +2,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { EventEmitter } = require('node:events');
 const W = require('../src/core/winctx.js');
-const { lineReader, createWindowWatch, helperCommand } = require('../src/windows.js');
+const { lineReader, createWindowWatch, helperCommand, raiseWindow, RAISE_SCRIPT } = require('../src/windows.js');
 
 // A real line from the helper on a 1600x900 monitor: Brave maximised.
 const BRAVE = '{"pid":900,"exe":"brave","app":"Brave Browser","title":"Home / X - Brave","cls":"Chrome_WidgetWin_1","min":false,"bounds":[-8,-8,1616,868],"monitor":[0,0,1600,900]}';
@@ -154,4 +154,42 @@ test('there is a helper on Windows, and on the Mac only when built', () => {
   assert.equal(helperCommand('darwin', null), null);
   assert.equal(helperCommand('darwin', '/x/ai01-window').cmd, '/x/ai01-window');
   assert.equal(helperCommand('linux'), null);
+});
+
+// ---- S37: bring a window forward ----
+const fakeChild = () => {
+  const c = new EventEmitter();
+  c.stdout = new EventEmitter();
+  c.kill = () => { c.killed = true; };
+  return c;
+};
+
+test('raiseWindow: one fixed word comes back, and the paths are never in the command', async () => {
+  const PAD = "C:\\x'; calc; '\\pad.exe";
+  for (const [out, word] of [['#raised\r\n', 'raised'], ['#blocked\r\n', 'blocked'], ['#none\r\n', 'none'], ['#else\r\n', 'error'], ['', 'error']]) {
+    const c = fakeChild();
+    let call;
+    const p = raiseWindow({ spawn: (...a) => { call = a; return c; }, paths: [PAD, 'D:\\pad.exe'], env: { A: '1' } });
+    c.stdout.emit('data', out);
+    c.emit('close', 0);
+    assert.equal(await p, word);
+    assert.deepEqual(call[2].env, { A: '1', AI01_RAISE: `${PAD}\nD:\\pad.exe` });
+    assert.equal(Buffer.from(call[1].at(-1), 'base64').toString('utf16le'), RAISE_SCRIPT);
+    assert.ok(call[1].join(' ').length < 30000); // Windows allows 32767
+  }
+});
+
+test('raiseWindow: a helper that fails or hangs is an error', async () => {
+  const c = fakeChild();
+  const p = raiseWindow({ spawn: () => c, paths: ['C:\\a.exe'] });
+  c.emit('error', new Error('no powershell'));
+  assert.equal(await p, 'error');
+  assert.equal(await raiseWindow({ spawn: () => { throw new Error('x'); }, paths: ['C:\\a.exe'] }), 'error');
+  const slow = fakeChild();
+  assert.equal(await raiseWindow({ spawn: () => slow, paths: ['C:\\a.exe'], timeout: 5 }), 'error');
+  assert.ok(slow.killed);
+});
+
+test('raiseWindow: the real script runs, and finds nothing for a program that is not running', { skip: process.platform !== 'win32' }, async () => {
+  assert.equal(await raiseWindow({ spawn: require('node:child_process').spawn, paths: ['C:\\nowhere\\ai01-no-such-program.exe'], timeout: 60000 }), 'none');
 });

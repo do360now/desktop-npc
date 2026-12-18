@@ -23,7 +23,13 @@ contextBridge.exposeInMainWorld('npc', {
   quietAsk: (event) => ipcRenderer.invoke('quiet:ask', event), // S28: "quiet for an hour" typed or said -> { matched }
   deskPropose: (event) => ipcRenderer.invoke('desk:propose', event), // S26: "open notes" typed or said -> an offer, or null
   deskOpen: (id) => ipcRenderer.invoke('desk:open', id), // S26: the user said yes; an offer id, never a path
+  deskList: (event) => ipcRenderer.invoke('desk:list', event), // S32: "what's in notes" -> { say, aloud? }, or null
+  deskFront: (event) => ipcRenderer.invoke('desk:front', event), // S32: "bring notes to the front" -> an offer, { say }, or null
   deskCancel: (id) => ipcRenderer.invoke('desk:cancel', id),
+  screenPreview: (event) => ipcRenderer.invoke('screen:preview', event), // S30: "/screen" typed or said -> a picture to show, { say } or null
+  screenSend: (id) => ipcRenderer.invoke('screen:send', id), // S30: the user said yes; an offer id only
+  screenPlace: (id, x, y) => ipcRenderer.invoke('screen:place', id, x, y), // S31: fractions of that picture -> a place on the overlay, or { say }; draws a mark, never a click
+  screenCancel: (id) => ipcRenderer.invoke('screen:cancel', id),
   contactsPropose: (event) => ipcRenderer.invoke('contacts:propose', event), // E1: "add Test, test@example.com" -> an echo, { error } or null
   contactsAnswer: (id) => ipcRenderer.invoke('contacts:answer', id), // E1: the user said yes; an offer id only
   contactsCancel: (id) => ipcRenderer.invoke('contacts:cancel', id),
@@ -45,6 +51,9 @@ contextBridge.exposeInMainWorld('npc', {
   brainSave: (form) => ipcRenderer.invoke('brain:save', form),
   brainSaveIdle: (form) => ipcRenderer.invoke('brain:save-idle', form),
   brainTestIdle: (form) => ipcRenderer.invoke('brain:test-idle', form),
+  chatgptSignIn: (form) => ipcRenderer.invoke('chatgpt:sign-in', form),
+  chatgptCancel: () => ipcRenderer.send('chatgpt:cancel'),
+  chatgptSignOut: () => ipcRenderer.invoke('chatgpt:sign-out'),
   // Voice settings window
   voiceGet: () => ipcRenderer.invoke('voice:get'),
   voiceSave: (form) => ipcRenderer.invoke('voice:save', form),

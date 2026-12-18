@@ -2,6 +2,19 @@ const $ = (id) => document.getElementById(id);
 const api = window.npc;
 let providers = {};
 let active = 'ollama';
+let chatgpt = { signedIn: false, email: '', plan: false, waiting: false, known: false };
+let claudeLogin = '';
+
+// The login the Anthropic SDK would use with no key saved (src/claude-login.js).
+const CLAUDE_LOGIN = {
+  key: 'An ANTHROPIC_API_KEY was found on this computer',
+  token: 'An ANTHROPIC_AUTH_TOKEN was found on this computer',
+  login: 'An Anthropic sign-in (ant auth login) was found on this computer',
+  federation: 'An Anthropic workload identity was found on this computer',
+};
+
+// OpenAI has two ways in (S34): 'chatgpt' or 'key'; undefined for every other provider.
+const authOf = (id) => (providers[id].auth ? document.querySelector('input[name=auth]:checked')?.value || 'key' : undefined);
 
 function status(text, bad = false) {
   $('status').textContent = text;
@@ -16,6 +29,7 @@ function form() {
     baseUrl: $('baseUrl').value,
     model: $('model').value,
     vision: $('vision').checked,
+    auth: authOf($('provider').value),
     ...(key ? { key } : {}),
   };
 }
@@ -32,18 +46,75 @@ function show(id) {
   $('find').disabled = Boolean(p.fixedModel);
   $('models').replaceChildren();
   $('key').value = '';
-  $('keyBlock').hidden = p.kind === 'ollama';
   $('keyNote').textContent = p.hasKey ? '(a key is saved; leave empty to keep it)'
     : p.kind === 'claude' ? '(stored encrypted on this PC; without one, ANTHROPIC_API_KEY or an ant sign-in is used)'
     : p.needsKey ? '(required; stored encrypted on this PC)'
     : '(only if your server asks for one)';
-  $('forget').hidden = !p.hasKey;
   // Ollama reports vision support itself and Claude always sees; only the others need telling.
   $('visionBlock').hidden = p.kind !== 'compat';
   $('vision').checked = p.vision;
+  for (const radio of document.querySelectorAll('input[name=auth]')) radio.checked = radio.value === p.auth;
+  const login = p.kind === 'claude' && !p.hasKey ? CLAUDE_LOGIN[claudeLogin] : '';
+  $('claudeLogin').hidden = !login;
+  $('claudeLogin').textContent = login ? `${login}. Without a saved key Ai-01 uses it, and it bills that Anthropic API account.` : '';
+  showAuth();
   showCloud();
   status('');
 }
+
+// Which of the two ways in is shown, and who is signed in.
+function showAuth() {
+  const id = $('provider').value;
+  const p = providers[id];
+  const plan = authOf(id) === 'chatgpt';
+  $('authBlock').hidden = !p.auth;
+  $('chatgptBlock').hidden = !plan;
+  $('urlBlock').hidden = plan;
+  $('keyBlock').hidden = plan || p.kind === 'ollama';
+  $('forget').hidden = plan || !p.hasKey;
+  $('who').textContent = chatgpt.waiting ? 'Finish signing in in your browser.'
+    : !chatgpt.signedIn ? 'Not signed in.'
+    : `Signed in${chatgpt.email ? ` as ${chatgpt.email}` : ''}${chatgpt.plan ? '.' : ', but without permission to use your plan. Sign in again and allow it.'}`;
+  const ready = chatgpt.signedIn && chatgpt.plan;
+  $('signIn').hidden = ready || chatgpt.waiting;
+  $('signInOther').hidden = ready || chatgpt.waiting || !chatgpt.known;
+  $('signInCancel').hidden = !chatgpt.waiting;
+  $('signOut').hidden = !chatgpt.signedIn || chatgpt.waiting;
+}
+
+for (const radio of document.querySelectorAll('input[name=auth]')) {
+  radio.addEventListener('change', () => { $('models').replaceChildren(); showAuth(); status(''); });
+}
+
+// What is typed in the form stays as it is: only the sign-in part is drawn again.
+async function refreshSignIn() {
+  chatgpt = (await api.brainGet()).chatgpt;
+  showAuth();
+}
+
+async function signIn(another) {
+  chatgpt = { ...chatgpt, waiting: true };
+  showAuth();
+  status('Your browser is opening. Sign in there, then come back here.');
+  const result = await api.chatgptSignIn({ another });
+  await refreshSignIn();
+  if (!result.ok || result.say) return status(result.say, true);
+  if (authOf($('provider').value) !== 'chatgpt') return status('Signed in to ChatGPT.');
+  await findModels('Signed in. ');
+}
+$('signIn').addEventListener('click', () => signIn(false));
+$('signInOther').addEventListener('click', () => signIn(true));
+$('signInCancel').addEventListener('click', () => api.chatgptCancel());
+$('signOut').addEventListener('click', async () => {
+  $('signOut').disabled = true;
+  status('Signing out...');
+  const result = await api.chatgptSignOut();
+  $('signOut').disabled = false;
+  await refreshSignIn();
+  if (!result.ok) return status('Could not sign out: the saved sign-in could not be changed.', true);
+  status(result.revoked ? 'Signed out. The sign-in is deleted here and ended at OpenAI.'
+    : 'Signed out here. OpenAI did not confirm ending the sign-in: you can disconnect Ai-01 in your ChatGPT settings.', !result.revoked);
+});
 
 // An Ollama model with a cloud tag is not local, whatever the provider's name says.
 function showCloud() {
@@ -59,6 +130,8 @@ async function load(select, keepIdle = false) {
   const state = await api.brainGet();
   providers = state.providers;
   active = state.active;
+  chatgpt = state.chatgpt;
+  claudeLogin = state.claudeLogin;
   loadIdle(state.idle);
   if (draft) {
     $('idleProvider').value = draft.id;
@@ -79,18 +152,21 @@ async function load(select, keepIdle = false) {
 
 $('provider').addEventListener('change', () => show($('provider').value));
 
-$('find').addEventListener('click', async () => {
-  status('Asking for the model list...');
-  const names = await api.brainModels(form());
+async function findModels(before = '') {
+  status(`${before}Asking for the model list...`);
+  const data = form();
+  const names = await api.brainModels(data);
   $('models').replaceChildren(...names.map((name) => {
     const option = document.createElement('option');
     option.value = name;
     return option;
   }));
-  if (!names.length) return status('No model list came back. Check the address and API key, or type the model name yourself.', true);
-  status(`${names.length} models found. Clear the Model box and click it to choose one.`);
+  const check = data.auth === 'chatgpt' ? 'Check that you are signed in' : 'Check the address and API key';
+  if (!names.length) return status(`${before}No model list came back. ${check}, or type the model name yourself.`, true);
+  status(`${before}${names.length} models found. Clear the Model box and click it to choose one${before ? ', then press Save and use' : ''}.`);
   if (!$('model').value) $('model').focus();
-});
+}
+$('find').addEventListener('click', () => findModels());
 
 $('test').addEventListener('click', async () => {
   status('Testing...');
@@ -103,7 +179,8 @@ $('save').addEventListener('click', async () => {
   const data = form();
   const p = providers[data.id];
   if (!p.fixedModel && !data.model.trim()) return status('Choose a model first.', true);
-  if (p.needsKey && !p.hasKey && !data.key && p.kind !== 'claude') return status('This provider needs an API key.', true);
+  if (data.auth === 'chatgpt' && !chatgpt.signedIn) return status('Sign in with ChatGPT first.', true);
+  if (data.auth !== 'chatgpt' && p.needsKey && !p.hasKey && !data.key && p.kind !== 'claude') return status('This provider needs an API key.', true);
   const result = await api.brainSave(data);
   if (!result.ok) return status(`Could not save: ${result.message}`, true);
   await load(data.id, true);

@@ -82,7 +82,7 @@ test('unknown event types are refused (a typo would go nowhere)', () => {
   assert.throws(() => bus.on('replies', () => {}), /unknown bus event/);
   assert.throws(() => bus.emit('inptu', {}), /unknown bus event/);
   assert.throws(() => bus.on('input', 'not a function'), TypeError);
-  assert.deepEqual(Bus.TYPES, ['input', 'reply', 'state', 'speech', 'reminder', 'hub', 'desk']);
+  assert.deepEqual(Bus.TYPES, ['input', 'reply', 'state', 'speech', 'reminder', 'hub', 'desk', 'screen']);
 });
 
 test('onChange emits a snapshot only when a field changed', () => {

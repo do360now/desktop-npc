@@ -24,13 +24,16 @@
 // |            | { room, seq, reason, held: true } a message deserves telling (never text) |
 // |            | { id, room, count, told: true } Ai-01 was sent to tell about it            |
 // |            | { room, seq, posted: true, ok, code, ms } the user's confirmed answer (S22) |
-// | `desk`     | { ok } something from the desk list was opened, or could not be (S26):    |
+// | `desk`     | { ok } something from the desk list was opened (S26) or a folder's names  |
+// |            |   were listed (S32), or could not be:                                    |
 // |            |   never its name or its path                                             |
+// | `screen`   | { pointed } a reply pointed at the window in a picture (S31): true when   |
+// |            |   the mark was shown, false when not; never where, never which window    |
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();
   else root.NpcBus = factory();
 })(typeof self !== 'undefined' ? self : this, function () {
-  const TYPES = ['input', 'reply', 'state', 'speech', 'reminder', 'hub', 'desk'];
+  const TYPES = ['input', 'reply', 'state', 'speech', 'reminder', 'hub', 'desk', 'screen'];
   const INPUT_KINDS = ['typed', 'heard', 'tick', 'back', 'reminder', 'hub'];
 
   // log(type, error): where a throwing handler is reported; it never breaks emit().

@@ -381,6 +381,7 @@ test('the system prompt explains when pictures come and what none means', async 
   assert.match(system, /only when the user is talking to you or the scene has changed/);
   assert.match(system, /No picture means you have no visual information/);
   assert.match(system, /\/look/);
+  assert.match(system, /window in front on their screen \(\/screen\).*not a live view.*cannot click or type/);
 });
 
 test('shared clipboard text goes to the model once; history keeps only a note', async () => {
@@ -409,6 +410,19 @@ test('a /look picture is sent once; history says a picture was shown', async () 
   const pastUser = requests[1].body.messages[1].content;
   assert.equal(typeof pastUser, 'string');
   assert.match(pastUser, /\[the user showed you a picture\]$/);
+});
+
+test('a /screen picture is sent once; history says which app, with no title and no picture (S30)', async () => {
+  const requests = stubFetch(okReply(), okReply());
+  const visionRt = { ...rt, vision: true };
+  await brain.think({ kind: 'typed', text: 'What is this?', image: 'AAAA', camera: 'fresh', shared: 'screen', app: 'Note"pad]\n', title: 'SECRET' }, body, visionRt);
+  const content = lastUser(requests[0]);
+  assert.equal(content[1].image_url.url, 'data:image/jpeg;base64,AAAA');
+  assert.match(content[0].text, /the window in front on the user's screen, Notepad, shown for this question only\]/);
+  await brain.think(typed('cool'), body, visionRt);
+  const past = JSON.stringify(requests[1].body.messages.slice(1, -1));
+  assert.match(past, /\[the user showed you one window: Notepad\]/);
+  assert.ok(!past.includes('AAAA') && !past.includes('SECRET'));
 });
 
 test('canSee(): Claude yes, compat by its setting, Ollama by capability', async () => {

@@ -38,7 +38,8 @@ type to it, talk to it, and let it see you through the camera.
 - **Remembers and reminds.** It keeps short notes about you between conversations, and
   "remind me in 20 minutes to call Sam" brings it back on time.
 - **Opens what you put on its desk.** "Open notes" for an app, a file or a folder you
-  added and ticked: it asks first, and opens nothing else.
+  added and ticked: it asks first, and opens nothing else. "What's in projects" shows the
+  names in a ticked folder, and "bring notepad to the front" asks, then opens that app.
 - **Stays out of the way.** On several monitors it lives on the one you're working on,
   and it steps out while a full-screen game, video or presentation is in front.
 
@@ -70,11 +71,21 @@ To use something else, open the tray menu and choose **Brain**:
 | --- | --- |
 | Any other Ollama model | Pull it with `ollama pull`, then pick it from the Brain menu. Bigger GPUs can run bigger models. |
 | llama.cpp, LM Studio, or another local server that speaks the OpenAI API | Its address, in Brain settings |
-| OpenAI, Google Gemini, xAI Grok, OpenRouter | Your own API key, in Brain settings |
-| Anthropic Claude | Your own API key, in Brain settings |
+| OpenAI | Your ChatGPT plan (**Sign in with ChatGPT**; OpenAI names Plus and Pro) or your own API key, in Brain settings |
+| Google Gemini, xAI Grok, OpenRouter | Your own API key, in Brain settings |
+| Anthropic Claude | Your own API key, in Brain settings. With no key saved, Ai-01 uses an `ANTHROPIC_API_KEY` or an `ant auth login` on your computer; Brain settings says when it found one. That bills the Anthropic API account, not a Claude.ai plan |
 
 Brain settings can fetch the list of models a provider offers, and has a Test button
 to try a brain before switching to it.
+
+**Sign in with ChatGPT.** Pick OpenAI in Brain settings, choose **Sign in with ChatGPT**
+and press the button. You sign in in your own browser, so Ai-01 never sees your password.
+Then press Find models, pick one, and **Save and use**. Everything Ai-01 asks counts
+towards your plan's limits, its idle moments included (the next paragraph helps with
+that); [chatgpt.com/settings/usage](https://chatgpt.com/settings/usage) shows your usage.
+At the limit, or when the sign-in runs out, Ai-01 says so and stops thinking on its own
+until you click it. It never switches to a saved API key by itself. **Sign out** deletes
+the sign-in here and asks OpenAI to end it.
 
 **A second, smaller brain for idle moments.** Most of Ai-01's requests are its own quiet
 "what now?" moments, not answers to you. Under **Brain for idle moments** in Brain
@@ -115,6 +126,7 @@ usual profile, to try a first run.
 | Enter, while in control | open the text box |
 | `/look <question>` in the text box | show Ai-01 one camera picture for that question, even with See off; the camera closes straight after |
 | `/clip <question>` in the text box | share your clipboard's text (up to 4,000 characters) for that question; a preview asks first: Enter sends, Esc cancels |
+| `/screen <question>`, or "look at this" typed or said ("look at this, the red button") | show Ai-01 the window in front, once, when **See the screen** is ticked. The bubble shows the picture and the app's name first: **Send**, Enter, "yes" or "send it" within 30 seconds sends it; **Cancel**, Esc, "no" or no answer drops it |
 | `/reply <text>` or `/reply <room> <text>` | answer a watched hub room (the one Ai-01 last told you about, or the one you name). Ai-01 shows the exact text and room first: **Post** or **Cancel** (or say or type "yes", "post it" or "no" within 30 seconds; "send it" is kept for email and posts nothing) |
 | Drag Ai-01 | pick it up and drop it |
 | "Remind me in 20 minutes to call Sam" | a reminder (30 seconds to 7 days ahead). When it's due, Ai-01 comes back even if you sent it away or Alive is off, walks to the front holding a little clock, says it, and shows **Snooze 10 min** and **Done** under the bubble; Windows shows a notification too. One that came due while Ai-01 was switched off is delivered when it starts, marked as missed |
@@ -143,15 +155,16 @@ The tray menu (menu bar on a Mac) has the rest:
 | Look now (one picture) | Opens the text box with `/look ` typed: one camera picture for one question. |
 | Quiet | For a call in a window or a focus block: **For 30 minutes**, **For 1 hour** or **Until I wake you**, and **Wake up**. While quiet, Ai-01 sits down and starts nothing by itself: no thoughts of its own (so no brain calls you did not ask for), no welcome back, no walking out with hub notices, which go silently to **While I was away** under Hub instead (nothing is lost). It makes no sound at all, not even for the answer to your own question or for a reminder; only the push-to-talk chirp stays. Reminders still come, with their bubble, chips and the Windows notification, and you can still type or talk to it. With Listen on **Always**, quiet counts it as **Wake word**, with no follow-up window: say "Ai-01" and the question together. Quiet never changes Listen or See. Wake up shows one line with how many notices are new in that list now, the number the tray shows; when the time runs out it just stands up, without a word. Calling it or sending it away does not end quiet. It survives a restart, kept in `quiet.json`. The menu line and the tray tooltip show until when. You can also type or say it: "be quiet" (1 hour), "quiet for 30 minutes", "quiet for half an hour", "quiet for an hour", "quiet until I wake you" or `/quiet`, `/quiet 30`, `/quiet 60`; and while quiet, "wake up", "you can talk again", "quiet off" or `/wake`. Ai-01 matches these exact sentences itself, with no brain call; anything longer ("be quiet about the budget") is an ordinary message, and only what you type or say counts, never a hub message. With Listen on **Always**, say the name first: "Ai-01, be quiet". While already quiet, "be quiet" or `/quiet` keeps the time quiet ends and says it again; a sentence with a length sets the new length. While Ai-01 is speaking aloud (and a moment after), it does not take in what it hears, so it never answers its own voice: then type `/quiet` or use push to talk. |
 | See (camera) | Ai-01 sees you through the camera: a picture goes with everything you say, and with its own thoughts only when the scene has changed (at most one every 5 minutes otherwise). Needs a model that understands images. |
+| See the screen | **Off until you tick it**, and separate from the camera. Then `/screen` or "look at this" takes one picture of the window in front, and sends it with your question only after you have seen it and said yes. It is never a live view, and Ai-01 never looks by itself. It refuses, and takes no picture, while it is quiet, when the screen is locked, and when the window in front is minimized, the desktop or taskbar, one of its own, a video call, or on the private list (password managers and private browser windows; **App context and private apps...**). On a Mac it needs the Screen Recording permission, and it refuses browsers, whose private windows it can't tell apart there. Needs a model that understands images. Ask where something is and Ai-01 can point: a mark on that spot for four seconds, if the window hasn't moved. It can point and cannot click, and your mouse pointer stays where you left it. |
 | Hub | **Off until you set it up.** Hub settings...: your HelloAI Hub's address and token, your names (for mentions) and the rooms to watch. Ai-01 then tells you, walking to the front, when a watched room needs you: you're mentioned or answered, a question is asked to everyone, or a roadmap session posts a handoff (Tell me about handoffs). At most once per room every 10 minutes, batched ("3 new messages"), and not while you're away or in a full-screen app. Each watched room can be muted here, or set to Everything in the window. Saved in `hub.json`. When Ai-01 brings you a message it holds an envelope, with **Open room** (the room's page on the hub, in your browser), **Mute room** and **Reply** under the bubble. Reply by typing, or say "tell the room ..." or "reply to Fable ...": nothing is posted until you confirm it. **While I was away** lists each watched room that had something for you: who wrote last, when, and how many more ("ai-01-roadmap: fable, 14:05, and 2 more"). Click a row to open the room; that clears its count, as does answering the room through Ai-01 (a message that arrives while you answer still counts). The total shows on the Hub line ("Hub: connected, 3 waiting"). The list survives a restart; muting a room removes its row. What a room sent you while Ai-01 was closed, asleep or disconnected is added when it reconnects, without a bubble or a word; when you come back to the desk Ai-01 then says one line, once ("3 notices while you were away, the latest in ai-01-roadmap"). |
-| Desk | **Empty until you add something.** Desk settings...: add the apps, files and folders Ai-01 may open for you (20 at most), give each a name and tick the ones in use; the ticks are also in this menu. Then type or say **open** and the name, for example "open notes" (also "/open notes", "please open notes", "open my notes"): the bubble asks "Open Notes?" with the path, and it opens on your click on Open or a "yes" within 30 seconds. Nothing else in the sentence, or a name that is not ticked, and it is an ordinary message to the brain. See "Privacy and cost" for what it will never open. |
+| Desk | **Empty until you add something.** Desk settings...: add the apps, files and folders Ai-01 may open for you (20 at most), give each a name and tick the ones in use; the ticks are also in this menu. Then type or say **open** and the name, for example "open notes" (also "/open notes", "please open notes", "open my notes"): the bubble asks "Open Notes?" with the path, and it opens on your click on Open or a "yes" within 30 seconds. Nothing else in the sentence, or a name that is not ticked, and it is an ordinary message to the brain. For a ticked folder, **what's in** and its name ("what's in projects", "/list projects") shows the names in it, 30 at most, without asking the brain. For a ticked app, **bring** and its name ("bring notepad to the front", "/front notepad") asks "Bring Notepad to the front?" and, on Bring, "bring it" or "yes", brings the window it already has to the front, on Windows; if there is none, it opens the app. If Windows keeps the window back, Ai-01 says so and opens nothing. On a Mac it opens the app, which normally brings a running one forward. See "Privacy and cost" for what it will never open. |
 | Email | **Off until you set it up.** The menu line says Email: on or off. **Email settings...**: your own mailbox: the outgoing (SMTP) server, port (465 to start with), security (**SSL/TLS** or **STARTTLS**; there is no unencrypted choice, and the server's certificate is always checked), login, password, From address and From name (Ai-01 to start with). Then **Send test email...** to a contact: it shows the recipient and the fixed test message, and sends only on **Send test**. Email turns on once a test email has gone out with exactly these settings; changing the server, login, From address or password turns it off until the next test. **Contacts...**: the people Ai-01 may email for you, 50 at most, each a name and a plain address (`name@example.com`). Add, rename and remove them in that window, or tell Ai-01: "add Clement, name@example.com" (also "save name@example.com as Clement"), "rename Clement to Clem", "remove Clem from contacts" (or "delete contact Clem"). Ai-01 shows the name and the address and changes the list only on **Yes** or a "yes" within 30 seconds. Aloud it spells the address only with a voice that runs on this computer; with a cloud voice it says "Check the address on the screen." Adding a contact never sends anything. With email on, ask for one in words: "email Clement that the 0.12 build is up" (also "send an email to Clement about ...", "send Clement an email ...", "mail Clement ..."). Ai-01 looks Clement up in Contacts first: someone who isn't there gets "I don't have ... in my contacts" and how to add them, and no draft. The brain you set writes the subject and the body from the name and your words; it never sees an address (any in your words become "[address]"), your memory notes or the conversation, and the email is not kept in the conversation, memory or an export. The draft ends with "— Ai-01, for <your From name>". The bubble says "Draft ready for Clement." and the draft opens on a card beside Ai-01: To (name and address), Subject and the text, with **Send**, **Don't send** and **Edit**. Only a click on **Send**, or typing or saying "send it" or "send the email" while the card is open, sends it: a plain "yes" or "ok" never does. "Don't send it" drops it. **Edit** (or a line starting "make it ...", "change it ...", "say ... instead", "add ...", "don't mention ...") writes a new draft, which needs its own Send. The card stays while Ai-01 goes on talking, until you answer it, ask for another email, or five minutes pass; sending Ai-01 away drops it. Each draft is sent at most once, only to the contact it was written for and only if that contact's address hasn't changed since. A failed send isn't retried: ask again. |
 | Brain | Choose the model. The label shows both brains, for example "Brain: qwen3:8b · Idle: same". |
 | Activity... | What Ai-01 has been doing (below). |
 | Check my setup... | See what works and how to fix what doesn't (above). |
 | Show controls | Show the key list for a few seconds. |
 | Start a fresh conversation | Clear the conversation so far. The notes in **What Ai-01 remembers** stay. |
-| Export conversation... | Save the conversation since the last fresh start as Markdown or JSON: times, who spoke, what was said, actions in brackets. Text only; a `/look` picture or `/clip` text shows only as a note that you shared it. |
+| Export conversation... | Save the conversation since the last fresh start as Markdown or JSON: times, who spoke, what was said, actions in brackets. Text only; a `/look` or `/screen` picture or `/clip` text shows only as a note that you shared it. |
 | Remember things | On by default. Ai-01 keeps short notes about you (your name, what you're working on, what you like) so it knows them in later conversations and after a restart. Off: no new notes, and none are sent to the brain. |
 | What Ai-01 remembers... | Every note, with its date: delete any of them, or Forget everything. Kept in `memory.json`, at most 40 notes (the oldest goes first). |
 | Reminders... | The reminders still to come, soonest first, with Cancel. Kept in `reminders.json`, at most 50. |
@@ -185,14 +198,19 @@ is worse than none.
 - With a cloud provider, your conversation is sent to that provider. With See on, so
   is a camera picture each time you type or speak, and when Ai-01 thinks on its own,
   but only if the scene has changed since the last picture it sent (or 5 minutes have
-  passed). With See off, a picture is sent only when you use `/look`.
+  passed). With See off, a camera picture is sent only when you use `/look`.
 - `/clip` sends your clipboard's text only after you've seen the preview and pressed
   Enter. It warns you if the text looks like a password or key.
-- A `/look` picture or `/clip` text is used for that one question. Ai-01 keeps only a
-  note that you shared something, not the picture or the text. Camera pictures are
+- `/screen` sends a picture of one window only after you've seen that picture and said
+  yes. With a cloud provider, it goes to that provider. It shows what is on the screen
+  where that window is, so a notification or another window lying over it is in it too:
+  look before you send. Ai-01 itself is not in it. Windows are told private by their
+  title or app name, so a private browser window that doesn't say so isn't recognised.
+- A `/look` or `/screen` picture or `/clip` text is used for that one question. Ai-01 keeps only a
+  note that you shared something (for a window, the app's name), not the picture or the text. Camera pictures are
   never kept.
-- With a cloud provider, every decision Ai-01 makes is a paid request, including the
-  ones it makes on its own. Untick **Alive** to stop those, or give it a local brain for
+- With a cloud provider, every decision Ai-01 makes is a paid request (or, signed in with
+  ChatGPT, counts towards your plan), including the ones it makes on its own. Untick **Alive** to stop those, or give it a local brain for
   idle moments in Brain settings, so only what you say goes to the cloud. **Activity...**
   shows how many requests it made and the tokens they used.
 - Ai-01 pauses its own thinking while you're away: when the screen is locked, the
@@ -266,7 +284,17 @@ is worse than none.
   setup report, the activity panel, the log (which has the name only) or the
   conversation export. The path is shown on your own screen: in the Desk window and in
   the bubble that asks. The brain is told only that it cannot open things itself.
-- API keys and the hub token are stored encrypted for your user account on your computer.
+  Listing a ticked folder reads its names only: never a file, a size or a folder inside
+  it, and names that start with a dot are left out. The names show in the bubble and go
+  nowhere else: not to the brain, the hub or the log, and they are not read aloud (the
+  voice says only "Here's what's in" and the folder's name on the desk).
+- API keys, the ChatGPT sign-in and the hub token are stored encrypted for your user account on your computer.
+- Signed in with ChatGPT, OpenAI is a cloud provider like any other: your conversation goes
+  to `api.openai.com`. Ai-01 also contacts `auth.openai.com` to sign in, to renew the
+  sign-in about once an hour while it is used, and to sign out. During a sign-in it listens
+  on `127.0.0.1` for your browser's answer, for five minutes at most. OpenAI is given the
+  name Ai-01 and a random number for this computer. The sign-in never appears in the log,
+  the setup report or an export; your email address shows only in Brain settings.
 
 ## Build from source
 
@@ -370,8 +398,8 @@ Ai-01 is an [Electron](https://www.electronjs.org) app.
 | `src/store.js` | Small JSON files in the settings folder, written safely (memory, reminders) |
 | `src/reminders.js` | Reminders: saved, timed, re-armed on start, snoozed and cancelled |
 | `src/hub.js` | The HelloAI Hub connection: reconnects with backoff, remembers the last message seen (the rules for when to tell you are in `src/core/hubpolicy.js`; answering a room, with its confirmation, in `src/core/courier.js`; the "While I was away" list in `src/core/awaylist.js`) |
-| `src/windows.js` | The window helper: which window is in front, on which screen, and whether it's full screen (PowerShell on Windows, `mac/window.swift` on a Mac) |
-| `src/core/desk.js` | Desk: which sentence asks to open what, what may be opened, and the checks before it is |
+| `src/windows.js` | The window helper: which window is in front, on which screen, and whether it's full screen; and, on Windows, bringing a ticked app's window forward (PowerShell on Windows, `mac/window.swift` on a Mac) |
+| `src/core/desk.js` | Desk: which sentence asks to open, list or bring forward what, what may be opened, and the checks before it is |
 | `src/core/` | Pure logic shared by main and the overlay, tested without Electron: the event bus, turns, presence, status, the activity log, memory notes, the conversation export, the chips under the bubble, and more |
 | `src/voice/` | The voice engines that run in main: Kokoro (download, an English G2P without eSpeak, ONNX Runtime in a utility process) and the speech service |
 | `src/renderer/npc.js` | The body: movement, depth, jumping, animation, the speech bubble, and the controls |
