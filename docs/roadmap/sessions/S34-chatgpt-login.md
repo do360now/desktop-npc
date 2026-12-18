@@ -59,7 +59,7 @@ Grok, Gemini, running anyone's CLI, plan usage meters.
 
 ## Done when
 
-- [ ] The sign-in module and the Responses path, with tests that use no network.
-- [ ] No token in any log, page, report or export (test).
+- [x] The sign-in module and the Responses path, with tests that use no network.
+- [x] No token in any log, page, report or export (test).
 - [ ] cmc has signed in, asked something, used `/look`, signed out. This is cmc's account: ask first.
-- [ ] README and CHANGELOG updated.
+- [x] README and CHANGELOG updated.
