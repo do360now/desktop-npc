@@ -195,3 +195,12 @@ the post words; "don't send it" stays a no to a post offer (dropping a post is h
 and a draft card, when open, takes it first. Renaming and removing a contact by words need
 a yes to an echo, like adding. A cloud voice is the Speech API engine or a system voice
 that is not local; with one, the contact echo says "Check the address on the screen."
+
+## Logins instead of API keys (2026-12-18)
+
+Asked for by cmc: use a provider's own login, as its command-line tool does, not only an API
+key. Planned as S34 (ChatGPT), S35 (Grok) and S36 (Gemini). Each vendor's own pages decided
+the order: OpenAI documents a route for open-source apps, xAI's terms are unread, and
+Google's pages can be read both ways. A Claude.ai subscription login is not planned:
+Anthropic's legal page (code.claude.com/docs/en/legal-and-compliance) does not let other apps
+offer it without approval. An Anthropic API login (`ant auth login`) is fine, and S34 shows it.

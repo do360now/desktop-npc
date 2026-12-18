@@ -69,9 +69,13 @@ own row and the "Next up" line when it stops.
 | [S31](sessions/S31-point.md) | hands | Point at the window (a mark, no click) | todo (after S30) | 2026-12-18 | | |
 | [S32](sessions/S32-desk-hands.md) | hands | Desk hands: list a ticked folder, bring a ticked app forward | todo (after S30) | 2026-12-18 | | |
 | [S33](sessions/S33-one-click.md) | hands | One click inside a ticked app | blocked (needs its own yes from cmc in the room after S30 to S32 are in use; approving the design is not that yes) | 2026-12-18 | | |
+| [S34](sessions/S34-chatgpt-login.md) | login | Sign in with ChatGPT instead of an API key; show an existing Claude API login | todo (independent of S31 to S33) | 2026-12-18 | | |
+| [S35](sessions/S35-grok-login.md) | login | Grok through the user's own `grok` login | blocked (xAI's terms must be read first) | 2026-12-18 | | |
+| [S36](sessions/S36-gemini-login.md) | login | Gemini through the user's own Google login | blocked (needs a clear written yes from Google) | 2026-12-18 | | |
 
 ## Waiting on cmc
 
+- S35, Grok login: open https://x.ai/legal/terms-of-service (it refuses automated reading) and paste what it says about using a subscription through other apps.
 - S30, look at the front window, from the branch: `/screen` on a private browser window must refuse; `/screen` with your real vision model; "look at this" said aloud; a real lock (see the [S30 handoff](handoffs/S30-front-window.md), "For cmc").
 - 0.13.0: install `dist\v0.13.0-8a599b4\Ai-01-Setup-0.13.0.exe` and upload it to itch.io.
 
