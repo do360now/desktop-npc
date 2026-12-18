@@ -2258,7 +2258,7 @@ ipcMain.handle('desk:open', async (e, id) => {
   else {
     const r = await Desk.open(entry, deskDeps());
     // a front offer is an open too: some apps come forward, others start a second window
-    result = r.ok ? { ok: true, say: offer.front ? `I asked for ${entry.name}. It should be in front now.` : `Opened ${entry.name}.` }
+    result = r.ok ? { ok: true, say: offer.front ? `Opened ${entry.name}. If it was already running, this may be a second window.` : `Opened ${entry.name}.` }
       : { ok: false, say: `I couldn't open ${entry.name}: ${r.why}.` };
   }
   deskDone(result.ok, result.ok ? 'opened' : 'did not open', offer.name);
