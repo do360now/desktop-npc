@@ -398,7 +398,7 @@ Ai-01 is an [Electron](https://www.electronjs.org) app.
 | `src/store.js` | Small JSON files in the settings folder, written safely (memory, reminders) |
 | `src/reminders.js` | Reminders: saved, timed, re-armed on start, snoozed and cancelled |
 | `src/hub.js` | The HelloAI Hub connection: reconnects with backoff, remembers the last message seen (the rules for when to tell you are in `src/core/hubpolicy.js`; answering a room, with its confirmation, in `src/core/courier.js`; the "While I was away" list in `src/core/awaylist.js`) |
-| `src/windows.js` | The window helper: which window is in front, on which screen, and whether it's full screen (PowerShell on Windows, `mac/window.swift` on a Mac) |
+| `src/windows.js` | The window helper: which window is in front, on which screen, and whether it's full screen; and, on Windows, bringing a ticked app's window forward (PowerShell on Windows, `mac/window.swift` on a Mac) |
 | `src/core/desk.js` | Desk: which sentence asks to open, list or bring forward what, what may be opened, and the checks before it is |
 | `src/core/` | Pure logic shared by main and the overlay, tested without Electron: the event bus, turns, presence, status, the activity log, memory notes, the conversation export, the chips under the bubble, and more |
 | `src/voice/` | The voice engines that run in main: Kokoro (download, an English G2P without eSpeak, ONNX Runtime in a utility process) and the speech service |

@@ -12,8 +12,8 @@ proceed (2026-12-18) after being recommended this session.
    after the yes changes, and only for a "bring" offer on Windows.
 2. The program's path comes from the desk entry (or its shortcut's target) and reaches the
    helper in an environment variable, never inside the script's text.
-3. The helper restores a minimised window and asks Windows to put it in front. No click, no
-   key, no pointer, no closing. It prints one fixed word: no title, no path.
+3. The helper restores a minimised window and asks Windows to put it in front, a
+   second time as part of the front window's input queue if refused. No click, no key, no pointer, no closing. It prints one fixed word: no title, no path.
 4. A window counts only if its program is the entry's file, or a Windows Store program of
    the same file name (Windows 11's `notepad.exe` only starts the Store's Notepad).
 5. Ai-01 says a window is in front only when the helper saw it there afterwards.
@@ -34,7 +34,7 @@ macOS and Linux changes, clicks, typing, choosing between several windows, S33.
 
 ## Done when
 
-- [ ] Tests for `front` and `raiseWindow`; the real script runs on Windows and finds nothing
+- [x] Tests for `front` and `raiseWindow`; the real script runs on Windows and finds nothing
       for a program that isn't running.
-- [ ] Try-it on Windows: an open Notepad and an open single-instance app come forward with
+- [x] Try-it on Windows: an open Notepad and an open single-instance app come forward with
       no second window; a minimised one too; a closed app is opened.
