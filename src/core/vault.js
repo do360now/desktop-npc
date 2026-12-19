@@ -22,6 +22,7 @@ function createVault({
   file, storage, fs, empty, encode = (v) => v, decode = (t) => t, log = () => {},
   unreadable = 'The saved secrets could not be read, so nothing was changed.',
   pid = process.pid, running = isRunning, waitMs = 5000, sleep = (ms) => new Promise((r) => setTimeout(r, ms)),
+  later = (job) => { setTimeout(job, 250).unref(); },
 }) {
   let value = empty;
   let available = false;
@@ -46,7 +47,9 @@ function createVault({
   // The lock (S44): every change makes its own claim file, then looks for others. It goes
   // ahead only when no running process has one; otherwise it takes its claim back and tries
   // again a little later. Of two that claim at once, the later one always sees the earlier.
-  // A name is never used twice, so clearing what a stopped process left can't hit a new claim.
+  // A name is never used twice, so clearing what a stopped process left can't hit a new claim,
+  // and a name Windows still refuses, because a scanner has the deleted file open, is not
+  // needed again (S45).
   function othersClaim(mine) {
     const prefix = `${path.basename(file())}.lock-`;
     let held = false;
@@ -60,29 +63,35 @@ function createVault({
     return held;
   }
 
+  // In this process a claim counts for nothing once it is let go. Another process waits for
+  // its file to go, so one that can't be deleted yet is tried again until it is (S45).
+  function remove(claim) {
+    try { fs.rmSync(claim, { force: true }); } catch { later(() => remove(claim)); }
+  }
+
   async function locked(job) {
-    const name = `${path.basename(file())}.lock-${pid}-${crypto.randomBytes(8).toString('hex')}`;
-    const claim = path.join(path.dirname(file()), name);
-    const letGo = async () => {
-      try { await persist(() => fs.rmSync(claim, { force: true })); } catch { /* cleared later */ }
+    let name;
+    const letGo = () => {
       claims.delete(name);
+      remove(path.join(path.dirname(file()), name));
     };
     for (let waited = 0; ;) {
+      name = `${path.basename(file())}.lock-${pid}-${crypto.randomBytes(8).toString('hex')}`;
       claims.add(name);
       try {
-        fs.writeFileSync(claim, '');
+        fs.writeFileSync(path.join(path.dirname(file()), name), '');
         if (!othersClaim(name)) break;
       } catch (error) {
-        await letGo();
+        letGo();
         throw error;
       }
-      await letGo();
+      letGo();
       if (waited >= waitMs) throw new Error('Another Ai-01 is using the saved secrets. Try again.');
       const pause = 10 + Math.floor(Math.random() * 40); // not in step with the other one
       waited += pause;
       await sleep(pause);
     }
-    try { return await job(); } finally { await letGo(); }
+    try { return await job(); } finally { letGo(); }
   }
 
   // Replaced in one step: a reader sees the old file or the new one, never half of it.
@@ -134,25 +143,29 @@ function createVault({
     }),
     // change(value) gives the new value. The file is read first, inside the lock. Throws,
     // with nothing changed, when it can't be read or saved, or when change throws.
-    update: (change) => inTurn(() => locked(async () => {
-      await read();
-      needStorage();
-      if (!known) throw new Error(unreadable);
-      const next = change(value);
-      await write(next);
-      value = next;
-    })),
-    // The whole value, whatever the file holds now; null deletes the file.
-    replace: (next) => inTurn(() => locked(async () => {
-      await read();
-      if (next === null) fs.rmSync(file(), { force: true });
-      else {
+    // value() gives the new one only when the save is over: the caller's next step is to use
+    // the address that goes with it, and no request may come in between (S45).
+    update: (change) => inTurn(async () => {
+      value = await locked(async () => {
+        await read();
         needStorage();
+        if (!known) throw new Error(unreadable);
+        const next = change(value);
         await write(next);
-      }
+        return next;
+      });
+    }),
+    // The whole value, whatever the file holds now; null deletes the file.
+    replace: (next) => inTurn(async () => {
+      await locked(async () => {
+        await read();
+        if (next === null) return persist(() => fs.rmSync(file(), { force: true }));
+        needStorage();
+        return write(next);
+      });
       value = next === null ? empty : next;
       known = true;
-    })),
+    }),
   };
 }
 

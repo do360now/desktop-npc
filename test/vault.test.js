@@ -245,3 +245,65 @@ test('real processes saving at once, with abandoned locks in the way, lose nothi
     assert.deepEqual(fs.readdirSync(dir).filter((f) => f !== 'keys.bin.lock' && !f.includes('1073741820')), ['keys.bin']);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+// ---- S45: the minor findings from the review of S44 ----
+const refuse = (code) => { throw Object.assign(new Error(code), { code }); };
+const isClaim = (f) => f.includes('.lock-');
+
+test('a retry for the lock uses a new name: Windows may still refuse the old one (S45)', async () => {
+  const w = setup();
+  const used = new Set();
+  const { writeFileSync } = w.fs;
+  w.fs.writeFileSync = (f, b) => { if (isClaim(f)) { if (used.has(f)) refuse('EPERM'); used.add(f); } writeFileSync(f, b); };
+  w.files.set('x.lock-2-aa', '');
+  w.onSleep = () => { if (w.slept === 2) w.files.delete('x.lock-2-aa'); };
+  await w.vault.update(put('a', '1'));
+  assert.equal(w.disk, 'enc:{"a":"1"}');
+  assert.equal(used.size, 3);
+});
+
+test('a new secret is in use only when its save is over (S45)', async () => {
+  for (const save of [(v) => v.update(put('a', 'NEW')), (v) => v.replace({ a: 'NEW' })]) {
+    const w = setup();
+    await w.vault.update(put('a', 'OLD'));
+    const seen = [];
+    const look = () => seen.push(w.vault.value().a);
+    const { rmSync } = w.fs;
+    let refusals = 3;
+    w.fs.rmSync = (f) => { look(); if (isClaim(f) && refusals-- > 0) refuse('EPERM'); rmSync(f); };
+    w.onSleep = look;
+    await save(w.vault);
+    assert.ok(seen.length);
+    assert.deepEqual([...new Set(seen)], ['OLD']);
+    assert.equal(w.vault.value().a, 'NEW');
+  }
+});
+
+test('a claim that cannot be deleted is tried again until it is gone, and holds up nothing here (S45)', async () => {
+  const jobs = [];
+  const w = setup({ later: (job) => jobs.push(job) });
+  const { rmSync } = w.fs;
+  let open = true;
+  w.fs.rmSync = (f) => { if (isClaim(f) && open) refuse('EPERM'); rmSync(f); };
+  await w.vault.update(put('a', '1'));
+  await w.vault.update(put('b', '2'));
+  assert.equal(w.disk, 'enc:{"a":"1","b":"2"}');
+  assert.ok([...w.files.keys()].some(isClaim));
+  for (const job of jobs.splice(0)) job(); // still open: each asks for another turn
+  assert.ok(jobs.length);
+  open = false;
+  for (const job of jobs.splice(0)) job();
+  assert.deepEqual([...w.files.keys()], ['x']);
+  assert.equal(jobs.length, 0);
+});
+
+test('deleting the file is tried again while another program has it open (S45)', async () => {
+  const w = setup();
+  await w.vault.replace({ a: '1' });
+  const { rmSync } = w.fs;
+  let refusals = 3;
+  w.fs.rmSync = (f) => { if (f === 'x' && refusals-- > 0) refuse('EBUSY'); rmSync(f); };
+  await w.vault.replace(null);
+  assert.equal(w.disk, null);
+  assert.deepEqual(w.vault.value(), {});
+});

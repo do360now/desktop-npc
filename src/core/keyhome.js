@@ -25,4 +25,20 @@ const mustAsk = ({ saved, next, hasSaved, known = true, typed }) => Boolean(hasS
 
 const say = (what, orRemove = false) => `This is a different server from the one your ${what} was saved for. Type the ${what} again${orRemove ? ', or remove the saved one first' : ''}.`;
 
-module.exports = { server, sameServer, mustAsk, say };
+// S45: an address and its secret are in two files, saved one after the other. The settings go
+// first: settings() writes them, false or a throw when it can't, and then nothing has changed.
+// If secret() then fails, undo() puts the old settings back. The caller starts using the new
+// settings only after this, so a secret is never in use with another server's address.
+async function saveBoth({ settings, secret, undo }) {
+  const wrote = (step) => { try { return step() !== false; } catch { return false; } };
+  if (!wrote(settings)) {
+    wrote(undo); // it may be half written
+    throw new Error("I couldn't write the settings file, so nothing was changed.");
+  }
+  try { await secret(); } catch (error) {
+    if (wrote(undo)) throw error;
+    throw new Error(`${error.message} The settings file couldn't be put back either: save these settings again before you close Ai-01.`);
+  }
+}
+
+module.exports = { server, sameServer, mustAsk, say, saveBoth };
