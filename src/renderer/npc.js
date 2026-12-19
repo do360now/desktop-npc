@@ -191,6 +191,7 @@ function update(dt) {
     if (st.nextTick <= 0) {
       st.nextTick = rand(5, 12); // until the answer sets the real time
       const start = turns.tick({ kind: 'tick', text: String(Math.round(now - st.lastThought)) });
+      timing.tick(start);
       if (start) ask(start);
     }
   }
@@ -572,10 +573,25 @@ function hideBubble() {
   speaker.stop();
 }
 
+// N2: the turn timeline (src/core/turn-timing.js): how long a turn waited, and how long until its
+// reply showed and sounded. It only watches. In memory and only numbers; nothing reads it yet (N3).
+// A reply's turn number is passed along as an argument, null for anything else that is said.
+const timing = NpcTurnTiming.create();
+
+// A reply on its way to the bubble and the voice: its turn is done when both are over, that is
+// started, or never going to. Call each as often as you like.
+function watchReply(turn) {
+  const open = new Set(['display', 'voice']);
+  const over = (part) => () => { if (open.delete(part) && !open.size) timing.done(turn, 'suppressed'); };
+  return { displayOver: over('display'), voiceOver: over('voice') };
+}
+
 // hold: how long the finished bubble stays up (ms); by default long enough to read it.
 // code: shown under the bubble, never spoken; it goes with the bubble.
-function say(text, { hold, code } = {}) {
+// turn: the turn this is the reply to, for the timeline.
+function say(text, { hold, code } = {}, turn = null) {
   const id = ++speech;
+  const { displayOver, voiceOver } = watchReply(turn);
   unsaid = id; // until it starts typing: speechDone is still the bubble before it
   bubbleEl.hidden = false;
   bubbleEl.textContent = '';
@@ -587,14 +603,18 @@ function say(text, { hold, code } = {}) {
   }
   let typing = false;
   const startTyping = () => { // the bubble types along once the voice actually starts
-    if (typing || id !== speech) return;
+    if (typing) return;
+    if (id !== speech) { displayOver(); return; }
     typing = true;
     speechDone = (async () => {
+      const first = text.search(/\S/) + 1;
       for (let i = 1; i <= text.length && id === speech; i++) {
         bubbleEl.textContent = text.slice(0, i);
+        if (i === first) { timing.shown(turn); displayOver(); }
         st.mouthUntil = now + 0.15;
         await sleep(28);
       }
+      displayOver(); // replaced before its first character
       return id;
     })();
     unsaid = -1;
@@ -605,10 +625,11 @@ function say(text, { hold, code } = {}) {
     });
   };
   if (st.voice && !st.quiet) { // S27: quiet mode speaks nothing, the bubble shows it all
-    speaker.say(text, { onstart: startTyping });
+    speaker.say(text, { onstart: startTyping, onvoice: () => timing.voiced(turn), onsettled: voiceOver });
     setTimeout(startTyping, 800); // in case onstart never fires
   } else {
     speaker.stop(); // speech just off: anything still playing stops now
+    voiceOver();
     startTyping(); // no voice: the bubble types at once
   }
 }
@@ -693,22 +714,28 @@ async function ask({ id, event, after }) {
     showThinking();
   }
   let result;
+  timing.dispatched(id);
   try {
     result = await api.chat({ ...event, ...cameraFor(event) }, { x: st.x / window.innerWidth, depth: clamp(st.z, 0, 1) }, id);
   } catch {
     result = { ok: false, say: 'Something went wrong inside me. Try again?', actions: [] };
   }
-  const { play, start } = turns.settle(id, result);
+  const decision = turns.settle(id, result);
+  const turn = timing.settled(id, result, decision); // null: no valid reply to time
+  const { play, start } = decision;
   if (hub) {
     // moved: the Hub or account changed meanwhile, not told on the new one (S27a); cut short:
     // a plain note, but none while quiet, the notice is in the away list (FND-010); stale: the
     // Hub changed after main handed the notice over, so main could not say 'moved' (#7697)
     const outcome = NpcCourier.hubOutcome({ result, play, active: st.mode === 'active', quiet: st.quiet, stale: epoch !== hubEpoch });
-    if (outcome === 'present') presentHub(event, result);
-    else if (outcome === 'note') showNote(event.fallback);
+    if (outcome === 'present') presentHub(event, result, turn);
+    else {
+      if (outcome === 'note') showNote(event.fallback);
+      timing.done(turn, 'suppressed');
+    }
     if (!st.hub?.shown) endHub(); // nothing on show: put the envelope away
     api.hubDone();
-  } else if (play) present(tick, result, event);
+  } else if (play) present(tick, result, event, turn);
   if (start) ask(start);
 }
 
@@ -735,31 +762,35 @@ function resetBreaker(now) {
   st.nextTick = now ? 0 : rand(8, 14);
 }
 
-function present(tick, result, event) {
+function present(tick, result, event, turn) {
   st.retryUntil = 0;
   const health = breaker.report(result);
   syncBrainState();
   st.lastThought = now;
   st.nextTick = result.ok ? clamp(result.next, 15, 180) : health.wait ?? rand(15, 60);
-  if (st.mode !== 'active') return;
-  if (tick && (!result.ok || st.controlled)) return; // stay quiet about failed ticks; never fight the user for the controls
-  if (tick && (st.reminder || offer)) return; // a reminder or an offer is on show: don't talk or wander over it
+  const skip = st.mode !== 'active'
+    || (tick && (!result.ok || st.controlled)) // stay quiet about failed ticks; never fight the user for the controls
+    || (tick && (st.reminder || offer)); // a reminder or an offer is on show: don't talk or wander over it
+  if (skip) { timing.done(turn, 'suppressed'); return; }
   if (result.ok) setMood(result.mood);
   if (!tick && result.ok) sfx('blip');
   // S33: asked for a click and given a spot: the words wait a moment for main's card or its no
   const clickAsk = !tick && result.ok && result.point && event.shot && !result.postOffer && !result.privateOffer && NpcPoint.wantsClick(event.text);
   if (clickAsk) { /* pointAt says them */ }
-  else if (!tick && result.postOffer) showPostOffer(result.postOffer); // S22: "tell the room ...": the exact text, to confirm
-  else if (!tick && result.privateOffer) showPrivateOffer(result.privateOffer, result.say); // rsi-ai01: private-looking, ask first
-  else if (result.say) say(result.say, { code: tick ? '' : result.code });
-  else if (!tick) hideBubble();
+  else if (!tick && result.postOffer) showPostOffer(result.postOffer, turn); // S22: "tell the room ...": the exact text, to confirm
+  else if (!tick && result.privateOffer) showPrivateOffer(result.privateOffer, result.say, turn); // rsi-ai01: private-looking, ask first
+  else if (result.say) say(result.say, { code: tick ? '' : result.code }, turn);
+  else {
+    if (!tick) hideBubble();
+    timing.done(turn); // a silent reply
+  }
   if (!tick && result.ok && result.say && !clickAsk && !result.postOffer && !result.privateOffer) {
     setChips(result.code ? NpcChips.forCode(result.code) : NpcChips.forReply(result.say)); // code or a long answer: Copy
   }
   // the time the harness set, whatever the reply says, so a wrong one shows (S18)
   if (result.reminderAt) showNote(`Reminder set for ${dueLabel(result.reminderAt)}`);
   else if (result.reminderAt === 0) showNote("I couldn't set that reminder (too many waiting)");
-  if (result.point && event.shot) pointAt(event.shot, result.point, result.actions || [], clickAsk ? { say: result.say, image: event.image } : null);
+  if (result.point && event.shot) pointAt(event.shot, result.point, result.actions || [], clickAsk ? { say: result.say, image: event.image } : null, turn);
   else play(result.actions || []);
   // wake mode listens without the wake word a while (S15); after pointAt, whose words are still to come (S47)
   if (!tick) quiet().then(() => api.replied());
@@ -770,18 +801,21 @@ function present(tick, result, event) {
 // to it and raises its arm once, from where it stands. The reply's other actions come after;
 // its wave is this one.
 const MARK_SECONDS = 4;
-async function pointAt(id, spot, actions, ask = null) {
+async function pointAt(id, spot, actions, ask = null, turn = null) {
   const plan = ++st.plan;
   const bubble = speech;
   if (ask) unsaid = bubble; // S47: the words come once main has answered
   let r;
   try { r = await api.screenPlace(id, spot.x, spot.y); } catch { r = null; }
   if (ask && bubble === speech && st.mode === 'active' && !(r?.click && st.quiet)) { // S33: the card, or the words and why there is none
-    if (r?.click) showClickOffer(r.click, ask, spot);
-    else if (r?.refused) say(`${ask.say} ${r.refused}`.trim());
-    else if (ask.say) say(ask.say);
-    else hideBubble();
-  } else if (r?.click) api.clickCancel(r.click.id); // the user went on meanwhile
+    if (r?.click) showClickOffer(r.click, ask, spot, turn);
+    else if (r?.refused) say(`${ask.say} ${r.refused}`.trim(), {}, turn);
+    else if (ask.say) say(ask.say, {}, turn);
+    else { hideBubble(); timing.done(turn); }
+  } else {
+    if (r?.click) api.clickCancel(r.click.id); // the user went on meanwhile
+    if (ask) timing.done(turn, 'suppressed');
+  }
   if (unsaid === bubble) unsaid = -1; // nothing to say after all
   if (plan !== st.plan || st.mode !== 'active') return;
   if (r?.ok) {
@@ -802,19 +836,21 @@ async function pointAt(id, spot, actions, ask = null) {
 // A hub notice answered (S21): the summary in the bubble, the room under it. The brain's
 // actions were already cut to walk-to-the-front, wave and hop (reply.js). A failed brain,
 // or a summary of "", gives the plain line main sent.
-function presentHub(event, result) {
+function presentHub(event, result, turn) {
   if (result.error?.code !== 'gone') { // 'gone': main no longer held the notice, not the brain failing
     breaker.report(result);
     syncBrainState();
   }
-  if (st.mode !== 'active') return;
+  if (st.mode !== 'active') { timing.done(turn, 'suppressed'); return; }
   if (result.ok) setMood(result.mood);
   // S22: the room already passed hubpolicy, so it always arrives: an empty summary ("not
   // worth telling") gives main's plain line, with the envelope and chips all the same
-  const text = (result.ok && result.say) || event.fallback;
+  const own = result.ok && result.say;
+  const text = own || event.fallback;
   showNote(`From the hub: ${event.room}`, 10);
   sfx('blip');
-  say(text, { hold: 20000 });
+  say(text, { hold: 20000 }, own ? turn : null); // main's line is not the brain's reply
+  if (!own) timing.done(turn);
   // S22: the courier's chips, made here from the room name main sent: Open room, Mute, Reply
   setChips(NpcChips.forHub(event.room));
   st.hub = { room: event.room, shown: true };
@@ -873,14 +909,19 @@ function cancelOffer(o) {
 }
 
 // words: the bubble, shown at once; aloud: the short question, if the voice is on.
-function showOffer(next, words, aloud, chipRow, expired) {
+// turn: the turn whose reply made the offer; the question on show is then its reply (N2).
+function showOffer(next, words, aloud, chipRow, expired, turn = null) {
+  const { displayOver, voiceOver } = watchReply(turn);
   dropOffer(); // one at a time
   speech++; // the confirmation replaces whatever was in the bubble, and isn't spoken word for word
   offer = { ...next, speech };
   speaker.stop();
-  if (st.voice && !st.quiet) speaker.say(aloud);
+  if (st.voice && !st.quiet) speaker.say(aloud, { onvoice: () => timing.voiced(turn), onsettled: voiceOver });
+  else voiceOver();
   bubbleEl.hidden = false;
   bubbleEl.textContent = words;
+  timing.shown(turn);
+  displayOver();
   setChips(chipRow);
   const id = speech;
   sleep(Math.max(0, next.until - Date.now())).then(() => {
@@ -890,24 +931,24 @@ function showOffer(next, words, aloud, chipRow, expired) {
   });
 }
 
-function showPostOffer(o) {
+function showPostOffer(o, turn = null) {
   if (!o) return;
-  if (o.error) { say(o.error); return; }
+  if (o.error) { say(o.error, {}, turn); return; }
   const warning = o.warning ? `${o.warning} ` : ''; // rsi-ai01: the text looks private
   showOffer({ kind: 'post', id: o.id, room: o.room, until: o.until }, `${warning}Post this to ${o.room}? "${o.text}"`,
-    `${warning}Post this to ${o.room}?`, NpcChips.forPost(o.id), 'Not posted (no answer in 30 seconds)');
+    `${warning}Post this to ${o.room}?`, NpcChips.forPost(o.id), 'Not posted (no answer in 30 seconds)', turn);
 }
 
 // rsi-ai01: a note or reminder that looked private was not kept. The reply stays on show,
 // with the question under it; aloud only the question, never the private text.
-function showPrivateOffer(o, said) {
+function showPrivateOffer(o, said, turn = null) {
   const reminder = o.what === 'reminder';
   const ask = reminder
     ? `Not set yet: it has ${o.label} in it. Set a reminder for ${dueLabel(o.at)}: "${o.text}"?`
     : `That sounded private (${o.label}), so I didn't save it. Remember it? "${o.text}"`;
   const aloud = reminder ? 'That has something private in it. Should I set the reminder?' : 'That sounded private. Should I remember it?';
   showOffer({ kind: 'private', id: o.id, what: o.what, until: o.until }, said ? `${said}\n\n${ask}` : ask,
-    said ? `${said} ${aloud}` : aloud, NpcChips.forPrivate(o.id, o.what), reminder ? 'Reminder not set (no answer in a minute)' : 'Not remembered (no answer in a minute)');
+    said ? `${said} ${aloud}` : aloud, NpcChips.forPrivate(o.id, o.what), reminder ? 'Reminder not set (no answer in a minute)' : 'Not remembered (no answer in a minute)', turn);
 }
 
 // S26: the bubble shows what would open, with its path; only the name is said aloud.
@@ -959,9 +1000,9 @@ function showScreenOffer(o, event) {
 }
 // S33: the same picture with the spot marked, and the question. Only the Click button or
 // "click it" clicks there, once; main holds the place.
-function showClickOffer(o, ask, spot) {
+function showClickOffer(o, ask, spot, turn = null) {
   showOffer({ kind: 'click', id: o.id, name: o.name, until: o.until }, `${ask.say ? `${ask.say}\n\n` : ''}${NpcClick.offerText(o.name)}`,
-    `${ask.say} ${NpcClick.offerSpoken(o.name)}`.trim(), NpcChips.forClick(o.id), 'Not clicked (no answer in 30 seconds)');
+    `${ask.say} ${NpcClick.offerSpoken(o.name)}`.trim(), NpcChips.forClick(o.id), 'Not clicked (no answer in 30 seconds)', turn);
   shotImg = document.createElement('div');
   shotImg.className = 'shot';
   const img = document.createElement('img');
@@ -1314,6 +1355,7 @@ async function quietWords(event, otherwise) {
 // Something the user typed or said. Returns the turn manager's decision.
 function userTurn(event) {
   const decision = turns.user(event);
+  timing.user(event, decision);
   if (decision.cancel) api.cancel(decision.cancel);
   if (decision.start) ask(decision.start);
   return decision;
@@ -1322,6 +1364,7 @@ function userTurn(event) {
 // Drop whatever is asked or waiting. Returns true if a request was in flight.
 function clearTurns() {
   const { cancel } = turns.clear();
+  timing.cleared();
   generation++;
   if (cancel) api.cancel(cancel);
   return Boolean(cancel);
@@ -1514,6 +1557,7 @@ async function deliverHub() {
       st.dir = 'front';
       if (n.plain) { presentPlainHub(n); continue; } // S25: main's own line, no brain turn
       const start = turns.tick({ kind: 'hub', hub: n.id, room: n.room, fallback: n.fallback });
+      timing.tick(start);
       if (!start) { endHub(); if (!st.quiet && n.epoch === hubEpoch) hubQueue.unshift(n); continue; }
       await ask(start);
     }
@@ -1634,7 +1678,9 @@ function onPresence(change) {
   console.log('[presence]', JSON.stringify(change));
   if (change.state === 'away') {
     dropScreenOffer('Not sent (you were away)'); // S30: the lock screen too
-    const { cancel, start } = turns.cancelTick(); // a user turn keeps going; a tick has no one to talk to
+    const decision = turns.cancelTick(); // a user turn keeps going; a tick has no one to talk to
+    timing.interrupted(decision);
+    const { cancel, start } = decision;
     if (cancel) api.cancel(cancel);
     setResting(true);
     if (start) ask({ ...start, after: true }); // FND-010: the question that waited behind it goes now, before any later one; S48: not over an open offer
@@ -1646,6 +1692,7 @@ function onPresence(change) {
   // back after more than 5 minutes: tell the brain, so it may greet them
   if (change.back && st.alive && st.mode === 'active') {
     const start = turns.tick({ kind: 'back', text: String(Math.round(change.awaySeconds / 60)), reason: change.reason });
+    timing.tick(start);
     if (start) { console.log('[presence] sending [back]'); ask(start); }
   }
 }
@@ -1667,7 +1714,9 @@ async function onQuiet(q) {
   st.quiet = q.on;
   if (q.on) {
     dropScreenOffer("Not sent: I'm being quiet"); // S30
-    const { cancel, start } = turns.cancelTick(); // a tick, a hub summary or a [back]; never the user's turn
+    const decision = turns.cancelTick(); // a tick, a hub summary or a [back]; never the user's turn
+    timing.interrupted(decision);
+    const { cancel, start } = decision;
     if (cancel) api.cancel(cancel);
     speaker.stop(); // a sentence being spoken stops; the bubble stays
     hubQueue.length = 0; // what waited is in the away list

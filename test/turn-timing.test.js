@@ -453,3 +453,14 @@ test('it also loads with a <script> tag, as the renderer will', () => {
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../src/core/turn-timing.js'), 'utf8'), { self });
   assert.equal(typeof self.NpcTurnTiming.create, 'function');
 });
+
+test("'suppressed' for a reply with nothing to say: nothing was hidden", () => {
+  const t = create({ clock: () => 0 });
+  const turns = Turns.create();
+  const event = { kind: 'typed', text: 'x' };
+  const d = turns.user(event);
+  t.user(event, d);
+  const result = { ok: true, say: '' };
+  t.done(t.settled(d.start.id, result, turns.settle(d.start.id, result)), 'suppressed');
+  assert.equal(t.samples()[0].outcome, 'replied');
+});

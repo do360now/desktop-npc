@@ -23,12 +23,14 @@
   //   cancel() -> drop whatever is speaking or queued,
   //   wake() -> Promise, wake the output device (silent buffer),
   //   speak(text, hooks) -> Promise, say the sentence; hooks.isCurrent() turns false
-  //     once the sentence was replaced, hooks.onstart/onend/onerror are forwarded,
+  //     once the sentence was replaced; hooks.onstart is forwarded; hooks.onvoice() is to
+  //     be called when the sentence itself starts sounding (engines.js),
   //   onEvent?(what, extra) -> debug log,
   // }
   function create(deps) {
     let token = 0; // bumped by every say() and stop(): only the newest may speak
     let timer = null;
+    let settle = () => {}; // the newest sentence's, see say()
     let lastSpeakAt = -Infinity; // the first sentence ever counts as after a long silence
 
     const log = (what, extra) => { if (deps.onEvent) deps.onEvent(what, extra); };
@@ -48,9 +50,25 @@
     }
 
     return {
-      // Queue a sentence, returns its id. hooks: { onstart, onend, onerror }.
+      // Queue a sentence, returns its id. hooks: { onstart, onvoice, onsettled }.
+      // For the turn timeline (N2): onvoice, the engine really started on this sentence and it
+      // wasn't replaced; onsettled, once per say(): it started, or it never will (ended, failed,
+      // replaced, stopped). Both only watch: one that throws is ignored.
       say(text, hooks = {}) {
         const id = ++token;
+        settle(); // the sentence before this one
+        const tell = (hook) => { try { if (hook) hook(); } catch { /* ignored */ } };
+        let settled = false;
+        const mine = settle = () => {
+          if (settled) return;
+          settled = true;
+          tell(hooks.onsettled);
+        };
+        const onvoice = () => {
+          if (settled) return; // also when it was replaced or stopped
+          tell(hooks.onvoice);
+          mine();
+        };
         if (timer) { deps.clearTimeout(timer); timer = null; }
         const wasBusy = deps.isBusy();
         if (wasBusy) {
@@ -58,7 +76,9 @@
           log('cancel', { id, speaking: true });
         }
         log('speak', { id, text: String(text).slice(0, 60), wasBusy });
-        const fire = () => run(id, text, { ...hooks, isCurrent: () => alive(id) });
+        const fire = async () => {
+          try { await run(id, text, { ...hooks, onvoice, isCurrent: () => alive(id) }); } finally { mine(); }
+        };
         if (wasBusy) timer = deps.setTimeout(fire, CANCEL_DELAY_MS);
         else fire();
         return id;
@@ -67,6 +87,7 @@
       // Stop now, and make sure nothing already queued starts later (mute, dismiss, hide).
       stop() {
         token++;
+        settle();
         if (timer) { deps.clearTimeout(timer); timer = null; }
         if (deps.isBusy()) {
           deps.cancel();

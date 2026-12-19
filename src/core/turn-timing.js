@@ -1,7 +1,7 @@
 // The turn timeline (N1): how long each accepted turn waited, from being accepted to its
 // reply showing and sounding. It only watches: it is told what the turn manager (turns.js)
 // decided, after the fact, and nothing it returns may steer a turn. Pure logic, no effects.
-// Loads with a <script> tag and with require(). Not wired into npc.js until N2.
+// Loads with a <script> tag and with require(). npc.js calls it (N2).
 //
 // A turn is accepted -> begun (it got its request id) -> dispatched (really sent: a queued
 // turn first waits for the reply before it to be heard) -> valid reply -> shown, voiced -> done.
@@ -17,8 +17,9 @@
 //   cleared()                                 after turns.clear()
 //   shown(turn), voiced(turn)                 first character, first sound; only the first counts
 //   done(turn, how)                           always, also for a silent reply; how: 'suppressed'
-//                                             for a reply with words that was hidden, replaced
-//                                             or skipped (ignored if any of it was presented)
+//                                             for a reply that was hidden, replaced or skipped
+//                                             (ignored if any of it was presented, or if it
+//                                             had no words)
 //
 // The turn's number is for local callbacks only. Never put it on the event or the result:
 // ask() copies the event into the IPC call. It is not a request id nor a speech id.
@@ -208,7 +209,7 @@
         const turn = presenting.get(number);
         if (!turn) return null;
         presenting.delete(number);
-        const hidden = how === 'suppressed' && turn.shown === undefined && turn.voiced === undefined;
+        const hidden = how === 'suppressed' && turn.words && turn.shown === undefined && turn.voiced === undefined;
         close(turn, hidden ? 'suppressed' : 'replied', true);
         return null;
       },

@@ -8,6 +8,8 @@
 // }
 // play(audio, signal, hooks) -> Promise: plays one synthesized sentence, resolves when it
 // ends or is aborted; calls hooks.onstart when sound starts.
+// hooks of speak(): onstart when anything starts, also the note about a failed voice;
+// onvoice (N2) when the text itself does.
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();
   else root.NpcEngines = factory();
@@ -58,11 +60,13 @@
       const engine = deps.engines[name];
       const system = deps.engines.system;
       if (name === 'system' || !engine || typeof engine.synth !== 'function') {
-        return system.speak(text, cfg, signal, hooks);
+        return system.speak(text, cfg, signal, { ...hooks, onstart: () => { if (hooks.onstart) hooks.onstart(); if (hooks.onvoice) hooks.onvoice(); } });
       }
       const aborted = () => Boolean(signal && signal.aborted);
       let started = false;
       const once = { onstart: () => { if (!started) { started = true; if (hooks.onstart) hooks.onstart(); } } };
+      let voiced = false;
+      const own = { onstart: () => { once.onstart(); if (!voiced) { voiced = true; if (hooks.onvoice) hooks.onvoice(); } } };
       const parts = splitSentences(text);
       const make = (part) => engine.synth(part, cfg, signal).then(
         (audio) => ({ audio }),
@@ -83,10 +87,10 @@
             await system.speak(note, cfg, signal, once);
             if (aborted()) return;
           }
-          await system.speak(parts[i], cfg, signal, once);
+          await system.speak(parts[i], cfg, signal, own);
         } else {
           noted = false;
-          await deps.play(result.audio, signal, once);
+          await deps.play(result.audio, signal, own);
         }
       }
     }
