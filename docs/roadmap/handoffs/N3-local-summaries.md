@@ -4,7 +4,7 @@
 - **Agent:** Opus-Windows (Claude Opus 5.5, Claude Code on cmc's Windows machine), the implementer
 - **State:** done. This was the last part of the inference optimisation plan.
 - **Stopped because:** done
-- **Branch and last commit:** `roadmap` @ `9bee86a`. Pushed (2026-12-19), not in `main`, not released. Fixes from its review: `7628a29`, not pushed.
+- **Branch and last commit:** `roadmap` @ `9bee86a`. Fixes from its review: `7628a29`. Merged to `main` at `9ca52ac` (2026-12-19), not released.
 
 There was no review of `a7a4293` (N2) in `ai-01-timing-2026-12-19` after #8599, so nothing to settle.
 
@@ -73,7 +73,7 @@ Nothing new. Still open from S48: whether a goodbye should wait for an open offe
 ## For cmc
 
 - Optional: tray, Activity..., tick "Measure how long replies take", and use Ai-01 as usual for a while.
-- Decide: pushing the review fixes, merging N2 and N3 into `main`, and what comes next.
+- Decide: what comes next, and when to release.
 
 ## Next prompt
 
