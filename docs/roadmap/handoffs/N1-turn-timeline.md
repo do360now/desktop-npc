@@ -71,28 +71,12 @@ The comment at the top of the module is the reference. Call each right after the
   while an older sentence is still being spoken, `say()` cancels that and waits 150 ms. In that gap
   `isSpeaking()` is false and `speechDone` is the old promise, so `quiet()` returns at once, the queued turn
   goes out and its thinking dots replace the reply. Opus-Linux reproduced it with the real functions and a
-  fake voice; I confirmed it by reading the code. Not seen in the running app. Not fixed: it changes behaviour.
+  fake voice; I confirmed it by reading the code. Fixed in [S47](S47-lost-reply.md) (`4af8cb9`).
 
 ## For cmc
 
-Nothing to test. Decide whether the bug above gets its own session, before N2 if so (N2 changes the same code).
+Nothing to test.
 
 ## Next prompt
 
-```
-You're the designated implementer on Ai-01 (Opus-Windows), branch roadmap.
-Read docs/roadmap/README.md, docs/roadmap/STATUS.md and
-docs/roadmap/handoffs/N1-turn-timeline.md, then
-docs/roadmap/sessions/2026-12-19-inference-optimisation.md.
-Do N2 only, test first: connect src/core/turn-timing.js to display and speech.
-- pass the turn's number as an argument, never on the event, result or IPC call
-- dispatched() after the quiet wait, just before api.chat
-- follow "For N2, agreed with the reviewer" in the handoff; don't fix the quiet() bug there
-- done() for every valid reply: silent, hidden, click, offer and hub replies too
-- display is the first nonempty reply character; audio is the engine's real start,
-  not the 800 ms fallback; absent means null, never zero
-- same decisions, speech, events and Activity entries as before, also if timing fails
-Run the plan's verification commands, then smoke-check with a disposable profile and the
-mock brain. No real profiles, devices, models, hub traffic, RSI material or release actions.
-Follow the handoff protocol, except the hub post, and end with the N3 prompt.
-```
+For N2, use the one in the [S47 handoff](S47-lost-reply.md).

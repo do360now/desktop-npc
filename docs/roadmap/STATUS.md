@@ -1,6 +1,8 @@
 # Status
 
-**N1, A reliable timeline for each accepted turn, done** (2026-12-19, `5964f43` on `roadmap`, fixes from its review `850f496`, not released): `src/core/turn-timing.js`, tested beside the turn manager and not wired in yet. Opus-Linux reviewed it: no blocking finding, four low ones, all settled. Tests passed 843/843. Latest handoff: [N1](handoffs/N1-turn-timeline.md).
+**S47, A queued message must not wipe the reply before it, done** (2026-12-19, `4af8cb9` on `roadmap`, not released): found by Opus-Linux in the N1 review. Seen broken on the old code and right on the new in the running app. Tests passed 852/852. Latest handoff: [S47](handoffs/S47-lost-reply.md).
+
+**N1, A reliable timeline for each accepted turn, done** (2026-12-19, `5964f43` on `roadmap`, fixes from its review `850f496`, not released): `src/core/turn-timing.js`, tested beside the turn manager and not wired in yet. Opus-Linux reviewed it: no blocking finding, four low ones, all settled. Tests passed 843/843. Handoff: [N1](handoffs/N1-turn-timeline.md).
 
 **Agent verification, done** (2026-12-19, `84f8862` on local `roadmap`). Independent review through `b0d447a` confirmed the Node and desktop checks. The follow-up closes the diagnostic coverage gap for draft text. Node passed 812 of 814 with two Windows-only skips and no cancellations. The Xvfb smoke passed and all nine injected leaks were rejected. Handoff [Diagnostic privacy](handoffs/agent-verification-2.md).
 
@@ -128,6 +130,7 @@ own row and the "Next up" line when it stops.
 | [S46](sessions/S46-vault-review-leftovers.md) | after 0.16.2 | What the review of S45 left | done, released in 0.16.3 | 2026-12-19 | claude-opus-5.5 (Opus-Windows) | [S46](handoffs/S46-vault-review-leftovers.md) |
 | [Agent verification](VERIFICATION.md) | after 0.16.3 | Doctor timeout, desktop email smoke and release review | done, review finding addressed | 2026-12-19 | Codex (this session only, per cmc) | [Handoff](handoffs/agent-verification-2.md) |
 | [N1](sessions/2026-12-19-inference-optimisation.md) | after 0.16.3 | A reliable timeline for each accepted turn | done, not released | 2026-12-19 | claude-opus-5.5 (Opus-Windows) | [N1](handoffs/N1-turn-timeline.md) |
+| [S47](sessions/S47-lost-reply.md) | after 0.16.3 | A queued message must not wipe the reply before it | done, not released | 2026-12-19 | claude-opus-5.5 (Opus-Windows) | [S47](handoffs/S47-lost-reply.md) |
 | [N2](sessions/2026-12-19-inference-optimisation.md) | after 0.16.3 | Connect the timeline to display and speech | todo | | | |
 | [N3](sessions/2026-12-19-inference-optimisation.md) | after 0.16.3 | Explain delays and show local summaries | todo | | | |
 
