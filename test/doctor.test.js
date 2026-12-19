@@ -111,12 +111,20 @@ test('a slow brain fails the test reply within the limit', async () => {
   });
   globalThis.fetch = ((inner) => async (url, init = {}) => {
     if (String(url).endsWith('/chat/completions')) {
-      return new Promise((_resolve, reject) => init.signal.addEventListener('abort', () => reject(init.signal.reason)));
+      // A pending Promise alone cannot keep Node alive for AbortSignal.timeout().
+      return new Promise((_resolve, reject) => {
+        const guard = setTimeout(() => reject(new Error('reply was never aborted')), 2000);
+        init.signal.addEventListener('abort', () => {
+          clearTimeout(guard);
+          reject(init.signal.reason);
+        }, { once: true });
+      });
     }
     return inner(url, init);
   })(globalThis.fetch);
   const results = await doctor.runChecks(ctxFor(cloudRt(KEY), { replyTimeoutMs: 50 }));
   assert.equal(byId(results, 'reply').status, 'fail');
+  assert.match(byId(results, 'reply').detail, /No answer within/);
 });
 
 test('the report never contains the API key, even when a server echoes it', async () => {
