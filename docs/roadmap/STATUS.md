@@ -143,7 +143,7 @@ own row and the "Next up" line when it stops.
 | [S47](sessions/S47-lost-reply.md) | after 0.16.3 | A queued message must not wipe the reply before it | done, not released | 2026-12-19 | claude-opus-5.5 (Opus-Windows) | [S47](handoffs/S47-lost-reply.md) |
 | [S48](sessions/S48-offers-hold-messages.md) | after 0.16.3 | A queued message waits for an open offer | done, not released | 2026-12-19 | claude-opus-5.5 (Opus-Windows) | [S48](handoffs/S48-offers-hold-messages.md) |
 | [N2](sessions/2026-12-19-inference-optimisation.md) | after 0.16.3 | Connect the timeline to display and speech | done, not released | 2026-12-19 | claude-opus-5.5 (Opus-Windows) | [N2](handoffs/N2-display-and-speech.md) |
-| [N3](sessions/2026-12-19-inference-optimisation.md) | after 0.16.3 | Explain delays and show local summaries | todo | | | |
+| [N3](sessions/2026-12-19-inference-optimisation.md) | after 0.16.3 | Explain delays and show local summaries | done, not released | 2026-12-19 | claude-opus-5.5 (Opus-Windows) | [N3](handoffs/N3-local-summaries.md) |
 
 ## Waiting on cmc
 
