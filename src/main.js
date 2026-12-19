@@ -42,6 +42,7 @@ const Quiet = require('./core/quiet.js');
 const { createChatGPT } = require('./chatgpt.js');
 const ClaudeLogin = require('./claude-login.js');
 const IpcGuard = require('./core/ipcguard.js');
+const KeyHome = require('./core/keyhome.js');
 
 const HOTKEY_SUMMON = 'Control+Alt+N';
 const HOTKEY_TALK = 'Control+Alt+T';
@@ -1245,9 +1246,13 @@ ipc.handle('memory:clear', () => { memory.notes = []; saveMemory(); });
 ipc.handle('memory:enable', (_e, on) => setMemoryEnabled(on));
 
 // ---- Voice settings window ----
+// S40: the saved speech key stays with the server it was saved for.
+const speechKeyMoved = (next, typed) => KeyHome.mustAsk({ saved: voiceCfg.api.baseUrl, next, hasSaved: loadKeys()['speech-api'], typed });
 ipc.handle('voice:get', () => ({ cfg: voiceCfg, defaults: Voices.DEFAULTS, systemLang: systemLang() }));
 ipc.handle('voice:recognizers', () => installedRecognizers());
 ipc.handle('voice:save', (_e, form) => {
+  const next = Voices.normalize(form).api.baseUrl;
+  if (next && speechKeyMoved(next, form?.apiKey !== undefined)) return { refused: KeyHome.say('key', true) };
   // The speech-service key goes to safeStorage, never into voice.json.
   if (form && form.apiKey !== undefined) saveKey('speech-api', String(form.apiKey).trim());
   const heardIn = listenLang();
@@ -1279,6 +1284,7 @@ const toVoiceWin = (channel, arg) => { if (voiceWin && !voiceWin.isDestroyed()) 
 async function synthesize(text, cfg, signal) {
   const c = Voices.normalize(cfg || voiceCfg);
   if (c.engine === 'kokoro') return getKokoro().synth(text, c.kokoroVoice, c.rate, signal);
+  if (c.engine === 'speech-api' && c.api.baseUrl && speechKeyMoved(c.api.baseUrl, Boolean(cfg && cfg.apiKey))) throw new Error(KeyHome.say('key', true));
   if (c.engine === 'speech-api') return SpeechApi.synth(text, c.api, (cfg && cfg.apiKey) || loadKeys()['speech-api'], c.rate, signal);
   throw new Error('the system voice speaks in the overlay');
 }
@@ -1387,16 +1393,27 @@ const fromForm = (form) => runtime(form.id, {
   ...(form.id === 'openai' && form.auth ? { auth: form.auth === 'chatgpt' ? 'chatgpt' : 'key' } : {}),
 });
 
-ipc.handle('brain:models', (_e, form) => brain.listModels(fromForm(form)));
+// S40: the saved key stays with the server it was saved for. rt: fromForm(form); on the
+// ChatGPT plan it carries no key and its address is fixed.
+const brainKeyMoved = (rt, typed) => KeyHome.mustAsk({ saved: providerCfg(rt.id).baseUrl, next: rt.baseUrl, hasSaved: rt.apiKey, typed });
+
+// The model names, or { refused } when the key must be typed again.
+ipc.handle('brain:models', (_e, form) => {
+  const rt = fromForm(form);
+  return brainKeyMoved(rt, Boolean(form.key)) ? { refused: KeyHome.say('key', true) } : brain.listModels(rt);
+});
 
 ipc.handle('brain:test', async (_e, form) => {
-  const result = await brain.think({ kind: 'typed', text: 'Say hello in a few words and wave.' }, { x: 0.5, depth: 0 }, fromForm(form), false);
+  const rt = fromForm(form);
+  if (brainKeyMoved(rt, Boolean(form.key))) return { ok: false, say: KeyHome.say('key', true), actions: [] };
+  const result = await brain.think({ kind: 'typed', text: 'Say hello in a few words and wave.' }, { x: 0.5, depth: 0 }, rt, false);
   return { ok: result.ok, say: result.say, actions: result.actions.map((a) => a.type) };
 });
 
 ipc.handle('brain:save', (_e, form) => {
   try {
     const rt = fromForm(form);
+    if (!form.keyOnly && brainKeyMoved(rt, form.key !== undefined)) return { ok: false, message: KeyHome.say('key', true) };
     if (form.key !== undefined) saveKey(form.id, String(form.key).trim());
     if (form.keyOnly) {
       send('retry'); // a new key may be what the brain was missing
@@ -2502,6 +2519,8 @@ ipc.handle('mail:save', (e, form) => {
   if (String(form.from || '').trim() && !next.from) return { ok: false, why: "That From address isn't one I can use: write it as name@example.com." };
   if (!['ssl', 'starttls'].includes(form.mode)) return { ok: false, why: 'Choose SSL/TLS or STARTTLS.' };
   const password = typeof form.password === 'string' ? form.password : '';
+  // S40: the saved password stays with the mail server it was saved for.
+  if (next.host && next.host !== mailCfg.host && !password && !form.clearPassword && loadMailPassword()) return { ok: false, why: KeyHome.say('password', true) };
   if (password || form.clearPassword) {
     if (password && !canKeepMailPassword()) return { ok: false, why: Mail.SAY.noSafeStorage };
     try {
@@ -2761,10 +2780,15 @@ ipc.handle('hub:get', () => ({
   enabled: hubCfg.enabled, url: hubCfg.url, me: hubCfg.me, handoffs: hubCfg.handoffs, rooms: hubCfg.rooms,
   hasToken: Boolean(loadKeys().hub), state: hubLabel(), addr: hubState.addr || null,
 }));
+// S40: the saved token stays with the hub it was saved for. An address that is no hub
+// address is never connected to, so it may be saved (the hub is off then).
+const hubTokenMoved = (url, typed) => Boolean(Hub.wsUrl(url)) && KeyHome.mustAsk({ saved: Hub.wsUrl(hubCfg.url), next: Hub.wsUrl(url), hasSaved: loadKeys().hub, typed });
 // form: { url, token? } (no token: the saved one). The room list, for the picker.
-ipc.handle('hub:rooms', (_e, form) => Hub.listRooms({
-  url: String(form?.url || hubCfg.url), token: form?.token ? String(form.token).trim() : loadKeys().hub,
-}));
+ipc.handle('hub:rooms', (_e, form) => {
+  const url = String(form?.url || hubCfg.url);
+  if (hubTokenMoved(url, Boolean(form?.token))) return { ok: false, code: 'token', message: KeyHome.say('token') };
+  return Hub.listRooms({ url, token: form?.token ? String(form.token).trim() : loadKeys().hub });
+});
 // form: { enabled, url, token? ('' clears it, undefined keeps it), me, handoffs, rooms }
 // One settings transition (S27a, FND-004): the old hub is flushed and stopped while
 // hubCfg is still its own, then the new settings go in and the new hub starts from its own
@@ -2772,6 +2796,7 @@ ipc.handle('hub:rooms', (_e, form) => Hub.listRooms({
 ipc.handle('hub:save', (_e, form) => {
   const enabled = Boolean(form?.enabled);
   if (enabled && !Hub.wsUrl(String(form?.url || '').trim())) return { ok: false, message: 'That is not a hub address (for example http://192.168.1.71:3300).' };
+  if (hubTokenMoved(String(form?.url || ''), form?.token !== undefined)) return { ok: false, message: KeyHome.say('token') };
   hubLink.stop();
   if (form?.token !== undefined) saveKey('hub', String(form.token).trim());
   const next = normalizeHubCfg({ ...form, seqs: hubCfg.seqs });
