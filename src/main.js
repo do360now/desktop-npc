@@ -16,7 +16,7 @@ const AwayList = require('./core/awaylist.js');
 const Bus = require('./core/bus.js');
 const Memory = require('./core/memory.js');
 const Transcript = require('./core/transcript.js');
-const { jsonStore } = require('./store.js');
+const { jsonStore, writeJson } = require('./store.js');
 const { createReminders } = require('./reminders.js');
 const Voices = require('./core/voices.js');
 const Wake = require('./core/wake.js');
@@ -139,9 +139,10 @@ function applyLanguage() {
   brain.setLanguage(Voices.languageLine(voiceCfg.lang || systemLang()));
 }
 
+const writeVoiceCfg = (cfg) => writeJson(voiceFile(), cfg);
 function saveVoiceCfg(form) {
   voiceCfg = Voices.normalize(form);
-  fs.writeFileSync(voiceFile(), JSON.stringify(voiceCfg, null, 2));
+  writeVoiceCfg(voiceCfg);
   applyLanguage();
   pushPrefs();
   return voiceCfg;
@@ -226,13 +227,14 @@ function warmUpBrains() {
 }
 
 // Writing brain.json also ends the first run (see firstRunCheck).
-function saveBrainCfg() {
-  fs.writeFileSync(brainFile(), JSON.stringify(brainCfg, null, 2));
+function saveBrainCfg(cfg = brainCfg) {
+  writeJson(brainFile(), cfg);
 }
 
+const brainCfgWith = (id, change) => ({ ...brainCfg, active: id, providers: change ? { ...brainCfg.providers, [id]: { ...brainCfg.providers[id], ...change } } : brainCfg.providers });
+
 function useBrain(id, change) {
-  brainCfg.active = id;
-  if (change) brainCfg.providers[id] = { ...brainCfg.providers[id], ...change };
+  Object.assign(brainCfg, brainCfgWith(id, change));
   saveBrainCfg();
   closeSetup(true); // a brain was chosen: the first-run window has done its job
   resetConversation(); // a different mind starts with a clean memory
@@ -1282,7 +1284,13 @@ ipc.handle('voice:save', oneSave(async (_e, form) => {
   if (next && speechKeyMoved(next, form?.apiKey !== undefined)) return { refused: askAgain('key', true) };
   // The speech-service key goes to safeStorage, never into voice.json.
   if (form && form.apiKey !== undefined) {
-    try { await saveKey('speech-api', String(form.apiKey).trim()); } catch (error) { return { refused: error.message }; }
+    try {
+      await KeyHome.saveBoth({
+        settings: () => writeVoiceCfg(Voices.normalize({ ...form, sfx: voiceCfg.sfx })),
+        secret: () => saveKey('speech-api', String(form.apiKey).trim()),
+        undo: () => writeVoiceCfg(voiceCfg),
+      });
+    } catch (error) { return { refused: error.message }; }
   }
   const heardIn = listenLang();
   // Sound effects on/off belongs to the tray; the window never changes it.
@@ -1446,13 +1454,25 @@ ipc.handle('brain:save', oneSave(async (_e, form) => {
     await readKeys();
     const rt = fromForm(form);
     if (!form.keyOnly && brainKeyMoved(rt, form.key !== undefined)) return { ok: false, message: askAgain('key', true) };
-    if (form.key !== undefined) await saveKey(form.id, String(form.key).trim());
+    // on the ChatGPT plan the address is fixed: the one saved for the key stays as it was
+    const change = { ...(rt.kind === 'chatgpt' ? {} : { baseUrl: rt.baseUrl }), model: rt.model, vision: rt.vision, ...(rt.auth ? { auth: rt.auth } : {}) };
+    const key = () => saveKey(form.id, String(form.key).trim());
+    if (form.key !== undefined) {
+      const first = !fs.existsSync(brainFile()); // no brain.json: the first run isn't over
+      if (form.keyOnly) await key();
+      else {
+        await KeyHome.saveBoth({
+          settings: () => saveBrainCfg(brainCfgWith(form.id, change)),
+          secret: key,
+          undo: () => (first ? fs.rmSync(brainFile(), { force: true }) : saveBrainCfg()),
+        });
+      }
+    }
     if (form.keyOnly) {
       send('retry'); // a new key may be what the brain was missing
       return { ok: true };
     }
-    // on the ChatGPT plan the address is fixed: the one saved for the key stays as it was
-    useBrain(form.id, { ...(rt.kind === 'chatgpt' ? {} : { baseUrl: rt.baseUrl }), model: rt.model, vision: rt.vision, ...(rt.auth ? { auth: rt.auth } : {}) });
+    useBrain(form.id, change);
     if (form.id === 'ollama') refreshOllamaModels();
     return { ok: true };
   } catch (error) {
@@ -2550,12 +2570,18 @@ ipc.handle('mail:save', oneSave(async (e, form) => {
   if (next.host && next.host !== mailCfg.host && !password && !form.clearPassword && mayHoldPassword()) return { ok: false, why: KeyHome.say('password', true) };
   if (password || form.clearPassword) {
     if (password && !canKeepMailPassword()) return { ok: false, why: Mail.SAY.noSafeStorage };
-    try {
-      await mailVault.replace(password || null); // null deletes the file
-    } catch {
-      return { ok: false, why: "I couldn't save the password." };
-    }
     next.stamp = password ? require('crypto').randomUUID() : ''; // a new password needs a new test send
+    try {
+      await KeyHome.saveBoth({
+        settings: () => mailStore.save(Mail.normalizeSettings(next)),
+        secret: async () => {
+          try { await mailVault.replace(password || null); } catch { throw new Error(`I couldn't ${password ? 'save' : 'remove'} the password.`); } // null deletes the file
+        },
+        undo: () => mailStore.save(mailCfg),
+      });
+    } catch (error) {
+      return { ok: false, why: error.message };
+    }
   }
   saveMail(next);
   console.log('[mail] settings saved'); // nothing more: no server, login or address
@@ -2826,7 +2852,13 @@ ipc.handle('hub:save', oneSave(async (_e, form) => {
   await readKeys();
   if (hubTokenMoved(String(form?.url || ''), form?.token !== undefined)) return { ok: false, message: askAgain('token') };
   if (form?.token !== undefined) {
-    try { await saveKey('hub', String(form.token).trim()); } catch (error) { return { ok: false, message: error.message }; }
+    try {
+      await KeyHome.saveBoth({
+        settings: () => hubStore.save(normalizeHubCfg({ ...form, seqs: hubCfg.seqs })),
+        secret: () => saveKey('hub', String(form.token).trim()),
+        undo: saveHubCfg,
+      });
+    } catch (error) { return { ok: false, message: error.message }; }
   }
   hubLink.stop(); // no wait from here on: the old hub must not start again in between
   const next = normalizeHubCfg({ ...form, seqs: hubCfg.seqs });

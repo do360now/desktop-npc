@@ -3,6 +3,17 @@
 Notable changes to Ai-01. Each release has full notes in
 [docs/release-notes](docs/release-notes).
 
+## 0.16.3 (2026-12-19)
+
+- **Saving a key works while another program**, such as a virus scanner, has one of Ai-01's
+  lock files open (S45, S46). Ai-01 and `npm run doctor` no longer wait for each other's
+  finished saves, and no pile of lock files is left behind.
+- **A new key is used only once it is saved**, and in Brain, Voice, Hub and Email settings a
+  key and its address are saved together or not at all (S45).
+- Removing the mail password is tried again while its file is held open (S45).
+- Brain and voice settings are written through a temporary file, so a full disk can't cut
+  them short (S46).
+
 ## 0.16.2 (2026-12-19)
 
 - **Saved keys are not lost when their file can't be read** (S43, S44): before, the next key
