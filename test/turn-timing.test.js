@@ -140,6 +140,7 @@ test('reset between queue and dispatch: clear closes turns that never reach sett
   r.user(typed('two'));
   r.at = 100; const a = r.settle(one.id, answer('first'));
   r.user(typed('three')); // waits behind two, which waits for quiet
+  r.time.done(a.turn);
   r.at = 150; r.clear();
   assert.equal(r.time.open(), 0);
   assert.deepEqual(outcomes(r), ['typed:replied', 'typed:cancelled', 'typed:cancelled']);
@@ -166,18 +167,33 @@ test('clear with a request out: cancelled, whatever its kind', () => {
   }
 });
 
-test('a reply already in keeps its outcome on clear, and late callbacks are ignored', () => {
+test('a reply already in is closed by its own done, also after clear', () => {
   const r = rig();
   const { start } = r.user(typed('hi'));
   r.dispatch(start.id);
   r.at = 100; const { turn } = r.settle(start.id, answer('Hello'));
   r.at = 120; r.time.shown(turn);
   r.clear();
-  r.at = 900; r.time.voiced(turn); r.time.shown(turn); r.time.done(turn);
+  assert.deepEqual([r.time.samples().length, r.time.open()], [0, 1]);
+  r.at = 900; r.time.done(turn, 'suppressed');
+  r.time.voiced(turn); r.time.shown(turn); r.time.done(turn);
   assert.deepEqual(r.time.samples(), [{
-    kind: 'typed', outcome: 'replied', finished: false, words: true,
+    kind: 'typed', outcome: 'replied', finished: true, words: true,
     waitedMs: 0, queueMs: 0, roundTripMs: 100, displayMs: 120, speechMs: null,
   }]);
+});
+
+test('a reply cleared before any of it showed is not shown; one that still shows is replied', () => {
+  for (const [shows, outcome, displayMs] of [[false, 'suppressed', null], [true, 'replied', 300]]) {
+    const r = rig();
+    const { turn } = r.settle(r.user(typed('hi')).start.id, answer('Hello'));
+    r.clear();
+    r.at = 300;
+    if (shows) r.time.shown(turn);
+    r.time.done(turn, 'suppressed');
+    const [s] = r.time.samples();
+    assert.deepEqual([s.outcome, s.displayMs, r.time.open()], [outcome, displayMs, 0]);
+  }
 });
 
 test('a duplicate settlement counts once', () => {
@@ -452,4 +468,88 @@ test('it also loads with a <script> tag, as the renderer will', () => {
   const self = {};
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../src/core/turn-timing.js'), 'utf8'), { self });
   assert.equal(typeof self.NpcTurnTiming.create, 'function');
+});
+
+test("'suppressed' for a reply with nothing to say: nothing was hidden", () => {
+  const t = create({ clock: () => 0 });
+  const turns = Turns.create();
+  const event = { kind: 'typed', text: 'x' };
+  const d = turns.user(event);
+  t.user(event, d);
+  const result = { ok: true, say: '' };
+  t.done(t.settled(d.start.id, result, turns.settle(d.start.id, result)), 'suppressed');
+  assert.equal(t.samples()[0].outcome, 'replied');
+});
+
+// ---- N3: switched on and off while turns are going on ----
+test('off from the start, switched on later: only whole turns are measured', () => {
+  const r = rig({ enabled: false });
+  const a = r.user(typed('before')); // asked while off
+  r.dispatch(a.start.id);
+  r.time.enable(true);
+  r.user(typed('queued')); // accepted while on, behind a turn the timeline never saw
+  r.at = 400;
+  const { d, turn } = r.settle(a.start.id, answer('Old'));
+  assert.equal(turn, null);
+  r.at = 600; r.dispatch(d.start.id);
+  r.at = 900; const b = r.settle(d.start.id, answer('New'));
+  r.time.shown(b.turn); r.time.done(b.turn);
+  assert.deepEqual(r.time.samples().map((s) => [s.outcome, s.waitedMs, s.queueMs, s.roundTripMs]), [['replied', 400, 600, 300]]);
+  assert.equal(r.time.open(), 0);
+});
+
+test('switched on during a tick: a user turn waiting behind it is measured when quiet drops the tick', () => {
+  const r = rig({ enabled: false });
+  const a = r.tick({ kind: 'hub', text: '' });
+  r.dispatch(a.id);
+  r.time.enable(true);
+  r.user(typed('queued'));
+  r.at = 50; const d = r.cancelTick();
+  r.dispatch(d.start.id);
+  const b = r.settle(d.start.id, answer('Yes'));
+  r.time.done(b.turn);
+  assert.deepEqual(r.time.samples().map((s) => [s.kind, s.outcome, s.queueMs]), [['typed', 'replied', 50]]);
+});
+
+test('a reply still being told when it is switched off and on is not taken for a later turn', () => {
+  const r = rig();
+  const a = r.user(typed('one'));
+  r.dispatch(a.start.id);
+  const old = r.settle(a.start.id, answer('One')).turn;
+  r.time.enable(false);
+  assert.deepEqual([r.time.open(), r.time.samples()], [0, []]);
+  r.time.enable(true);
+  const b = r.user(typed('two'));
+  r.dispatch(b.start.id);
+  const now = r.settle(b.start.id, answer('Two')).turn;
+  assert.notEqual(now, old);
+  r.at = 70; r.time.shown(old); r.time.voiced(old); r.time.done(old);
+  assert.deepEqual(r.time.samples(), []);
+  r.at = 90; r.time.shown(now); r.time.done(now);
+  assert.deepEqual(r.time.samples().map((s) => [s.displayMs, s.speechMs]), [[90, null]]);
+});
+
+test('being told on again changes nothing; only true switches it on', () => {
+  const r = rig();
+  const a = r.user(typed('one'));
+  r.time.enable(true);
+  r.dispatch(a.start.id);
+  r.time.done(r.settle(a.start.id, answer('One')).turn);
+  r.time.enable(true);
+  assert.equal(r.time.samples().length, 1);
+  for (const not of [undefined, 1, 'yes']) {
+    r.time.enable(true); r.time.enable(not);
+    r.user(typed('x')); r.clear();
+    assert.equal(r.time.samples().length, 0);
+  }
+});
+
+test('an answer that made no sense is invalid, any other failure failed', () => {
+  const r = rig();
+  for (const error of [{ code: 'scrambled' }, { code: 'rate' }, undefined]) {
+    const a = r.user(typed('x'));
+    r.dispatch(a.start.id);
+    r.settle(a.start.id, { ...failure, error });
+  }
+  assert.deepEqual(outcomes(r), ['typed:invalid', 'typed:failed', 'typed:failed']);
 });

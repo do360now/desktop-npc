@@ -86,3 +86,21 @@ test('aborting mid-reply: later sentences never play', async () => {
   await speaker.speak('One. Two. Three.', { engine: 'kokoro' }, ctl.signal);
   assert.deepEqual(said, ['One.']);
 });
+
+test('N2: onvoice is the reply itself starting, not the apology; onstart is either', async () => {
+  for (const [engine, synth, want] of [
+    ['system', undefined, ['start', 'voice', 'One. Two.']],
+    ['kokoro', undefined, ['start', 'voice', 'One.', 'Two.']],
+    ['kokoro', async () => { throw new Error('offline'); }, ['start', 'Using my own voice.', 'voice', 'One.', 'Two.']],
+  ]) {
+    const log = [];
+    const say = async (text, hooks) => { if (hooks.onstart) hooks.onstart(); log.push(text); };
+    const speaker = E.create({
+      engines: { system: { speak: (t, c, s, hooks) => say(t, hooks) }, kokoro: { synth: synth || (async (t) => t) } },
+      play: (audio, s, hooks) => say(audio, hooks),
+      onError: () => 'Using my own voice.',
+    });
+    await speaker.speak('One. Two.', { engine }, new AbortController().signal, { onstart: () => log.push('start'), onvoice: () => log.push('voice') });
+    assert.deepEqual(log, want);
+  }
+});

@@ -12,11 +12,11 @@
 //   chatgpt - OpenAI's Responses API on the user's own ChatGPT plan, signed in (S34)
 //   claude - Anthropic's API, through its own SDK
 const Anthropic = require('@anthropic-ai/sdk');
-const { ACTION_TYPES, MOODS, LIMITS, parseReply } = require('./reply.js');
+const { isRepair, ACTION_TYPES, MOODS, LIMITS, parseReply } = require('./reply.js');
 const When = require('./core/when.js');
 const Email = require('./core/email.js');
 const { REASON_TEXT } = require('./core/presence.js');
-const { usageFrom } = require('./core/activity.js');
+const { usageFrom, finishFrom } = require('./core/activity.js');
 const SignIn = require('./core/signin.js');
 
 // Review the reply fixtures when changing SYSTEM, JSON_HINT, REPLY_SCHEMA or describe().
@@ -201,6 +201,11 @@ async function ollamaCapabilities(url, model, signal) {
 
 // Each ask* returns { text, usage: { inTokens, outTokens }, image: bool (a picture was sent) }.
 // opts (E3, the draft call): { system, schema, hint, name } in place of the reply format.
+// opts.meter (N3): counts for the Activity window (Activity.newMeter()), or nothing. It is only
+// written to: nothing here may depend on it.
+const tried = (meter, mode) => { if (meter) { meter.attempts++; meter.mode = mode; } };
+const ended = (meter, word) => { if (meter) meter.finish = finishFrom(word); };
+
 async function askOllama(rt, text, image, past, signal, opts = {}) {
   const url = trimUrl(rt.baseUrl);
   let res;
@@ -219,6 +224,7 @@ async function askOllama(rt, text, image, past, signal, opts = {}) {
       options: { temperature: 0.8, num_ctx: 8192 },
     };
     if (capabilities.includes('thinking')) request.think = false; // answer straight away; this is small talk and steering
+    tried(opts.meter, 'schema');
     res = await postJson(`${url}/api/chat`, request, {}, signal);
   } catch (error) {
     if (error instanceof BrainError) throw error;
@@ -230,6 +236,7 @@ async function askOllama(rt, text, image, past, signal, opts = {}) {
     throw new BrainError(`Ollama answered with an error (${res.status}): ${detail}`, statusCode(res.status));
   }
   const json = await res.json();
+  ended(opts.meter, json.done_reason);
   return { text: json.message.content, usage: usageFrom('ollama', json), image: sent };
 }
 
@@ -264,6 +271,7 @@ async function askCompat(rt, text, image, past, signal, opts = {}) {
   ];
   let res;
   for (const format of formats) {
+    tried(opts.meter, !format ? 'free' : format.type === 'json_schema' ? 'schema' : 'json');
     try {
       res = await postJson(`${trimUrl(rt.baseUrl)}/chat/completions`, format ? { ...request, response_format: format } : request, headers, signal);
     } catch (error) {
@@ -281,6 +289,7 @@ async function askCompat(rt, text, image, past, signal, opts = {}) {
     throw new BrainError(`${label} answered with an error (${res.status}): ${detail}`, code);
   }
   const json = await res.json();
+  ended(opts.meter, json.choices?.[0]?.finish_reason);
   const out = json.choices?.[0]?.message?.content;
   const said = typeof out === 'string' ? out : Array.isArray(out) ? out.map((part) => part.text || '').join('') : '';
   return { text: said, usage: usageFrom('compat', json), image: Boolean(image && rt.vision) };
@@ -338,7 +347,7 @@ async function* serverEvents(stream) {
 }
 
 // Reads the stream to its end: { text, response }. Only response.completed is an answer.
-async function readAnswer(res, rt) {
+async function readAnswer(res, rt, meter) {
   const pieces = new Map(); // text as it came, per message: a model may send a remark before its answer
   for await (const e of serverEvents(res.body)) {
     if (e.type === 'response.output_text.delta') pieces.set(e.output_index, (pieces.get(e.output_index) || '') + String(e.delta ?? ''));
@@ -346,11 +355,16 @@ async function readAnswer(res, rt) {
       const messages = (e.response?.output || []).filter((o) => o.type === 'message');
       const parts = messages.at(-1)?.content || [];
       const text = parts.filter((p) => p.type === 'output_text').map((p) => p.text).join('');
-      if (!text && parts.some((p) => p.type === 'refusal')) throw new BrainError("That's one I have to pass on. Ask me something else?", 'refusal');
+      const refused = !text && parts.some((p) => p.type === 'refusal');
+      ended(meter, refused ? 'refusal' : 'completed');
+      if (refused) throw new BrainError("That's one I have to pass on. Ask me something else?", 'refusal');
       return { text: text || [...pieces.values()].at(-1) || '', response: e.response };
     } else if (e.type === 'response.failed') throw planError(0, e.response?.error, rt);
     else if (e.type === 'error') throw planError(0, e.error || e, rt);
-    else if (e.type === 'response.incomplete') throw new BrainError('I lost my train of thought halfway. Ask me again?', 'scrambled');
+    else if (e.type === 'response.incomplete') {
+      ended(meter, e.response?.incomplete_details?.reason);
+      throw new BrainError('I lost my train of thought halfway. Ask me again?', 'scrambled');
+    }
   }
   throw new BrainError('ChatGPT stopped halfway through its answer.', 'server');
 }
@@ -372,12 +386,13 @@ async function askChatGPT(rt, text, image, past, signal, opts = {}) {
   let withSchema = !planModelsWithoutSchema.has(rt.model);
   let renewed = false;
   let token = await planToken(rt);
+  tried(opts.meter, withSchema ? 'schema' : 'free');
   for (;;) {
     let res;
     try {
       res = await postJson(`${SignIn.API}/responses`, withSchema ? { ...request, text: schema } : request, { Authorization: `Bearer ${token}` }, signal);
       if (res.ok) {
-        const got = await readAnswer(res, rt);
+        const got = await readAnswer(res, rt, opts.meter);
         return { text: got.text, usage: usageFrom('compat', got.response), image: sent };
       }
     } catch (error) {
@@ -397,6 +412,7 @@ async function askChatGPT(rt, text, image, past, signal, opts = {}) {
     if (withSchema && res.status === 400 && (!param || /^text\b/.test(param))) {
       withSchema = false;
       if (param) planModelsWithoutSchema.add(rt.model);
+      tried(opts.meter, 'free');
       continue;
     }
     throw planError(res.status, error, rt, parseRetryAfter(res.headers.get('retry-after')));
@@ -412,6 +428,7 @@ async function askClaude(rt, text, image, past, signal, opts = {}) {
   content.push({ type: 'text', text });
 
   let response;
+  tried(opts.meter, 'schema');
   try {
     const client = rt.apiKey ? new Anthropic({ apiKey: rt.apiKey }) : new Anthropic();
     response = await client.beta.messages.create({
@@ -441,6 +458,7 @@ async function askClaude(rt, text, image, past, signal, opts = {}) {
     }
     throw new BrainError('I have no way to reach Claude yet. Add an API key in Brain settings.', 'auth');
   }
+  ended(opts.meter, response.stop_reason);
   if (response.stop_reason === 'refusal') throw new BrainError("That's one I have to pass on. Ask me something else?", 'refusal');
   if (response.stop_reason === 'max_tokens') throw new BrainError('I lost my train of thought halfway. Ask me again?', 'scrambled');
   return { text: response.content.filter((b) => b.type === 'text').map((b) => b.text).join(''), usage: usageFrom('claude', response), image: Boolean(image) };
@@ -597,7 +615,8 @@ function hide(exchange) {
 // Pictures and shared clipboard text go to the model for this turn only; history keeps
 // a note that they were shared, never the content.
 // A failure comes back { ok: false, say, error: { code, retryAfter } } (see BrainError).
-async function think(event, body, rt, remember = true, signal = undefined) {
+// meter (N3): Activity.newMeter() to have the call counted; the result is the same either way.
+async function think(event, body, rt, remember = true, signal = undefined, meter = null) {
   const head = `${note(body)}${languageNote()}${cameraNote(event)}\n`;
   const base = head + describe(event, remember);
   const shared = sharedText(event);
@@ -621,7 +640,7 @@ async function think(event, body, rt, remember = true, signal = undefined) {
   const screen = event.shared === 'screen' && (event.kind === 'typed' || event.kind === 'heard'); // S31
   let raw;
   try {
-    const answer = await ASK[rt.kind](rt, text, event.image, remember ? pastMessages() : [], signal, screen ? { schema: SCREEN_SCHEMA, hint: SCREEN_HINT } : {});
+    const answer = await ASK[rt.kind](rt, text, event.image, remember ? pastMessages() : [], signal, { ...(screen ? { schema: SCREEN_SCHEMA, hint: SCREEN_HINT } : {}), meter });
     raw = answer.text;
     usage = answer.usage;
     sentImage = answer.image;
@@ -650,6 +669,7 @@ async function think(event, body, rt, remember = true, signal = undefined) {
 
   const { actions, next, mood, remember: keep, post, code, private: held, fixes } = reply;
   let { say } = reply;
+  if (meter) meter.repairs = fixes.filter(isRepair).length;
   if (fixes.length) console.warn('[reply]', ...fixes);
   // A hub turn that tried something it may not (post, leave, remember...) was steered by the
   // message: its words can't be trusted either ("I've posted it"). Say nothing; the overlay

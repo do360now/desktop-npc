@@ -3,9 +3,9 @@
 // shows them. Metadata only: never what was said, typed, heard or seen. Loads with
 // require() and with a <script> tag.
 (function (root, factory) {
-  if (typeof module === 'object' && module.exports) module.exports = factory();
-  else root.NpcActivity = factory();
-})(typeof self !== 'undefined' ? self : this, function () {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('./turn-timing.js'));
+  else root.NpcActivity = factory(root.NpcTurnTiming);
+})(typeof self !== 'undefined' ? self : this, function (TurnTiming) {
   const CAP = 200; // turns kept in the list
   const HOUR = 3600 * 1000;
   const DAY = 24 * HOUR;
@@ -126,5 +126,126 @@
     return () => { offReply(); offHub(); };
   }
 
-  return { CAP, FIELDS, roleFor, resolveRole, usageFrom, createLog, failed, subscribe };
+  // ---- N3: where the time went ----
+  // Off until the user switches it on in the Activity window, in memory only, and apart from
+  // the list and the totals above: no entry, bus event or export has any of it.
+
+  // What brain.js counts about one call, when main gives it a meter. attempts: formats tried
+  // (schema, plain JSON, none); mode: the last one tried, whether or not it worked; finish: how
+  // the model said it ended, null when it didn't say; repairs: parts of the reply whose form had
+  // to be put right (reply.js isRepair), null when there was no usable reply. A provider's own
+  // retries aren't seen.
+  const MODES = ['schema', 'json', 'free'];
+  const FINISHES = ['stop', 'length', 'filter', 'refusal', 'other'];
+  const newMeter = () => ({ attempts: 0, mode: null, finish: null, repairs: null });
+
+  // A provider's word for how it ended -> one of FINISHES, or null when it said nothing.
+  const ENDINGS = new Map([
+    ['stop', 'stop'], ['end_turn', 'stop'], ['stop_sequence', 'stop'], ['completed', 'stop'],
+    ['length', 'length'], ['max_tokens', 'length'], ['max_output_tokens', 'length'], ['model_context_window_exceeded', 'length'],
+    ['content_filter', 'filter'], ['refusal', 'refusal'],
+  ]);
+  const finishFrom = (word) => (word === undefined || word === null || word === '' ? null : ENDINGS.get(word) || 'other');
+
+  // Under 20 samples the nearest-rank p95 is simply the slowest one: labelled sparse.
+  const SPARSE = 20;
+  function spread(values) {
+    const v = values.slice().sort((a, b) => a - b);
+    const n = v.length;
+    if (!n) return { n, median: null, p95: null, sparse: true };
+    const median = n % 2 ? v[(n - 1) / 2] : (v[n / 2 - 1] + v[n / 2]) / 2;
+    return { n, median: Math.round(median), p95: v[Math.ceil(n * 0.95) - 1], sparse: n < SPARSE };
+  }
+
+  const TIMES = ['queueMs', 'roundTripMs', 'displayMs', 'speechMs'];
+  const MAX_MS = DAY;
+  // Out of range is unknown, not the limit: a made-up number would be counted as real.
+  const bounded = (n, max) => (typeof n === 'number' && Number.isFinite(n) && n >= 0 && n <= max ? Math.round(n) : null);
+  const oneOf = (list, word) => (list.includes(word) ? word : null);
+
+  // cap: how many turns, and how many calls, are kept of each kind, so that ticks never push
+  // out what the user asked.
+  function createTimings({ cap = CAP } = {}) {
+    let on = false;
+    const turns = new Map(); // kind -> samples, oldest first
+    const calls = new Map(); // kind -> meters, oldest first
+    let given = new WeakSet(); // meters of calls that began since it was switched on
+    const keep = (map, kind, item) => {
+      if (!map.has(kind)) map.set(kind, []);
+      const list = map.get(kind);
+      list.push(item);
+      if (list.length > cap) list.shift();
+      return true;
+    };
+
+    function kindSummary(kind) {
+      const samples = turns.get(kind) || [];
+      const meters = calls.get(kind) || [];
+      const ended = { replied: 0, silent: 0 };
+      for (const o of TurnTiming.OUTCOMES) ended[o] = samples.filter((s) => s.outcome === o).length;
+      // only actions, or nothing at all: also counted in replied
+      ended.silent = samples.filter((s) => s.outcome === 'replied' && s.finished && !s.words && s.displayMs === null && s.speechMs === null).length;
+      const tally = (words, field) => Object.fromEntries(words.map((w) => [w, meters.filter((m) => m[field] === w).length]));
+      return {
+        kind,
+        turns: samples.length,
+        ended,
+        ...Object.fromEntries(TIMES.map((t) => [t, spread(samples.map((s) => s[t]).filter((ms) => ms !== null))])),
+        calls: {
+          n: meters.length,
+          again: meters.filter((m) => m.attempts > 1).length,
+          repaired: meters.filter((m) => m.repairs > 0).length,
+          repairs: meters.reduce((sum, m) => sum + (m.repairs || 0), 0),
+          modes: tally(MODES, 'mode'),
+          finishes: tally(FINISHES, 'finish'),
+        },
+      };
+    }
+
+    return {
+      get on() { return on; },
+      enable(want) {
+        if ((want === true) === on) return;
+        on = want === true;
+        turns.clear();
+        calls.clear();
+        given = new WeakSet(); // a call still out belongs to the numbers just forgotten
+      },
+      // A meter for a call that begins now, or null while it is off.
+      meter() {
+        if (!on) return null;
+        const meter = newMeter();
+        given.add(meter);
+        return meter;
+      },
+      // A sample from the overlay's turn timeline. It comes from a page, so only known words
+      // and sane numbers are taken over, field by field. Returns whether it was counted.
+      add(raw) {
+        if (!on || !raw || typeof raw !== 'object') return false;
+        const kind = oneOf(TurnTiming.KINDS, raw.kind);
+        const outcome = oneOf(TurnTiming.OUTCOMES, raw.outcome);
+        if (!kind || !outcome) return false;
+        const sample = { outcome, finished: raw.finished === true, words: raw.words === true };
+        for (const t of TIMES) sample[t] = bounded(raw[t], MAX_MS);
+        return keep(turns, kind, sample);
+      },
+      // One brain call that ended, with its meter() filled in by brain.js. Counted once, and
+      // only if it also began since the switch.
+      call(rawKind, meter) {
+        const kind = oneOf(TurnTiming.KINDS, rawKind);
+        if (!on || !kind || !given.delete(meter)) return false;
+        return keep(calls, kind, {
+          attempts: bounded(meter.attempts, MODES.length),
+          mode: oneOf(MODES, meter.mode),
+          finish: oneOf(FINISHES, meter.finish),
+          repairs: bounded(meter.repairs, 1000),
+        });
+      },
+      summary() {
+        return { on, kinds: TurnTiming.KINDS.filter((k) => turns.has(k) || calls.has(k)).map(kindSummary) };
+      },
+    };
+  }
+
+  return { CAP, FIELDS, MODES, FINISHES, SPARSE, roleFor, resolveRole, usageFrom, createLog, failed, subscribe, newMeter, finishFrom, spread, createTimings };
 });

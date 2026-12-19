@@ -19,6 +19,15 @@
   // How Ai-01 feels, shown in its lens (S16). Most replies are neutral.
   const MOODS = Object.freeze(['neutral', 'happy', 'curious', 'sleepy', 'surprised', 'concerned']);
   const USER_TURNS = ['typed', 'heard'];
+  // The fixes that put right the form of a reply: something missing, malformed, misplaced, too
+  // long or too many. Every other fix is one of Ai-01's own rules at work on a reply that may
+  // have been well formed (silent in a call, held private ...), so it is no repair (N3).
+  const REPAIRS = new Set(['defaulted code', 'moved code out of speech', 'shortened code', 'moved answer out of code',
+    'shortened speech', 'defaulted actions', 'limited actions', 'dropped invalid action', 'dropped invalid move', 'clamped move',
+    'dropped extra remind', 'dropped invalid remind', 'clamped remind', 'shortened remind',
+    'dropped extra post', 'dropped invalid post', 'shortened post', 'clamped next', 'defaulted next',
+    'dropped point', 'defaulted mood', 'defaulted remember', 'shortened remember']);
+  const isRepair = (fix) => REPAIRS.has(fix);
   // A hub message (S21) was written by other agents: Ai-01 may only come to the front and
   // wave or hop to say so. Everything else is dropped, whatever the text asked for.
   const HUB_ACTIONS = ['move', 'wave', 'jump'];
@@ -441,5 +450,5 @@
     return { say, actions, next, mood, remember, reminder, post, code, private: result.private, fixes, ...(result.point ? { point: result.point } : {}) };
   }
 
-  return { LIMITS, ACTION_TYPES, MOODS, OPEN_LINE, extractJson, validateReply, parseReply, claimsOnHub, claimsOpen, ungrounded, saysGoodbye };
+  return { LIMITS, ACTION_TYPES, MOODS, OPEN_LINE, isRepair, extractJson, validateReply, parseReply, claimsOnHub, claimsOpen, ungrounded, saysGoodbye };
 });

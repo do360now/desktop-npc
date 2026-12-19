@@ -102,3 +102,143 @@ test('E3 a draft call is listed as kind draft (metadata only)', () => {
   assert.equal(entry.text, undefined);
   assert.equal(entry.subject, undefined);
 });
+
+// ---- N3: turn times and brain calls, counted only while switched on ----
+const sample = (extra = {}) => ({
+  kind: 'typed', outcome: 'replied', finished: true, words: true,
+  waitedMs: 0, queueMs: 0, roundTripMs: 500, displayMs: 600, speechMs: 700, ...extra,
+});
+const timings = (options) => { const t = Activity.createTimings(options); t.enable(true); return t; };
+const call = (t, name, counted) => t.call(name, Object.assign(t.meter(), counted)); // one brain call, begun and ended
+const kind = (t, name) => t.summary().kinds.find((k) => k.kind === name);
+
+test('turn times are off until switched on, and off again forgets them', () => {
+  const t = Activity.createTimings();
+  assert.equal(t.on, false);
+  assert.equal(t.add(sample()), false);
+  assert.equal(t.call('typed', Activity.newMeter()), false);
+  assert.deepEqual(t.summary(), { on: false, kinds: [] });
+  t.enable(true);
+  t.add(sample());
+  call(t, 'tick');
+  t.enable(true); // again: nothing is lost
+  assert.equal(kind(t, 'typed').turns, 1);
+  t.enable(false);
+  assert.deepEqual(t.summary(), { on: false, kinds: [] });
+  t.enable(true);
+  assert.deepEqual(t.summary(), { on: true, kinds: [] });
+  for (const not of ['yes', 1, {}, null, undefined]) { t.enable(not); assert.equal(t.on, false); t.enable(true); }
+});
+
+test('median, and p95 by nearest rank', () => {
+  assert.deepEqual(Activity.spread([]), { n: 0, median: null, p95: null, sparse: true });
+  assert.deepEqual(Activity.spread([7]), { n: 1, median: 7, p95: 7, sparse: true });
+  assert.deepEqual(Activity.spread([100, 9, 20, 3]), { n: 4, median: 15, p95: 100, sparse: true });
+  const to = (n) => Array.from({ length: n }, (_, i) => n - i);
+  assert.deepEqual(Activity.spread(to(19)), { n: 19, median: 10, p95: 19, sparse: true });
+  assert.deepEqual(Activity.spread(to(20)), { n: 20, median: 11, p95: 19, sparse: false }); // 10.5, rounded
+  assert.deepEqual(Activity.spread(to(100)), { n: 100, median: 51, p95: 95, sparse: false });
+});
+
+test('what did not happen is left out, never counted as zero', () => {
+  const t = timings();
+  t.add(sample({ speechMs: null }));
+  t.add(sample({ speechMs: 900 }));
+  t.add(sample({ words: false, displayMs: null, speechMs: null }));
+  t.add(sample({ queueMs: 0, roundTripMs: null, displayMs: null, speechMs: null, outcome: 'cancelled', finished: false, words: false }));
+  const k = kind(t, 'typed');
+  assert.equal(k.turns, 4);
+  assert.deepEqual(k.speechMs, { n: 1, median: 900, p95: 900, sparse: true });
+  assert.equal(k.displayMs.n, 2);
+  assert.equal(k.roundTripMs.n, 3);
+  assert.deepEqual(k.queueMs, { n: 4, median: 0, p95: 0, sparse: true }); // a real zero counts
+});
+
+test('typed, heard and each of its own kinds stay apart', () => {
+  const t = timings();
+  for (const [name, ms] of [['tick', 9000], ['heard', 200], ['hub', 8000], ['typed', 100], ['back', 7000]]) t.add(sample({ kind: name, roundTripMs: ms }));
+  assert.deepEqual(t.summary().kinds.map((k) => [k.kind, k.turns, k.roundTripMs.median]),
+    [['typed', 1, 100], ['heard', 1, 200], ['tick', 1, 9000], ['back', 1, 7000], ['hub', 1, 8000]]);
+});
+
+test('how turns ended: silent ones, and each other ending', () => {
+  const t = timings();
+  t.add(sample());
+  t.add(sample({ words: false, displayMs: null, speechMs: null })); // actions only
+  t.add(sample({ words: false, speechMs: null })); // a card without words was shown: not silent
+  t.add(sample({ words: false, finished: false, displayMs: null, speechMs: null })); // cut short: not known to be silent
+  for (const outcome of ['suppressed', 'replaced', 'interrupted', 'cancelled', 'stale', 'failed', 'invalid', 'invalid']) t.add(sample({ outcome, finished: false }));
+  assert.deepEqual(kind(t, 'typed').ended,
+    { replied: 4, silent: 1, suppressed: 1, replaced: 1, interrupted: 1, cancelled: 1, stale: 1, failed: 1, invalid: 2 });
+});
+
+test('a sample from the overlay: known words and sane numbers only', () => {
+  const t = timings();
+  const secret = 'my secret plans';
+  for (const bad of [null, undefined, 'x', 7, [], {}, { ...sample(), kind: secret }, { ...sample(), outcome: secret }, { ...sample(), kind: 'constructor' }, { ...sample(), kind: ['typed'] }]) {
+    assert.equal(t.add(bad), false);
+  }
+  assert.equal(t.add({ ...sample(), text: secret, turn: 12, requestId: 3, [secret]: 1, speechMs: secret, displayMs: Infinity, roundTripMs: -1, queueMs: 1e12 }), true);
+  t.add(sample({ speechMs: '900', displayMs: NaN, roundTripMs: 400.4, queueMs: null, words: secret }));
+  const k = kind(t, 'typed');
+  assert.equal(k.turns, 2);
+  assert.deepEqual([k.queueMs.n, k.displayMs.n, k.speechMs.n], [0, 0, 0]); // dropped, not cut to the limit
+  assert.deepEqual(k.roundTripMs, { n: 1, median: 400, p95: 400, sparse: true });
+  const all = JSON.stringify(t.summary());
+  assert.ok(!all.includes('secret') && !/turn"|requestId/.test(all));
+});
+
+test('each kind keeps its newest 200, so ticks never push out the user', () => {
+  const t = timings();
+  t.add(sample());
+  for (let i = 0; i < 450; i++) { t.add(sample({ kind: 'tick', roundTripMs: i })); call(t, 'tick', { attempts: 1 }); }
+  assert.equal(kind(t, 'typed').turns, 1);
+  assert.equal(kind(t, 'tick').turns, 200);
+  assert.equal(kind(t, 'tick').calls.n, 200);
+  assert.equal(kind(t, 'tick').roundTripMs.p95, 439);
+});
+
+test('brain calls: format attempts, the last format, the ending and repairs', () => {
+  const t = timings();
+  call(t, 'typed', { attempts: 1, mode: 'schema', finish: 'stop', repairs: 0 });
+  call(t, 'typed', { attempts: 3, mode: 'free', finish: 'length', repairs: null });
+  call(t, 'typed', { attempts: 2, mode: 'json', finish: 'stop', repairs: 2 });
+  call(t, 'typed', { attempts: 0, mode: null, finish: null, repairs: null });
+  call(t, 'typed', { attempts: 1e9, mode: 'my secret plans', finish: 'constructor', repairs: 'lots', text: 'my secret plans' });
+  call(t, 'tick');
+  assert.equal(call(t, 'my secret plans'), false);
+  assert.equal(t.call('typed', null), false);
+  const k = kind(t, 'typed');
+  assert.equal(k.turns, 0); // a turn's own sample comes later
+  assert.deepEqual(k.calls, {
+    n: 5, again: 2, repaired: 1, repairs: 2,
+    modes: { schema: 1, json: 1, free: 1 },
+    finishes: { stop: 2, length: 1, filter: 0, refusal: 0, other: 0 },
+  });
+  assert.ok(!JSON.stringify(t.summary()).includes('secret'));
+});
+
+test('a call is counted once, and only if it began since the switch', () => {
+  const t = Activity.createTimings();
+  assert.equal(t.meter(), null, 'off: nothing to fill in');
+  t.enable(true);
+  const before = t.meter();
+  t.enable(false);
+  assert.equal(t.call('typed', before), false);
+  t.enable(true);
+  assert.equal(t.call('typed', before), false, 'from the numbers that were forgotten');
+  assert.deepEqual(t.summary().kinds, []);
+  const now = t.meter();
+  t.enable(true); // again: no change
+  assert.equal(t.call('typed', now), true);
+  assert.equal(t.call('typed', now), false);
+  assert.equal(t.call('typed', Activity.newMeter()), false, 'not one of its own');
+  assert.equal(kind(t, 'typed').calls.n, 1);
+});
+
+test('the list and the daily totals know nothing of it', () => {
+  const log = Activity.createLog();
+  log.add({ ...turn(Date.now()), attempts: 3, mode: 'free', finish: 'stop', repairs: 1, queueMs: 5, turn: 9 });
+  assert.deepEqual(Object.keys(log.list()[0]).sort(), [...Activity.FIELDS].sort());
+  for (const f of ['attempts', 'mode', 'finish', 'repairs', 'queueMs', 'turn']) assert.ok(!Activity.FIELDS.includes(f));
+});

@@ -1,7 +1,7 @@
 // The turn timeline (N1): how long each accepted turn waited, from being accepted to its
 // reply showing and sounding. It only watches: it is told what the turn manager (turns.js)
 // decided, after the fact, and nothing it returns may steer a turn. Pure logic, no effects.
-// Loads with a <script> tag and with require(). Not wired into npc.js until N2.
+// Loads with a <script> tag and with require(). npc.js calls it (N2).
 //
 // A turn is accepted -> begun (it got its request id) -> dispatched (really sent: a queued
 // turn first waits for the reply before it to be heard) -> valid reply -> shown, voiced -> done.
@@ -14,11 +14,16 @@
 //                                             returns the turn's number if there is a valid
 //                                             reply to present, else null
 //   interrupted(turns.cancelTick())
-//   cleared()                                 after turns.clear()
+//   cleared()                                 after turns.clear(); a reply already in stays open
+//                                             until its done(), which says if any of it showed
 //   shown(turn), voiced(turn)                 first character, first sound; only the first counts
+//   enable(on)                              N3: opt-in. A change forgets every open turn and all
+//                                             samples; the turn numbers go on, so a reply from
+//                                             before can't be taken for a later turn
 //   done(turn, how)                           always, also for a silent reply; how: 'suppressed'
-//                                             for a reply with words that was hidden, replaced
-//                                             or skipped (ignored if any of it was presented)
+//                                             for a reply that was hidden, replaced or skipped
+//                                             (ignored if any of it was presented, or if it
+//                                             had no words)
 //
 // The turn's number is for local callbacks only. Never put it on the event or the result:
 // ask() copies the event into the IPC call. It is not a request id nor a speech id.
@@ -36,8 +41,9 @@
 })(typeof self !== 'undefined' ? self : this, function () {
   const KINDS = ['typed', 'heard', 'tick', 'back', 'hub', 'other'];
   // replaced: newer speech took its place in the queue; interrupted: one of Ai-01's own turns
-  // gave way (to the user, quiet or away); cancelled: reset, leaving or an aborted request
-  const OUTCOMES = ['replied', 'suppressed', 'failed', 'stale', 'replaced', 'interrupted', 'cancelled'];
+  // gave way (to the user, quiet or away); cancelled: reset, leaving or an aborted request;
+  // invalid: the brain answered, but not with a reply that can be used; failed: anything else
+  const OUTCOMES = ['replied', 'suppressed', 'failed', 'invalid', 'stale', 'replaced', 'interrupted', 'cancelled'];
   const MAX_SAMPLES = 200;
   const MAX_PRESENTING = 4; // replies in whose done() hasn't come
 
@@ -158,8 +164,11 @@
       },
 
       settled(requestId, result, decision) {
-        if (!isActive(requestId)) return null; // late, or a duplicate
         const at = read();
+        if (!isActive(requestId)) { // late, a duplicate, or asked before the timeline was switched on
+          beginWaiting(decision.start, at);
+          return null;
+        }
         const turn = active;
         active = null;
         let number = null;
@@ -169,7 +178,8 @@
           number = turn.number;
           presenting.set(number, turn);
         } else {
-          close(turn, result && result.aborted ? 'cancelled' : result && result.stale ? 'stale' : 'failed');
+          close(turn, result && result.aborted ? 'cancelled' : result && result.stale ? 'stale'
+            : result && result.error && result.error.code === 'scrambled' ? 'invalid' : 'failed');
         }
         beginWaiting(decision.start, at);
         if (presenting.size > MAX_PRESENTING) {
@@ -181,21 +191,19 @@
       },
 
       interrupted(decision) {
-        if (decision.cancel == null || !isActive(decision.cancel)) return null;
+        if (decision.cancel == null) return null;
         const at = read();
-        closeActive('interrupted');
+        if (isActive(decision.cancel)) closeActive('interrupted');
         beginWaiting(decision.start, at);
         return null;
       },
 
-      // Every open turn ends here: some (begun, still waiting for quiet) never reach settled().
-      // A reply that is already in stays a reply.
+      // Every turn without a reply ends here: some (begun, still waiting for quiet) never reach
+      // settled(). A reply that is already in may still show (Ai-01 walks off with its bubble)
+      // or never will (a reset hides it): its own done() tells which.
       cleared() {
-        const replies = [...presenting.values()];
         const queued = waiting;
-        presenting.clear();
         waiting = null;
-        for (const turn of replies) close(turn, 'replied');
         closeActive('cancelled');
         close(queued, 'cancelled');
         return null;
@@ -208,7 +216,7 @@
         const turn = presenting.get(number);
         if (!turn) return null;
         presenting.delete(number);
-        const hidden = how === 'suppressed' && turn.shown === undefined && turn.voiced === undefined;
+        const hidden = how === 'suppressed' && turn.words && turn.shown === undefined && turn.voiced === undefined;
         close(turn, hidden ? 'suppressed' : 'replied', true);
         return null;
       },
@@ -222,6 +230,14 @@
         try { return call(...args); } catch { return null; }
       };
     }
+    api.enable = (on) => {
+      if ((on === true) === enabled) return;
+      enabled = on === true;
+      waiting = null;
+      active = null;
+      presenting.clear();
+      samples.length = 0;
+    };
     api.samples = () => samples.slice();
     api.open = () => (waiting ? 1 : 0) + (active ? 1 : 0) + presenting.size;
     return api;

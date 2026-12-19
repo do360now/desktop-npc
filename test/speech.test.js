@@ -131,3 +131,77 @@ test('hooks.isCurrent() turns false once the sentence was stopped', async () => 
   h.seq.stop();
   assert.equal(h.lastHooks.isCurrent(), false);
 });
+
+// N2: onvoice and onsettled, for the turn timeline.
+const ear = () => { const heard = []; return { heard, hooks: { onvoice: () => heard.push('voice'), onsettled: () => heard.push('settled') } }; };
+
+test('onsettled comes once: at the first real start, or at the end without one', async () => {
+  const h = harness();
+  const a = ear();
+  const origin = h.seq.say('a', a.hooks);
+  assert.equal(origin, 1);
+  assert.deepEqual(a.heard, [], 'not inside say()');
+  await h.flush();
+  assert.deepEqual(a.heard, ['settled'], 'ended, never started');
+  h.lastHooks.onvoice(); // a straggler
+  h.seq.stop();
+  assert.equal(a.heard.filter((x) => x === 'settled').length, 1);
+});
+
+test('a start is told before it is settled, and not once the sentence was replaced or stopped', async () => {
+  for (const end of ['say', 'stop', null]) {
+    let hooks, finish;
+    const seq = create({ now: () => 0, setTimeout, clearTimeout, isBusy: () => false, cancel() {}, wake: async () => {},
+      speak: (_t, k) => { hooks = hooks || k; return new Promise((r) => { finish = finish || r; }); } });
+    const a = ear();
+    seq.say('a', a.hooks);
+    for (let i = 0; i < 5; i++) await Promise.resolve();
+    if (end) seq[end]('b');
+    assert.deepEqual(a.heard, end ? ['settled'] : []);
+    hooks.onvoice();
+    hooks.onvoice();
+    finish();
+    await new Promise(setImmediate);
+    assert.deepEqual(a.heard.filter((x) => x === 'settled'), ['settled']);
+    assert.equal(a.heard[0], end ? 'settled' : 'voice');
+    if (end) assert.ok(!a.heard.includes('voice'));
+  }
+});
+
+test('replaced or stopped before it was ever asked of the engine: settled', async () => {
+  for (const end of ['say', 'stop']) {
+    const h = harness();
+    h.seq.say('warm'); await h.flush();
+    h.state.busy = true;
+    const a = ear();
+    h.seq.say('old', a.hooks);
+    h.seq[end]('new');
+    assert.deepEqual(a.heard, ['settled']);
+    await h.advance(CANCEL_DELAY_MS * 2);
+    assert.ok(!h.spoken().includes('old'));
+    assert.deepEqual(a.heard, ['settled']);
+  }
+});
+
+test('an engine that fails is settled, and a hook that throws breaks nothing', async () => {
+  const boom = () => { throw new Error('hook'); };
+  let fail;
+  const seq = create({ now: () => 0, setTimeout, clearTimeout, isBusy: () => false, cancel() {}, wake: async () => {},
+    speak: (_t, k) => { k.onvoice(); return fail ? Promise.reject(new Error('engine')) : Promise.resolve(); } });
+  assert.equal(seq.say('a', { onvoice: boom, onsettled: boom }), 1);
+  await new Promise(setImmediate);
+  seq.stop();
+  fail = true;
+  const a = ear();
+  const lost = [];
+  const keep = process.listeners('unhandledRejection');
+  process.removeAllListeners('unhandledRejection');
+  process.on('unhandledRejection', (e) => lost.push(e.message));
+  seq.say('b', a.hooks);
+  await new Promise(setImmediate);
+  await new Promise(setImmediate);
+  process.removeAllListeners('unhandledRejection');
+  for (const l of keep) process.on('unhandledRejection', l);
+  assert.deepEqual(a.heard, ['voice', 'settled']);
+  assert.deepEqual(lost, ['engine'], 'the failure is reported as before');
+});

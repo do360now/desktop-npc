@@ -14,6 +14,7 @@ contextBridge.exposeInMainWorld('npc', {
   readClipboard: () => ipcRenderer.invoke('npc:clipboard'),
   replied: () => ipcRenderer.send('npc:replied'), // S15: a reply finished: wake mode's follow-up window
   speech: (info) => ipcRenderer.send('npc:speech', info), // S20: { id, started | ended, engine } for the bus
+  turnTimed: (sample) => ipcRenderer.send('npc:turn-timed', sample), // N3: how long one turn took, only while switched on; enums and numbers
   reminderAct: (id, what) => ipcRenderer.invoke('reminder:act', id, what), // S18 chips: 'snooze' | 'done'
   hubDone: () => ipcRenderer.send('npc:hub-done'), // S21: a hub notice was told (or dropped)
   hubAct: (what, room) => ipcRenderer.invoke('hub:act', what, room), // S22 chips: 'open' | 'mute'
@@ -108,6 +109,7 @@ contextBridge.exposeInMainWorld('npc', {
   onMailChanged: (handler) => ipcRenderer.on('mail:changed', () => handler()),
   // Activity window
   activityGet: () => ipcRenderer.invoke('activity:get'),
+  activityTiming: (on) => ipcRenderer.invoke('activity:timing', on), // N3: measure turns, or stop and forget
   // Setup check window
   doctorRun: () => ipcRenderer.invoke('doctor:run'),
   openSetup: () => ipcRenderer.send('doctor:setup'),

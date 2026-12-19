@@ -70,6 +70,14 @@ The activity panel is a subscriber (`Activity.subscribe(bus, log)`): one entry p
 `reply`, and its log keeps only its own fields, so ids, actions and moods never reach the
 list.
 
+Turn times (N3) are apart from the bus and that log, and off until switched on in the
+Activity window. Then the overlay's turn timeline (`core/turn-timing.js`) sends main each
+finished turn on `npc:turn-timed`, and `npc:chat` gives `brain.think()` a meter to count
+format attempts, the last format, the ending and the repairs of the reply's form (`isRepair`
+in `reply.js`). A meter from before the switch is not counted. `Activity.createTimings()`
+checks every field (known words, bounded numbers, the rest dropped), keeps the last 200 of
+each kind in memory and sums them up. Nothing there steers a turn.
+
 ## Testing without a model
 
 `scripts/mock-brain.mjs` is an OpenAI-compatible server (`node:http`, no dependency) on

@@ -5,7 +5,7 @@
 // the pages really call.
 const WINDOWS = {
   overlay: ['npc:replied', 'npc:click-through', 'npc:keyboard', 'npc:gone', 'npc:stepped-out', 'npc:brain-state',
-    'npc:speech', 'npc:camera-failed', 'npc:chat', 'npc:cancel', 'npc:look-once', 'npc:clipboard', 'npc:hub-done',
+    'npc:speech', 'npc:turn-timed', 'npc:camera-failed', 'npc:chat', 'npc:cancel', 'npc:look-once', 'npc:clipboard', 'npc:hub-done',
     'private:keep', 'private:drop', 'reminder:act', 'quiet:ask',
     'voice:synth', 'voice:cancel', 'app:copy',
     'screen:preview', 'screen:send', 'screen:place', 'screen:cancel', 'click:go', 'click:cancel',
@@ -20,7 +20,7 @@ const WINDOWS = {
   memory: ['memory:get', 'memory:delete', 'memory:clear', 'memory:enable'],
   reminders: ['reminders:get', 'reminders:cancel'],
   apps: ['apps:get', 'apps:save'],
-  activity: ['activity:get'],
+  activity: ['activity:get', 'activity:timing'],
   doctor: ['doctor:run', 'doctor:setup', 'app:copy'],
   setup: ['setup:get', 'setup:check', 'setup:ollama-site', 'setup:cloud', 'setup:later', 'app:copy'],
   hub: ['hub:get', 'hub:rooms', 'hub:save', 'hub:forget'],
