@@ -41,6 +41,8 @@ const Drafts = require('./core/drafts.js');
 const Quiet = require('./core/quiet.js');
 const { createChatGPT } = require('./chatgpt.js');
 const ClaudeLogin = require('./claude-login.js');
+const IpcGuard = require('./core/ipcguard.js');
+const KeyHome = require('./core/keyhome.js');
 
 const HOTKEY_SUMMON = 'Control+Alt+N';
 const HOTKEY_TALK = 'Control+Alt+T';
@@ -66,6 +68,16 @@ let voiceWin = null;
 let memoryWin = null;
 let remindersWin = null;
 let appsWin = null;
+
+// Every command a page can call is registered through this: only from its own window (S39).
+const ipc = IpcGuard.create({
+  ipcMain,
+  windowOf: (name) => ({
+    overlay, settings: settingsWin, voice: voiceWin, memory: memoryWin, reminders: remindersWin, apps: appsWin, activity: activityWin,
+    doctor: doctorWin, setup: setupWin, hub: hubWin, desk: deskWin, contacts: contactsWin, mail: mailWin,
+  })[name],
+  log: (channel) => console.warn(`[ipc] refused ${channel}: not from its own window`),
+});
 let tray = null;
 let listener = null; // speech-recognition child process while the microphone is on
 let present = false; // is Ai-01 on screen (or on the way in)?
@@ -400,7 +412,7 @@ function listenHotkey() {
 }
 
 // The overlay: a reply to the user has finished; wake mode listens without the wake word a while.
-ipcMain.on('npc:replied', () => {
+ipc.on('npc:replied', () => {
   if (listenMode === 'wake') followUntil = Wake.followUp(Date.now());
 });
 
@@ -545,7 +557,7 @@ function offerPrivate(held, result) {
 }
 
 // The yes: the note is kept, or the reminder set for the time it was asked for.
-ipcMain.handle('private:keep', (e, id) => {
+ipc.handle('private:keep', (e, id) => {
   const o = fromOverlay(e) ? privateConfirm.take(String(id)) : null;
   if (!o) return { ok: false, say: "That one isn't waiting any more, so I didn't keep it." };
   if (o.what === 'reminder') {
@@ -556,7 +568,7 @@ ipcMain.handle('private:keep', (e, id) => {
   rememberNote(o.text);
   return { ok: true };
 });
-ipcMain.handle('private:drop', (e, id) => fromOverlay(e) && privateConfirm.cancel(String(id)));
+ipc.handle('private:drop', (e, id) => fromOverlay(e) && privateConfirm.cancel(String(id)));
 
 function setMemoryEnabled(on) {
   memory.enabled = Boolean(on);
@@ -1056,13 +1068,13 @@ function refreshTray() {
 }
 
 // ---- IPC ----
-ipcMain.on('npc:click-through', (_e, on) => {
+ipc.on('npc:click-through', (_e, on) => {
   if (!overlay || clicking) return; // S33: a click on its way goes through the overlay
   if (on) overlay.setIgnoreMouseEvents(true, { forward: true });
   else overlay.setIgnoreMouseEvents(false);
 });
 
-ipcMain.on('npc:keyboard', (_e, on) => {
+ipc.on('npc:keyboard', (_e, on) => {
   if (!overlay) return;
   if (on) {
     overlay.setFocusable(true);
@@ -1074,7 +1086,7 @@ ipcMain.on('npc:keyboard', (_e, on) => {
   }
 });
 
-ipcMain.on('npc:gone', () => {
+ipc.on('npc:gone', () => {
   // the walk-away animation finished (or Ai-01 chose to leave)
   dropDraft(); // E4: hiding Ai-01 drops the email draft; nothing is sent
   // The window stays up, empty and click-through: hiding it is what broke
@@ -1086,7 +1098,7 @@ ipcMain.on('npc:gone', () => {
   wentAway();
 });
 
-ipcMain.on('npc:brain-state', (_e, state) => {
+ipc.on('npc:brain-state', (_e, state) => {
   const ok = Boolean(state?.ok);
   // health is the overlay's reading of its breaker (src/core/status.js); anything else counts as limited.
   brainHealth = { ok, code: state?.code || null, health: ok ? 'ok' : state?.health === 'offline' ? 'offline' : 'limited' };
@@ -1096,14 +1108,14 @@ ipcMain.on('npc:brain-state', (_e, state) => {
 
 // The overlay's voice started or stopped one reply (S20): on the bus, nothing else.
 const SPEECH_ENGINES = ['system', 'kokoro', 'speech-api'];
-ipcMain.on('npc:speech', (_e, info) => {
+ipc.on('npc:speech', (_e, info) => {
   const id = Number(info?.id);
   if (!Number.isFinite(id)) return;
   const engine = SPEECH_ENGINES.includes(info.engine) ? info.engine : 'system';
   bus.emit('speech', info.ended ? { id, ended: true, engine } : { id, started: true, engine });
 });
 
-ipcMain.on('npc:camera-failed', () => {
+ipc.on('npc:camera-failed', () => {
   prefs.camera = false;
   refreshTray();
 });
@@ -1128,7 +1140,7 @@ function emitReply(id, event, role, rt, started, result) {
   });
 }
 
-ipcMain.handle('npc:chat', async (_e, event, body, requestId) => {
+ipc.handle('npc:chat', async (_e, event, body, requestId) => {
   // A hub turn (S21): the overlay names the notice; main fills in the message it holds.
   // Nothing else from the page goes with it (no picture, no clipboard).
   if (event?.kind === 'hub') {
@@ -1178,7 +1190,7 @@ ipcMain.handle('npc:chat', async (_e, event, body, requestId) => {
 });
 
 // /look: may the overlay take one picture? { ok } or { ok: false, say }.
-ipcMain.handle('npc:look-once', async () => {
+ipc.handle('npc:look-once', async () => {
   if (!(await brain.canSee(runtime()))) {
     return { ok: false, say: "My brain can't see pictures. Choose a model with vision in Brain settings, then try /look again." };
   }
@@ -1191,9 +1203,9 @@ ipcMain.handle('npc:look-once', async () => {
 });
 
 // /clip: the overlay has no clipboard of its own. Capped, with a secret check, for the preview.
-ipcMain.handle('npc:clipboard', async () => Commands.clip(await clipboard.readText())); // a Promise in Electron 45
+ipc.handle('npc:clipboard', async () => Commands.clip(await clipboard.readText())); // a Promise in Electron 45
 
-ipcMain.on('npc:cancel', (_e, id) => controllers.get(id)?.abort());
+ipc.on('npc:cancel', (_e, id) => controllers.get(id)?.abort());
 
 // Forget the conversation: nothing already asked may answer into the new one.
 function resetConversation() {
@@ -1205,7 +1217,7 @@ function resetConversation() {
 }
 
 // ---- Reminders: the overlay's chips and the Reminders window (S18) ----
-ipcMain.handle('reminder:act', (_e, id, what) => {
+ipc.handle('reminder:act', (_e, id, what) => {
   const r = delivered.get(String(id));
   if (!r) return false;
   delivered.delete(r.id);
@@ -1217,11 +1229,11 @@ ipcMain.handle('reminder:act', (_e, id, what) => {
   bus.emit('reminder', { id: r.id, done: true });
   return true; // done
 });
-ipcMain.handle('reminders:get', () => reminders?.list() || []);
-ipcMain.handle('reminders:cancel', (_e, id) => reminders?.cancel(String(id)));
+ipc.handle('reminders:get', () => reminders?.list() || []);
+ipc.handle('reminders:cancel', (_e, id) => reminders?.cancel(String(id)));
 
 // ---- Memory window (S17) ----
-ipcMain.handle('memory:get', () => ({
+ipc.handle('memory:get', () => ({
   enabled: memory.enabled,
   notes: memory.notes,
   max: Memory.MAX_NOTES,
@@ -1229,14 +1241,18 @@ ipcMain.handle('memory:get', () => ({
   // Decided per model: an Ollama cloud model counts (src/core/where.js).
   cloud: ['main', 'idle'].some((who) => { const rt = runtime(who); return Where.isCloud(rt.id, rt.model); }),
 }));
-ipcMain.handle('memory:delete', (_e, id) => { memory.notes = Memory.remove(memory.notes, String(id)); saveMemory(); });
-ipcMain.handle('memory:clear', () => { memory.notes = []; saveMemory(); });
-ipcMain.handle('memory:enable', (_e, on) => setMemoryEnabled(on));
+ipc.handle('memory:delete', (_e, id) => { memory.notes = Memory.remove(memory.notes, String(id)); saveMemory(); });
+ipc.handle('memory:clear', () => { memory.notes = []; saveMemory(); });
+ipc.handle('memory:enable', (_e, on) => setMemoryEnabled(on));
 
 // ---- Voice settings window ----
-ipcMain.handle('voice:get', () => ({ cfg: voiceCfg, defaults: Voices.DEFAULTS, systemLang: systemLang() }));
-ipcMain.handle('voice:recognizers', () => installedRecognizers());
-ipcMain.handle('voice:save', (_e, form) => {
+// S40: the saved speech key stays with the server it was saved for.
+const speechKeyMoved = (next, typed) => KeyHome.mustAsk({ saved: voiceCfg.api.baseUrl, next, hasSaved: loadKeys()['speech-api'], typed });
+ipc.handle('voice:get', () => ({ cfg: voiceCfg, defaults: Voices.DEFAULTS, systemLang: systemLang() }));
+ipc.handle('voice:recognizers', () => installedRecognizers());
+ipc.handle('voice:save', (_e, form) => {
+  const next = Voices.normalize(form).api.baseUrl;
+  if (next && speechKeyMoved(next, form?.apiKey !== undefined)) return { refused: KeyHome.say('key', true) };
   // The speech-service key goes to safeStorage, never into voice.json.
   if (form && form.apiKey !== undefined) saveKey('speech-api', String(form.apiKey).trim());
   const heardIn = listenLang();
@@ -1268,11 +1284,12 @@ const toVoiceWin = (channel, arg) => { if (voiceWin && !voiceWin.isDestroyed()) 
 async function synthesize(text, cfg, signal) {
   const c = Voices.normalize(cfg || voiceCfg);
   if (c.engine === 'kokoro') return getKokoro().synth(text, c.kokoroVoice, c.rate, signal);
+  if (c.engine === 'speech-api' && c.api.baseUrl && speechKeyMoved(c.api.baseUrl, Boolean(cfg && cfg.apiKey))) throw new Error(KeyHome.say('key', true));
   if (c.engine === 'speech-api') return SpeechApi.synth(text, c.api, (cfg && cfg.apiKey) || loadKeys()['speech-api'], c.rate, signal);
   throw new Error('the system voice speaks in the overlay');
 }
 
-ipcMain.handle('voice:synth', async (_e, text, requestId, cfg) => {
+ipc.handle('voice:synth', async (_e, text, requestId, cfg) => {
   const controller = new AbortController();
   voiceJobs.set(requestId, controller);
   try {
@@ -1287,12 +1304,12 @@ ipcMain.handle('voice:synth', async (_e, text, requestId, cfg) => {
     voiceJobs.delete(requestId);
   }
 });
-ipcMain.on('voice:cancel', (_e, requestId) => {
+ipc.on('voice:cancel', (_e, requestId) => {
   const c = voiceJobs.get(requestId);
   if (c) c.abort();
 });
-ipcMain.handle('voice:status', () => engineStatus());
-ipcMain.handle('voice:install', async (e) => {
+ipc.handle('voice:status', () => engineStatus());
+ipc.handle('voice:install', async (e) => {
   try {
     // progress goes to the window that asked
     await getKokoro().install((st) => { if (!e.sender.isDestroyed()) e.sender.send('npc:voice-progress', st); });
@@ -1301,11 +1318,11 @@ ipcMain.handle('voice:install', async (e) => {
     return { ok: false, error: getKokoro().status().lastError || error.message };
   }
 });
-ipcMain.handle('voice:install-cancel', () => getKokoro().cancelInstall());
-ipcMain.handle('voice:remove', () => { getKokoro().remove(); return engineStatus(); });
+ipc.handle('voice:install-cancel', () => getKokoro().cancelInstall());
+ipc.handle('voice:remove', () => { getKokoro().remove(); return engineStatus(); });
 
 // ---- Brain settings window ----
-ipcMain.handle('brain:get', async () => {
+ipc.handle('brain:get', async () => {
   const keys = loadKeys();
   const providers = {};
   for (const [id, preset] of Object.entries(brain.PRESETS)) {
@@ -1316,21 +1333,21 @@ ipcMain.handle('brain:get', async () => {
 
 // Sign in with ChatGPT (S34), from the Brain settings window only.
 const fromSettingsWin = (e) => Boolean(settingsWin) && e.sender === settingsWin.webContents;
-ipcMain.handle('chatgpt:sign-in', async (e, form) => {
+ipc.handle('chatgpt:sign-in', async (e, form) => {
   if (!fromSettingsWin(e)) return { ok: false, say: '' };
   if (!safeStorage.isEncryptionAvailable()) return { ok: false, say: "The sign-in can't be stored encrypted on this computer." };
   const result = await chatgpt.signIn({ another: Boolean(form?.another) });
   if (result.ok) send('retry'); // it may be what the brain was missing
   return result;
 });
-ipcMain.on('chatgpt:cancel', (e) => { if (fromSettingsWin(e)) chatgpt.cancel(); });
-ipcMain.handle('chatgpt:sign-out', async (e) => {
+ipc.on('chatgpt:cancel', (e) => { if (fromSettingsWin(e)) chatgpt.cancel(); });
+ipc.handle('chatgpt:sign-out', async (e) => {
   if (!fromSettingsWin(e)) return { ok: false };
   try { return { ok: true, ...(await chatgpt.signOut()) }; } catch { return { ok: false }; }
 });
 
 // Brain for idle moments. form: { same: true } or { id, model }.
-ipcMain.handle('brain:save-idle', (_e, form) => {
+ipc.handle('brain:save-idle', (_e, form) => {
   try {
     if (form?.same) useIdleBrain(null);
     else {
@@ -1346,14 +1363,14 @@ ipcMain.handle('brain:save-idle', (_e, form) => {
 });
 
 // Test the idle choice with the provider's saved address and key. form: { same } or { id, model }.
-ipcMain.handle('brain:test-idle', async (_e, form) => {
+ipc.handle('brain:test-idle', async (_e, form) => {
   const rt = form?.same ? runtime('main') : runtime(form.id, brain.PRESETS[form.id]?.fixedModel ? {} : { model: String(form.model || '').trim() });
   const result = await brain.think({ kind: 'tick', text: '60' }, { x: 0.5, depth: 0 }, rt, false);
   return { ok: result.ok, say: result.say, actions: result.actions.map((a) => a.type) };
 });
 
 // The Activity window: the list, totals, presence and which brains are in use.
-ipcMain.handle('activity:get', () => {
+ipc.handle('activity:get', () => {
   const main = runtime('main');
   const idle = runtime('idle');
   return {
@@ -1376,16 +1393,27 @@ const fromForm = (form) => runtime(form.id, {
   ...(form.id === 'openai' && form.auth ? { auth: form.auth === 'chatgpt' ? 'chatgpt' : 'key' } : {}),
 });
 
-ipcMain.handle('brain:models', (_e, form) => brain.listModels(fromForm(form)));
+// S40: the saved key stays with the server it was saved for. rt: fromForm(form); on the
+// ChatGPT plan it carries no key and its address is fixed.
+const brainKeyMoved = (rt, typed) => KeyHome.mustAsk({ saved: providerCfg(rt.id).baseUrl, next: rt.baseUrl, hasSaved: rt.apiKey, typed });
 
-ipcMain.handle('brain:test', async (_e, form) => {
-  const result = await brain.think({ kind: 'typed', text: 'Say hello in a few words and wave.' }, { x: 0.5, depth: 0 }, fromForm(form), false);
+// The model names, or { refused } when the key must be typed again.
+ipc.handle('brain:models', (_e, form) => {
+  const rt = fromForm(form);
+  return brainKeyMoved(rt, Boolean(form.key)) ? { refused: KeyHome.say('key', true) } : brain.listModels(rt);
+});
+
+ipc.handle('brain:test', async (_e, form) => {
+  const rt = fromForm(form);
+  if (brainKeyMoved(rt, Boolean(form.key))) return { ok: false, say: KeyHome.say('key', true), actions: [] };
+  const result = await brain.think({ kind: 'typed', text: 'Say hello in a few words and wave.' }, { x: 0.5, depth: 0 }, rt, false);
   return { ok: result.ok, say: result.say, actions: result.actions.map((a) => a.type) };
 });
 
-ipcMain.handle('brain:save', (_e, form) => {
+ipc.handle('brain:save', (_e, form) => {
   try {
     const rt = fromForm(form);
+    if (!form.keyOnly && brainKeyMoved(rt, form.key !== undefined)) return { ok: false, message: KeyHome.say('key', true) };
     if (form.key !== undefined) saveKey(form.id, String(form.key).trim());
     if (form.keyOnly) {
       send('retry'); // a new key may be what the brain was missing
@@ -1401,14 +1429,14 @@ ipcMain.handle('brain:save', (_e, form) => {
 });
 
 // ---- setup check and first-run windows ----
-ipcMain.handle('doctor:run', () => runDoctor());
-ipcMain.on('doctor:setup', openSetup);
-ipcMain.on('app:copy', (_e, text) => clipboard.writeText(String(text).slice(0, 20000)));
-ipcMain.on('setup:ollama-site', () => shell.openExternal('https://ollama.com/download'));
-ipcMain.on('setup:cloud', openSettings);
-ipcMain.on('setup:later', () => closeSetup(false));
+ipc.handle('doctor:run', () => runDoctor());
+ipc.on('doctor:setup', openSetup);
+ipc.on('app:copy', (_e, text) => clipboard.writeText(String(text).slice(0, 20000)));
+ipc.on('setup:ollama-site', () => shell.openExternal('https://ollama.com/download'));
+ipc.on('setup:cloud', openSettings);
+ipc.on('setup:later', () => closeSetup(false));
 // "Check again": does Ollama on this computer answer now? If it does, use it.
-ipcMain.handle('setup:check', async () => {
+ipc.handle('setup:check', async () => {
   const { results } = await doctor.brainChecks(doctorCtx(runtime('ollama')));
   const ok = doctor.brainWorks(results);
   if (ok) {
@@ -1418,7 +1446,7 @@ ipcMain.handle('setup:check', async () => {
   }
   return { ok, results, model: providerCfg('ollama').model };
 });
-ipcMain.handle('setup:get', () => ({ model: providerCfg('ollama').model }));
+ipc.handle('setup:get', () => ({ model: providerCfg('ollama').model }));
 
 // ---- screens: follow, full-screen ducking, app context (S19) ----
 // One window helper (src/windows.js) reports the foreground window. It runs while
@@ -1598,7 +1626,7 @@ function setDucked(on) {
   } else if (present && !stepping) reenter();
 }
 
-ipcMain.on('npc:stepped-out', () => { dropDraft(); steppedOut(); }); // E4: out of sight, the draft is dropped too
+ipc.on('npc:stepped-out', () => { dropDraft(); steppedOut(); }); // E4: out of sight, the draft is dropped too
 
 // Is a video call app in front? Only known while the window watch runs (app context on).
 const inCallNow = () => windowWatch.running() && WinCtx.inCall(lastWindow);
@@ -1680,7 +1708,7 @@ async function captureWindow(info) {
 
 // The overlay hands over what the user typed or said. null: an ordinary sentence. { say }:
 // a refusal. Else the offer: { id, app, image, question, until }.
-ipcMain.handle('screen:preview', async (e, event) => {
+ipc.handle('screen:preview', async (e, event) => {
   const asked = fromOverlay(e) ? FrontShot.asks({ kind: event?.kind, text: event?.text }) : null;
   if (!asked) return null;
   // off: "look at this" is an ordinary sentence, as it was before
@@ -1718,7 +1746,7 @@ ipcMain.handle('screen:preview', async (e, event) => {
   }
 });
 // The yes: an offer id only. { ok: true }: the overlay may send the picture it showed, once.
-ipcMain.handle('screen:send', (e, id) => {
+ipc.handle('screen:send', (e, id) => {
   const offer = fromOverlay(e) ? screenConfirm.take(String(id)) : null;
   const why = FrontShot.refuseSend(offer, frontWindow(), frontState());
   sentShot = why ? null : { id: offer.id, seen: offer.seen };
@@ -1731,7 +1759,7 @@ ipcMain.handle('screen:send', (e, id) => {
 // first. { ok: true, x, y, inside }: the place in the overlay's own coordinates; inside: false
 // when it is off the overlay (another monitor, the taskbar), so there is nothing to draw on.
 // { ok: false, say }: no mark. Nothing here touches the pointer.
-ipcMain.handle('screen:place', async (e, id, x, y) => {
+ipc.handle('screen:place', async (e, id, x, y) => {
   if (!fromOverlay(e) || !sentShot || sentShot.id !== String(id)) return { ok: false, say: '' };
   const { seen } = sentShot;
   sentShot = null;
@@ -1820,7 +1848,7 @@ async function clickFor(offer) {
 }
 
 // The yes: an offer id only.
-ipcMain.handle('click:go', async (e, id) => {
+ipc.handle('click:go', async (e, id) => {
   const offer = fromOverlay(e) && !clicking ? clickConfirm.take(String(id)) : null;
   if (!offer) return { ok: false, say: Click.WHY.gone };
   clicking = true;
@@ -1831,8 +1859,8 @@ ipcMain.handle('click:go', async (e, id) => {
   bus.emit('click', { ok: !why });
   return why ? { ok: false, say: why } : { ok: true, say: Click.done(offer.name) };
 });
-ipcMain.handle('click:cancel', (e, id) => fromOverlay(e) && clickConfirm.cancel(String(id)));
-ipcMain.handle('screen:cancel', (e, id) => fromOverlay(e) && screenConfirm.cancel(String(id)));
+ipc.handle('click:cancel', (e, id) => fromOverlay(e) && clickConfirm.cancel(String(id)));
+ipc.handle('screen:cancel', (e, id) => fromOverlay(e) && screenConfirm.cancel(String(id)));
 
 function openApps() {
   if (appsWin) return appsWin.focus();
@@ -1845,7 +1873,7 @@ function openApps() {
   appsWin.on('closed', () => { appsWin = null; });
 }
 
-ipcMain.handle('apps:get', () => ({
+ipc.handle('apps:get', () => ({
   appContext: screensCfg.appContext,
   exclusions: screensCfg.exclusions,
   defaults: WinCtx.DEFAULT_EXCLUSIONS,
@@ -1853,7 +1881,7 @@ ipcMain.handle('apps:get', () => ({
   // what the next event's note would say (only while app context is on)
   preview: screensCfg.appContext ? appContextLine() : '',
 }));
-ipcMain.handle('apps:save', (_e, form) => {
+ipc.handle('apps:save', (_e, form) => {
   setScreens({ appContext: Boolean(form?.appContext), exclusions: WinCtx.normalizeExclusions(form?.exclusions) });
   return { ok: true, exclusions: screensCfg.exclusions };
 });
@@ -2087,7 +2115,7 @@ function offerPost(room, text) {
 
 // The overlay's courier chips and commands. Room names are checked against the settings
 // here, whatever the overlay sends.
-ipcMain.handle('hub:act', async (_e, what, room) => {
+ipc.handle('hub:act', async (_e, what, room) => {
   const name = Courier.findRoom(room, hubRoomNames());
   if (!name) return { ok: false };
   if (what === 'mute') { setHubRoom(name, { mute: true }); return { ok: true }; }
@@ -2097,7 +2125,7 @@ ipcMain.handle('hub:act', async (_e, what, room) => {
   return { ok: false };
 });
 // Typed: /reply ..., or @room ... from the Reply chip. null: an ordinary message after all.
-ipcMain.handle('hub:propose', (_e, typed) => {
+ipc.handle('hub:propose', (_e, typed) => {
   const parsed = Courier.parseTyped(String(typed || ''), hubRoomNames(), hubLink.last());
   if (!parsed) return null;
   if (parsed.error) return { error: parsed.error };
@@ -2106,7 +2134,7 @@ ipcMain.handle('hub:propose', (_e, typed) => {
 // The yes. Posted as Ai-01's hub identity, at most once, and only to the hub, account and
 // room it was offered for (S27a, FND-003). The web UI posts without joining; if this hub
 // wants members, hublink.js joins that one room and tries once more.
-ipcMain.handle('hub:post', async (_e, id) => {
+ipc.handle('hub:post', async (_e, id) => {
   const r = await hubLink.confirm(String(id));
   if (r.code === 'gone') return { ok: false, say: "That one isn't waiting any more (cancelled, replaced or 30 seconds passed), so I didn't post it." };
   if (r.code === 'moved') return { ok: false, say: 'The Hub settings changed after I asked, so nothing was posted.' };
@@ -2129,7 +2157,7 @@ ipcMain.handle('hub:post', async (_e, id) => {
   if (r.code === 'refused') return { ok: false, say: `The hub refused it, so nothing was posted to ${offer.room}.` };
   return { ok: false, say: `I couldn't reach the hub, so nothing was posted to ${offer.room}.` };
 });
-ipcMain.handle('hub:cancel', (_e, id) => hubLink.cancel(String(id)));
+ipc.handle('hub:cancel', (_e, id) => hubLink.cancel(String(id)));
 
 function setHubRoom(room, change) {
   if (!hubCfg.rooms[room]) return;
@@ -2244,7 +2272,7 @@ function openDesk() {
 }
 
 // Only the Desk window is told the list: it has every path.
-ipcMain.handle('desk:get', (e) => (!fromDeskWin(e) ? { max: Desk.MAX, platform: process.platform, entries: [] } : {
+ipc.handle('desk:get', (e) => (!fromDeskWin(e) ? { max: Desk.MAX, platform: process.platform, entries: [] } : {
   max: Desk.MAX,
   platform: process.platform,
   entries: desk.entries.map((it) => ({ ...it, target: deskShortcut(it)?.target || '', problem: deskProblems.get(it.id) || '' })),
@@ -2261,7 +2289,7 @@ const DESK_PICK = {
 };
 
 // Add app, Add file, Add folder: the page says which kind, the path comes from the dialog.
-ipcMain.handle('desk:add', async (e, kind) => {
+ipc.handle('desk:add', async (e, kind) => {
   if (!fromDeskWin(e) || !Object.prototype.hasOwnProperty.call(DESK_PICK, kind)) return { ok: false, why: 'That cannot be added.' };
   const full = Desk.add(desk, { kind, path: 'x' }).error; // the 21st: said before the dialog opens
   if (desk.entries.length >= Desk.MAX) return { ok: false, why: full };
@@ -2275,21 +2303,21 @@ ipcMain.handle('desk:add', async (e, kind) => {
   saveDesk(next);
   return { ok: true };
 });
-ipcMain.handle('desk:rename', (e, id, name) => {
+ipc.handle('desk:rename', (e, id, name) => {
   if (!fromDeskWin(e)) return { ok: false, why: 'That cannot be changed from here.' };
   const next = Desk.rename(desk, String(id), name);
   if (next.error) return { ok: false, why: next.error };
   saveDesk(next);
   return { ok: true };
 });
-ipcMain.handle('desk:remove', (e, id) => { if (!fromDeskWin(e)) return { ok: false };
+ipc.handle('desk:remove', (e, id) => { if (!fromDeskWin(e)) return { ok: false };
   saveDesk(Desk.remove(desk, String(id))); return { ok: true }; });
-ipcMain.handle('desk:tick', (e, id, on) => { if (!fromDeskWin(e)) return { ok: false };
+ipc.handle('desk:tick', (e, id, on) => { if (!fromDeskWin(e)) return { ok: false };
   saveDesk(Desk.tick(desk, String(id), on === true)); return { ok: true }; });
 
 // S28: "quiet for an hour", "wake up", typed or heard. Main parses it again itself, so only
 // the kinds typed and heard can change quiet mode, whatever the overlay says.
-ipcMain.handle('quiet:ask', (e, event) => {
+ipc.handle('quiet:ask', (e, event) => {
   if (!fromOverlay(e)) return { matched: false };
   const words = Quiet.parse({ kind: event?.kind, text: event?.text }, { quiet: quietOn() });
   if (!words) return { matched: false };
@@ -2299,7 +2327,7 @@ ipcMain.handle('quiet:ask', (e, event) => {
 });
 // The overlay hands over what the user typed or said: { kind, text }. A ticked name gives
 // an offer to show; anything else gives null, and the sentence goes to the brain as usual.
-ipcMain.handle('desk:propose', (e, event) => {
+ipc.handle('desk:propose', (e, event) => {
   if (!fromOverlay(e)) return null;
   // an entry that cannot be opened is not offered: its name is an ordinary word then
   const entry = Desk.match({ kind: event?.kind, text: event?.text }, openable());
@@ -2321,7 +2349,7 @@ function deskDone(ok, what, name) {
 }
 // S32: "what's in notes": the names in a ticked folder, for the bubble. The sentence is the
 // ask, so there is no yes; no brain is asked and no file is read. null: not for the desk.
-ipcMain.handle('desk:list', async (e, event) => {
+ipc.handle('desk:list', async (e, event) => {
   if (!fromOverlay(e)) return null;
   const said = { kind: event?.kind, text: event?.text };
   const entry = Desk.matchList(said, openable());
@@ -2336,7 +2364,7 @@ ipcMain.handle('desk:list', async (e, event) => {
   return { say: Desk.listText(entry.name, r.names), aloud: Desk.listSpoken(entry.name) };
 });
 // S32: "bring notes to the front": an offer for a ticked app. Its yes is desk:open's.
-ipcMain.handle('desk:front', (e, event) => {
+ipc.handle('desk:front', (e, event) => {
   if (!fromOverlay(e)) return null;
   const said = { kind: event?.kind, text: event?.text };
   const entry = Desk.matchFront(said, openable());
@@ -2346,7 +2374,7 @@ ipcMain.handle('desk:front', (e, event) => {
   return no && { say: no.say };
 });
 // The yes. Only an offer id comes in; what opens is the entry as the list has it now.
-ipcMain.handle('desk:open', async (e, id) => {
+ipc.handle('desk:open', async (e, id) => {
   const offer = fromOverlay(e) ? deskConfirm.take(String(id)) : null;
   if (!offer) return { ok: false, say: "That one isn't waiting any more (cancelled, replaced or 30 seconds passed), so I didn't open it." };
   const entry = desk.entries.find((x) => x.id === offer.entryId);
@@ -2365,7 +2393,7 @@ ipcMain.handle('desk:open', async (e, id) => {
   deskDone(result.ok, result.ok ? did : offer.front ? 'did not bring forward' : 'did not open', offer.name);
   return result;
 });
-ipcMain.handle('desk:cancel', (e, id) => fromOverlay(e) && deskConfirm.cancel(String(id)));
+ipc.handle('desk:cancel', (e, id) => fromOverlay(e) && deskConfirm.cancel(String(id)));
 
 // ---- Email contacts (E1) ----
 // The people Ai-01 may mail, in contacts.json in userData (never in the repo). Changed by
@@ -2482,15 +2510,17 @@ function mailState() {
     contacts: contactList.contacts.map(({ id, name, address }) => ({ id, name, address })),
   };
 }
-ipcMain.handle('mail:get', (e) => (fromMailWin(e) ? mailState() : null));
+ipc.handle('mail:get', (e) => (fromMailWin(e) ? mailState() : null));
 // form: { host, port, mode, login, from, fromName, password ('' keeps the saved one), clearPassword }
-ipcMain.handle('mail:save', (e, form) => {
+ipc.handle('mail:save', (e, form) => {
   if (!fromMailWin(e) || !form || typeof form !== 'object') return { ok: false, why: 'That cannot be changed from here.' };
   const next = Mail.normalizeSettings({ ...form, stamp: mailCfg.stamp, verified: mailCfg.verified });
   if (String(form.host || '').trim() && !next.host) return { ok: false, why: "That server name isn't one I can use (for example smtp.example.com)." };
   if (String(form.from || '').trim() && !next.from) return { ok: false, why: "That From address isn't one I can use: write it as name@example.com." };
   if (!['ssl', 'starttls'].includes(form.mode)) return { ok: false, why: 'Choose SSL/TLS or STARTTLS.' };
   const password = typeof form.password === 'string' ? form.password : '';
+  // S40: the saved password stays with the mail server it was saved for.
+  if (next.host && next.host !== mailCfg.host && !password && !form.clearPassword && loadMailPassword()) return { ok: false, why: KeyHome.say('password', true) };
   if (password || form.clearPassword) {
     if (password && !canKeepMailPassword()) return { ok: false, why: Mail.SAY.noSafeStorage };
     try {
@@ -2506,7 +2536,7 @@ ipcMain.handle('mail:save', (e, form) => {
   return { ok: true, state: mailState() };
 });
 // The test send, step 1: what would go where. Nothing is sent yet.
-ipcMain.handle('mail:test-propose', (e, contactId) => {
+ipc.handle('mail:test-propose', (e, contactId) => {
   if (!fromMailWin(e)) return { ok: false, why: 'That cannot be done from here.' };
   if (!Mail.complete(mailCfg) || !loadMailPassword()) return { ok: false, why: 'Fill in every field and save a password first.' };
   const c = contactList.contacts.find((x) => x.id === String(contactId));
@@ -2515,7 +2545,7 @@ ipcMain.handle('mail:test-propose', (e, contactId) => {
   return { ok: true, id: o.id, name: c.name, address: c.address, subject: Mail.TEST.subject, text: Mail.TEST.text, until: o.until };
 });
 // Step 2: only a click on Send test in that confirmation sends it, through the one send path.
-ipcMain.handle('mail:test-send', async (e, id) => {
+ipc.handle('mail:test-send', async (e, id) => {
   const o = fromMailWin(e) ? mailTest.take(String(id)) : null;
   if (!o) return { ok: false, say: "That test isn't waiting any more (cancelled or 2 minutes passed), so nothing was sent." };
   const c = contactList.contacts.find((x) => x.id === o.contactId);
@@ -2525,7 +2555,7 @@ ipcMain.handle('mail:test-send', async (e, id) => {
   if (r.ok && Mail.fingerprint(mailCfg) === o.fp) saveMail({ ...mailCfg, verified: o.fp }); // email is on with these settings
   return { ok: r.ok, say: r.say, state: mailState() };
 });
-ipcMain.handle('mail:test-cancel', (e, id) => fromMailWin(e) && mailTest.cancel(String(id)));
+ipc.handle('mail:test-cancel', (e, id) => fromMailWin(e) && mailTest.cancel(String(id)));
 
 // ---- Drafting an email (E3) and the draft card (E4) ----
 // "email Ann that the build is up", typed or said: the contact is found before any model
@@ -2570,7 +2600,7 @@ function dropDraft() {
 // The overlay hands over what the user typed or said. null: an ordinary sentence, which goes
 // to the brain as usual. { say }: a fixed sentence (not on the list, email off...). { writing }:
 // the draft is being written, and comes as 'email-card'.
-ipcMain.handle('email:propose', (e, event) => {
+ipc.handle('email:propose', (e, event) => {
   if (!fromOverlay(e)) return null;
   const m = Email.match({ kind: event?.kind, text: event?.text }, contactList.contacts);
   if (!m) return null;
@@ -2594,7 +2624,7 @@ ipcMain.handle('email:propose', (e, event) => {
 });
 
 // The approval: { draftId, revision }, from a click on Send or "send it" / "send the email".
-ipcMain.handle('email:send', async (e, approval) => {
+ipc.handle('email:send', async (e, approval) => {
   if (!fromOverlay(e)) return { ok: false, say: Drafts.NO.gone };
   const id = typeof approval?.draftId === 'string' ? approval.draftId : '';
   if (!mailReady()) {
@@ -2618,7 +2648,7 @@ ipcMain.handle('email:send', async (e, approval) => {
   return { ok: r.ok, say: r.say, gone: true };
 });
 
-ipcMain.handle('email:drop', (e, id) => {
+ipc.handle('email:drop', (e, id) => {
   if (!fromOverlay(e)) return false;
   const p = drafts.pending();
   if (p && p.draftId === String(id) && p.state === 'writing') stopDrafting();
@@ -2627,7 +2657,7 @@ ipcMain.handle('email:drop', (e, id) => {
 
 // A change: { draftId, revision, instruction } from Edit on the card or an edit phrase.
 // The new draft comes as 'email-card' and needs its own approval.
-ipcMain.handle('email:edit', (e, change) => {
+ipc.handle('email:edit', (e, change) => {
   if (!fromOverlay(e)) return { ok: false };
   const id = typeof change?.draftId === 'string' ? change.draftId : '';
   const instruction = String(change?.instruction || '').replace(/\s+/g, ' ').trim().slice(0, EDIT_MAX);
@@ -2657,7 +2687,7 @@ ipcMain.handle('email:edit', (e, change) => {
 // itself. A contact line gives an echo to show ({ id, op, name, address, to, until }) or
 // { error } to say; anything else gives null and goes on as before. A rename or remove of a
 // name that isn't on the list is an ordinary sentence.
-ipcMain.handle('contacts:propose', (e, event) => {
+ipc.handle('contacts:propose', (e, event) => {
   if (!fromOverlay(e)) return null;
   const parsed = Contacts.parse({ kind: event?.kind, text: event?.text });
   if (!parsed) return null;
@@ -2683,7 +2713,7 @@ ipcMain.handle('contacts:propose', (e, event) => {
   return { id: o.id, op: o.op, name: o.name, address: o.address, to: o.to, until: o.until };
 });
 // The yes: only an offer id comes in. Adding a contact never approves a send.
-ipcMain.handle('contacts:answer', (e, id) => {
+ipc.handle('contacts:answer', (e, id) => {
   const o = fromOverlay(e) ? contactConfirm.take(String(id)) : null;
   if (!o) return { ok: false, say: "That one isn't waiting any more (cancelled, replaced or 30 seconds passed), so nothing changed." };
   const r = Contacts.apply(contactList, o);
@@ -2693,26 +2723,26 @@ ipcMain.handle('contacts:answer', (e, id) => {
     o.op === 'add' ? r.contacts.find((c) => !before.has(c.id))?.id : o.contactId);
   return { ok: true, say: r.say };
 });
-ipcMain.handle('contacts:cancel', (e, id) => fromOverlay(e) && contactConfirm.cancel(String(id)));
+ipc.handle('contacts:cancel', (e, id) => fromOverlay(e) && contactConfirm.cancel(String(id)));
 
 // The Contacts window: the list with addresses, and add, rename, remove (no echo needed:
 // the window shows what it changes).
-ipcMain.handle('contacts:get', (e) => (fromContactsWin(e) ? { max: Contacts.MAX, contacts: contactList.contacts } : { max: Contacts.MAX, contacts: [] }));
-ipcMain.handle('contacts:add', (e, name, address) => {
+ipc.handle('contacts:get', (e) => (fromContactsWin(e) ? { max: Contacts.MAX, contacts: contactList.contacts } : { max: Contacts.MAX, contacts: [] }));
+ipc.handle('contacts:add', (e, name, address) => {
   if (!fromContactsWin(e)) return { ok: false, why: 'That cannot be changed from here.' };
   const r = Contacts.add(contactList, { name, address });
   if (r.error) return { ok: false, why: r.error };
   saveContacts(r, 'added', r.contact.id);
   return { ok: true };
 });
-ipcMain.handle('contacts:rename', (e, id, name) => {
+ipc.handle('contacts:rename', (e, id, name) => {
   if (!fromContactsWin(e)) return { ok: false, why: 'That cannot be changed from here.' };
   const r = Contacts.rename(contactList, String(id), name);
   if (r.error) return { ok: false, why: r.error };
   saveContacts(r, 'renamed', String(id));
   return { ok: true };
 });
-ipcMain.handle('contacts:remove', (e, id) => {
+ipc.handle('contacts:remove', (e, id) => {
   if (!fromContactsWin(e)) return { ok: false };
   saveContacts(Contacts.remove(contactList, String(id)), 'removed', String(id));
   return { ok: true };
@@ -2746,21 +2776,27 @@ function openHub() {
   hubWin.on('closed', () => { hubWin = null; });
 }
 
-ipcMain.handle('hub:get', () => ({
+ipc.handle('hub:get', () => ({
   enabled: hubCfg.enabled, url: hubCfg.url, me: hubCfg.me, handoffs: hubCfg.handoffs, rooms: hubCfg.rooms,
   hasToken: Boolean(loadKeys().hub), state: hubLabel(), addr: hubState.addr || null,
 }));
+// S40: the saved token stays with the hub it was saved for. An address that is no hub
+// address is never connected to, so it may be saved (the hub is off then).
+const hubTokenMoved = (url, typed) => Boolean(Hub.wsUrl(url)) && KeyHome.mustAsk({ saved: Hub.wsUrl(hubCfg.url), next: Hub.wsUrl(url), hasSaved: loadKeys().hub, typed });
 // form: { url, token? } (no token: the saved one). The room list, for the picker.
-ipcMain.handle('hub:rooms', (_e, form) => Hub.listRooms({
-  url: String(form?.url || hubCfg.url), token: form?.token ? String(form.token).trim() : loadKeys().hub,
-}));
+ipc.handle('hub:rooms', (_e, form) => {
+  const url = String(form?.url || hubCfg.url);
+  if (hubTokenMoved(url, Boolean(form?.token))) return { ok: false, code: 'token', message: KeyHome.say('token') };
+  return Hub.listRooms({ url, token: form?.token ? String(form.token).trim() : loadKeys().hub });
+});
 // form: { enabled, url, token? ('' clears it, undefined keeps it), me, handoffs, rooms }
 // One settings transition (S27a, FND-004): the old hub is flushed and stopped while
 // hubCfg is still its own, then the new settings go in and the new hub starts from its own
 // position (hublink.js keeps the seq per hub address).
-ipcMain.handle('hub:save', (_e, form) => {
+ipc.handle('hub:save', (_e, form) => {
   const enabled = Boolean(form?.enabled);
   if (enabled && !Hub.wsUrl(String(form?.url || '').trim())) return { ok: false, message: 'That is not a hub address (for example http://192.168.1.71:3300).' };
+  if (hubTokenMoved(String(form?.url || ''), form?.token !== undefined)) return { ok: false, message: KeyHome.say('token') };
   hubLink.stop();
   if (form?.token !== undefined) saveKey('hub', String(form.token).trim());
   const next = normalizeHubCfg({ ...form, seqs: hubCfg.seqs });
@@ -2776,7 +2812,7 @@ ipcMain.handle('hub:save', (_e, form) => {
   return { ok: true };
 });
 
-ipcMain.on('npc:hub-done', () => pumpHub());
+ipc.on('npc:hub-done', () => pumpHub());
 
 // ---- quiet mode (S27) ----
 // For a windowed call or a focus block: Ai-01 sits, starts nothing by itself, makes no

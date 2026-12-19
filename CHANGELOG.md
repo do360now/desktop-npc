@@ -3,6 +3,19 @@
 Notable changes to Ai-01. Each release has full notes in
 [docs/release-notes](docs/release-notes).
 
+## 0.16.1 (2026-12-19)
+
+- **A saved key goes only to the server it was saved for** (S40): change the address in
+  Brain, Hub, Voice or Email settings to another server, and Ai-01 asks you to type the key,
+  token or password again. Until you do, nothing is sent or saved. Voice settings have a new
+  **Remove saved key** button.
+- **Each window may use only its own commands** (S39): before, any of Ai-01's windows could
+  call any command in the app.
+- When Quiet stops `/screen`, Ai-01 now says how to wake it: type "wake up" and ask again
+  (S38).
+- The buttons under the bubble, such as **Click** and **Cancel**, stay where they are when
+  the small note line comes or goes (S38).
+
 ## 0.16.0 (2026-12-18)
 
 - **One click in a ticked app** (S33, Windows): tick **Clicks** in the tray, then ask with a

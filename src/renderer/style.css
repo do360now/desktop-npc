@@ -167,6 +167,27 @@ html, body {
   opacity: 0.7;
 }
 
+/* The bubble stack is anchored at the bottom and clamped at the screen edges.
+   While chips are up, reserve two lines even when the note is hidden so neither
+   the height nor the width of a new note can move a button under the pointer. */
+#note-slot {
+  display: contents;
+}
+
+#talk:has(> #chips:not([hidden])) #note-slot {
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  width: min(460px, 100vw - 16px);
+  font-size: 11px;
+  height: calc(2lh + 6px);
+}
+
+#talk:has(> #chips:not([hidden])) #note {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 @keyframes chips-in {
   from { opacity: 0; }
   to { opacity: 1; }

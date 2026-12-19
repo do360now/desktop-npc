@@ -156,6 +156,7 @@ function showEngine() {
   $('kInstalled').hidden = !k.installed || k.downloading;
   if (e !== 'kokoro' || k.installed || k.downloading) $('kAsk').hidden = true;
   $('keyHint').textContent = engineStatus.apiKey ? '(one is saved; type a new one to replace it)' : '(none saved; leave empty for a local server)';
+  $('keyForget').hidden = !engineStatus.apiKey;
   $('lastError').textContent = engineStatus.lastError ? `Last voice problem: ${engineStatus.lastError}` : '';
 }
 
@@ -235,7 +236,9 @@ function preview() {
 async function save(cfg, message) {
   try {
     const key = $('apiKey').value.trim();
-    show(await api.voiceSave(key ? { ...cfg, apiKey: key } : cfg));
+    const saved = await api.voiceSave(key ? { ...cfg, apiKey: key } : cfg);
+    if (saved.refused) return status(saved.refused, true);
+    show(saved);
     $('apiKey').value = '';
     await refreshStatus();
     status(message);
@@ -253,6 +256,12 @@ $('kNo').addEventListener('click', () => { $('kAsk').hidden = true; status('Koko
 $('kStop').addEventListener('click', () => api.voiceInstallCancel());
 $('kRemove').addEventListener('click', async () => { engineStatus = await api.voiceRemove(); showEngine(); status('Voice files deleted.'); });
 $('apiTest').addEventListener('click', () => previewRemote({ ...form(), engine: 'speech-api' }, true));
+// Only the key goes: what is typed and not yet saved stays as typed.
+$('keyForget').addEventListener('click', async () => {
+  await api.voiceSave({ ...(await api.voiceGet()).cfg, apiKey: '' });
+  await refreshStatus();
+  status('Saved key removed.');
+});
 api.on('voice-progress', (k) => { engineStatus.kokoro = k; showEngine(); });
 api.on('voice-status', (st) => { engineStatus = st; showEngine(); });
 for (const id of ['rate', 'pitch', 'volume', 'robot', 'sfxVolume']) $(id).addEventListener('input', showNumbers);

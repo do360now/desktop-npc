@@ -293,6 +293,7 @@ is worse than none.
   nowhere else: not to the brain, the hub or the log, and they are not read aloud (the
   voice says only "Here's what's in" and the folder's name on the desk).
 - API keys, the ChatGPT sign-in and the hub token are stored encrypted for your user account on your computer.
+- A saved key, hub token or mail password goes only to the server it was saved for. If you change the address to another server, Ai-01 asks you to type it again.
 - Signed in with ChatGPT, OpenAI is a cloud provider like any other: your conversation goes
   to `api.openai.com`. Ai-01 also contacts `auth.openai.com` to sign in, to renew the
   sign-in about once an hour while it is used, and to sign out. During a sign-in it listens

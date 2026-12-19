@@ -156,6 +156,7 @@ async function findModels(before = '') {
   status(`${before}Asking for the model list...`);
   const data = form();
   const names = await api.brainModels(data);
+  if (names.refused) return status(`${before}${names.refused}`, true);
   $('models').replaceChildren(...names.map((name) => {
     const option = document.createElement('option');
     option.value = name;
@@ -245,6 +246,7 @@ $('idleFind').addEventListener('click', async () => {
   const p = providers[id];
   idleStatus('Asking for the model list...');
   const names = await api.brainModels({ id, baseUrl: p.baseUrl, model: '', vision: p.vision });
+  if (names.refused) return idleStatus(names.refused, true);
   $('idleModels').replaceChildren(...names.map((name) => {
     const option = document.createElement('option');
     option.value = name;
