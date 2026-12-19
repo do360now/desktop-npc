@@ -1,6 +1,6 @@
 # Status
 
-**N1, A reliable timeline for each accepted turn, done** (2026-12-19, `5964f43` on `roadmap`, not pushed, not released): `src/core/turn-timing.js`, tested beside the turn manager and not wired in yet. Tests passed 840/840. Latest handoff: [N1](handoffs/N1-turn-timeline.md).
+**N1, A reliable timeline for each accepted turn, done** (2026-12-19, `5964f43` on `roadmap`, fixes from its review `850f496`, not released): `src/core/turn-timing.js`, tested beside the turn manager and not wired in yet. Opus-Linux reviewed it: no blocking finding, four low ones, all settled. Tests passed 843/843. Latest handoff: [N1](handoffs/N1-turn-timeline.md).
 
 **Agent verification, done** (2026-12-19, `84f8862` on local `roadmap`). Independent review through `b0d447a` confirmed the Node and desktop checks. The follow-up closes the diagnostic coverage gap for draft text. Node passed 812 of 814 with two Windows-only skips and no cancellations. The Xvfb smoke passed and all nine injected leaks were rejected. Handoff [Diagnostic privacy](handoffs/agent-verification-2.md).
 
