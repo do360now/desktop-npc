@@ -3,6 +3,18 @@
 Notable changes to Ai-01. Each release has full notes in
 [docs/release-notes](docs/release-notes).
 
+## 0.17.0 (2026-12-19)
+
+- **Measure how long replies take** (N1 to N3): tick it in the Activity window to see how long
+  turns waited, how long the brain took, and how long until the reply showed and the voice
+  started. Off by default and after every restart; only numbers, in memory.
+- **A second message no longer wipes the reply before it** (S47): both are shown and spoken, in
+  order. A spoken goodbye is no longer cut off by Ai-01 leaving.
+- **A waiting message no longer takes away an offer** (S48), such as **Post** or **Click**: it
+  waits until you have answered, and a note says so.
+- **After sending an email, Ai-01 says it was sent.** Before, it could say nothing was sent
+  although the email had gone.
+
 ## 0.16.3 (2026-12-19)
 
 - **Saving a key works while another program**, such as a virus scanner, has one of Ai-01's
