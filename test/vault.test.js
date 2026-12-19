@@ -4,7 +4,7 @@ const { createVault } = require('../src/core/vault.js');
 
 // A fake safeStorage ("enc:" + text) and a one-file disk.
 function setup(over = {}) {
-  const w = { disk: null, available: true, again: false, failEncrypt: false, lines: [] };
+  const w = { disk: null, available: true, again: false, failEncrypt: false, lines: [], copies: [] };
   const tick = () => new Promise((r) => setImmediate(r));
   const storage = {
     isAsyncEncryptionAvailable: async () => { await tick(); return w.available; },
@@ -15,8 +15,9 @@ function setup(over = {}) {
       return { result: String(b).slice(4), shouldReEncrypt: w.again };
     },
   };
-  const fs = { existsSync: () => w.disk !== null, readFileSync: () => Buffer.from(w.disk), writeFileSync: (_f, b) => { w.disk = String(b); w.writes = (w.writes || 0) + 1; }, rmSync: () => { w.disk = null; } };
-  w.vault = createVault({ file: () => 'x', storage, fs, empty: {}, encode: JSON.stringify, decode: JSON.parse, log: (l) => w.lines.push(l), ...over });
+  const fs = { existsSync: () => w.disk !== null, readFileSync: () => Buffer.from(w.disk), writeFileSync: (_f, b) => { w.disk = String(b); w.writes = (w.writes || 0) + 1; }, rmSync: () => { w.disk = null; },
+    copyFileSync: (_f, to) => { if (w.failCopy) throw new Error('full'); w.copies.push([to, w.disk]); } };
+  w.vault = createVault({ file: () => 'x', storage, fs, empty: {}, encode: JSON.stringify, decode: JSON.parse, log: (l) => w.lines.push(l), now: () => 7, ...over });
   return w;
 }
 const put = (id, key) => (v) => ({ ...v, [id]: key });
@@ -88,4 +89,41 @@ test('it is encrypted again when the system asks, and a failure there loses noth
   w.failEncrypt = true;
   await w.vault.refresh();
   assert.deepEqual(w.vault.value(), { a: '1' });
+});
+
+test('a file that was never read is copied before a save replaces it', async () => {
+  const w = setup();
+  w.disk = 'garbage';
+  await w.vault.refresh();
+  await w.vault.update(put('hub', 'T'));
+  assert.deepEqual(w.copies, [['x.unreadable-7', 'garbage']]);
+  assert.equal(w.disk, 'enc:{"hub":"T"}');
+  await w.vault.update(put('a', '1')); // the new file is readable: no second copy
+  assert.equal(w.copies.length, 1);
+});
+
+test('without that copy the save fails and the file stays', async () => {
+  const w = setup();
+  w.disk = 'garbage';
+  w.failCopy = true;
+  await assert.rejects(w.vault.update(put('hub', 'T')));
+  assert.equal(w.disk, 'garbage');
+  assert.deepEqual(w.vault.value(), {});
+  w.failCopy = false;
+  w.failEncrypt = true;
+  await assert.rejects(w.vault.update(put('hub', 'T')));
+  assert.deepEqual(w.copies, []);
+});
+
+test('no copy when the values were read earlier, or when the file is deleted on request', async () => {
+  const w = setup();
+  await w.vault.update(put('a', '1'));
+  w.disk = 'garbage';
+  await w.vault.update(put('b', '2'));
+  assert.equal(w.disk, 'enc:{"a":"1","b":"2"}');
+  const unread = setup();
+  unread.disk = 'garbage';
+  await unread.vault.update(() => null);
+  assert.equal(unread.disk, null);
+  assert.deepEqual([...w.copies, ...unread.copies], []);
 });

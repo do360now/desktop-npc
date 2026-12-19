@@ -23,7 +23,7 @@ const WINDOWS = {
   activity: ['activity:get'],
   doctor: ['doctor:run', 'doctor:setup', 'app:copy'],
   setup: ['setup:get', 'setup:check', 'setup:ollama-site', 'setup:cloud', 'setup:later', 'app:copy'],
-  hub: ['hub:get', 'hub:rooms', 'hub:save'],
+  hub: ['hub:get', 'hub:rooms', 'hub:save', 'hub:forget'],
   desk: ['desk:get', 'desk:add', 'desk:rename', 'desk:remove', 'desk:tick'],
   contacts: ['contacts:get', 'contacts:add', 'contacts:rename', 'contacts:remove'],
   mail: ['mail:get', 'mail:save', 'mail:test-propose', 'mail:test-send', 'mail:test-cancel'],

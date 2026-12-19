@@ -5,9 +5,10 @@
 
 // storage: Electron's safeStorage. empty: the value when nothing is saved.
 // encode/decode: the value to text and back; decode throws when the text is no good.
-function createVault({ file, storage, fs, empty, encode = (v) => v, decode = (t) => t, log = () => {} }) {
+function createVault({ file, storage, fs, empty, encode = (v) => v, decode = (t) => t, log = () => {}, now = Date.now }) {
   let value = empty;
   let available = false;
+  let known = false; // value is what the file holds, as far as this run has seen
   let last = Promise.resolve();
   const inTurn = (job) => {
     const run = last.then(job);
@@ -15,16 +16,27 @@ function createVault({ file, storage, fs, empty, encode = (v) => v, decode = (t)
     return run;
   };
 
-  const write = async (v) => fs.writeFileSync(file(), await storage.encryptStringAsync(encode(v)));
+  // A file that was never read may still hold good secrets (S42): it is copied before it is
+  // replaced. Encrypting comes first, so a failure there touches nothing.
+  async function write(v) {
+    const data = await storage.encryptStringAsync(encode(v));
+    if (!known && fs.existsSync(file())) {
+      fs.copyFileSync(file(), `${file()}.unreadable-${now()}`);
+      log('kept a copy of the file that could not be read');
+    }
+    fs.writeFileSync(file(), data);
+    known = true;
+  }
 
   // A file that can't be read leaves the value as it was: what was read earlier is still right.
   async function read() {
     try { available = Boolean(await storage.isAsyncEncryptionAvailable()); } catch { available = false; }
-    if (!available) { value = empty; return; }
+    if (!available) { value = empty; known = false; return; }
     try {
-      if (!fs.existsSync(file())) { value = empty; return; }
+      if (!fs.existsSync(file())) { value = empty; known = true; return; }
       const { result, shouldReEncrypt } = await storage.decryptStringAsync(fs.readFileSync(file()));
       value = decode(result);
+      known = true;
       if (shouldReEncrypt) await write(value).catch(() => log('could not re-encrypt')); // the old key still reads it
     } catch {
       log('could not read the saved secrets'); // never what was in them
@@ -44,6 +56,7 @@ function createVault({ file, storage, fs, empty, encode = (v) => v, decode = (t)
       if (next === null) {
         fs.rmSync(file(), { force: true });
         value = empty;
+        known = true;
         return;
       }
       if (!available) throw new Error('Credential encryption is unavailable on this computer.');

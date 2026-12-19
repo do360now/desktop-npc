@@ -78,6 +78,7 @@ contextBridge.exposeInMainWorld('npc', {
   hubGet: () => ipcRenderer.invoke('hub:get'),
   hubRooms: (form) => ipcRenderer.invoke('hub:rooms', form),
   hubSave: (form) => ipcRenderer.invoke('hub:save', form),
+  hubForget: () => ipcRenderer.invoke('hub:forget'),
   remindersGet: () => ipcRenderer.invoke('reminders:get'),
   remindersCancel: (id) => ipcRenderer.invoke('reminders:cancel', id),
   onRemindersChanged: (handler) => ipcRenderer.on('reminders:changed', () => handler()),

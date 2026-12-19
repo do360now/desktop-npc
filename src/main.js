@@ -2786,7 +2786,7 @@ function openHub() {
 
 ipc.handle('hub:get', () => ({
   enabled: hubCfg.enabled, url: hubCfg.url, me: hubCfg.me, handoffs: hubCfg.handoffs, rooms: hubCfg.rooms,
-  hasToken: Boolean(loadKeys().hub), state: hubLabel(), addr: hubState.addr || null,
+  hasToken: Boolean(loadKeys().hub), state: hubLabel(), addr: (hubState.state === 'connected' && hubState.addr) || null,
 }));
 // S40: the saved token stays with the hub it was saved for. An address that is no hub
 // address is never connected to, so it may be saved (the hub is off then).
@@ -2817,6 +2817,17 @@ ipc.handle('hub:save', oneSave(async (_e, form) => {
   saveHubCfg();
   startHub();
   refreshTray();
+  return { ok: true };
+}));
+
+// S42: delete the saved token and disconnect. The other settings stay as they are.
+ipc.handle('hub:forget', oneSave(async () => {
+  try {
+    await saveKey('hub', '');
+  } catch {
+    return { ok: false, message: "I couldn't remove the token." };
+  }
+  startHub(); // no token: it stops, and an answer waiting for a yes goes
   return { ok: true };
 }));
 
