@@ -80,6 +80,7 @@ function app({ voice = true, lag = 20, talk = 1000, wake = 5 } = {}) {
       chat: (event) => { note('sent', event.text); return new Promise((done) => answers.push(done)); },
       screenPlace: () => new Promise((done) => { env.placed = done; }),
       clickCancel() {},
+      cancel() {},
       replied: () => note('replied', ''),
       hubPost: () => { note('post', ''); return new Promise((done) => { env.posted = done; }); },
       hubCancel: () => note('post cancelled', ''),
@@ -88,15 +89,17 @@ function app({ voice = true, lag = 20, talk = 1000, wake = 5 } = {}) {
   const body = `
     let speech = 0, speechDone = Promise.resolve(), now = 0, overChips = false, generation = 0, codeSpeech = -1, hubEpoch = 0;
     ${state}
-    const slog = () => {}, stopMoving = () => {}, cameraFor = () => ({}), clamp = (v) => v, showNote = (t) => note('note', t), play = () => {};
+    const slog = () => {}, stopMoving = () => {}, cameraFor = () => ({}), clamp = (v) => v, showNote = (t) => note('note', t);
+    const release = () => {}, stopCamera = () => {}, moveTo = async () => {}, endHub = () => {}, hubQueue = [], FAR = 9, console = { log() {} };
     const syncBrainState = () => {}, setMood = () => {}, sfx = () => {}, setChips = () => {}, rand = (a) => a;
     const breaker = { report: () => ({ wait: null }) };
     let chips = [];
     const NpcPoint = { wantsClick: () => true }; // asked only for a turn with a picture and a spot
     const MARK_SECONDS = 4;
-    ${['say', 'hideBubble', 'showThinking', 'quiet', 'ask', 'present', 'pointAt', ...OFFERS].map(real).join('\n')}
-    ${['clearToSend', 'settleOffer'].map(maybe).join('\n')}
-    return { say, hideBubble, quiet, ask, answersOffer, clear() { turns.clear(); generation++; } };`;
+    ${['say', 'hideBubble', 'showThinking', 'quiet', 'ask', 'present', 'pointAt', 'play', 'leave', 'clearTurns', 'thinking',
+    'dropScreenOffer', 'setResting', 'quietLine', 'onPresence', 'onQuiet', ...OFFERS].map(real).join('\n')}
+    ${['clearToSend', 'settleOffer', 'userTurnOpen'].map(maybe).join('\n')}
+    return { say, hideBubble, quiet, ask, answersOffer, showPostOffer, onPresence, onQuiet, clear: clearTurns };`;
   const fns = new Function(...Object.keys(env), body)(...Object.values(env));
   return Object.assign(env, fns, {
     log, run,
@@ -315,3 +318,51 @@ test('S48: leaving and wake mode do not wait for an offer', async () => {
   await a.run(3000);
   assert.notEqual(a.at('replied', ''), null);
 });
+
+test('S48: a reply with an offer and a goodbye: Ai-01 stays for the queued message', async () => {
+  for (const voice of [true, false]) {
+    const a = app({ voice });
+    await askTwice(a, { answer: { ...postOffer(), actions: [{ type: 'leave' }] } });
+    await a.run(6000);
+    assert.equal(a.st.mode, 'active');
+    assert.equal(a.bubbleEl.textContent, QUESTION, 'the offer is still there');
+    a.answersOffer('no');
+    await a.run(300);
+    assert.notEqual(a.at('sent', 'two'), null);
+  }
+});
+
+test('S48: a goodbye with nothing queued still leaves, and one with a message queued stays for it', async () => {
+  const bye = { actions: [{ type: 'leave' }] };
+  const a = app();
+  a.type('one');
+  await a.run(10);
+  a.answer('Goodbye!', bye);
+  await a.run(6000);
+  assert.equal(a.st.mode, 'leaving');
+  const b = app();
+  await askTwice(b, { answer: bye });
+  await b.run(6000);
+  assert.equal(b.st.mode, 'active');
+  assert.notEqual(b.at('sent', 'two'), null);
+});
+
+for (const [name, start] of [['going away', (a) => a.onPresence({ state: 'away' })], ['quiet mode', (a) => a.onQuiet({ on: true, text: 'Quiet now.' })]]) {
+  test(`S48: ${name} lets a message go that waited behind a welcome back, but not over an open offer`, async () => {
+    for (const open of [false, true]) {
+      const a = app();
+      a.ask(a.turns.tick({ kind: 'back', text: '10' }));
+      await a.run(10);
+      assert.equal(a.type('two').queued, true);
+      if (open) a.showPostOffer(postOffer().postOffer);
+      start(a);
+      await a.run(5000);
+      if (!open) { assert.ok(a.at('sent', 'two') < 100, 'at once, as before'); continue; }
+      assert.equal(a.at('sent', 'two'), null);
+      assert.equal(a.bubbleEl.textContent, QUESTION);
+      a.answersOffer('no');
+      await a.run(300);
+      assert.notEqual(a.at('sent', 'two'), null);
+    }
+  });
+}

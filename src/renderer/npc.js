@@ -205,6 +205,10 @@ function thinking() {
   const turn = turns.inflight;
   return Boolean(turn) && turn.kind !== 'tick' && turn.kind !== 'back' && turn.kind !== 'hub';
 }
+// Something the user asked is out to the model, or waits to go.
+function userTurnOpen() {
+  return thinking() || Boolean(turns.pending);
+}
 function bodyStatus() {
   const sensing = st.listen || cameraLive();
   const busy = thinking();
@@ -638,7 +642,7 @@ async function play(actions) {
     } else if (a.type === 'leave') {
       await quiet(); // let a goodbye finish being said before walking off
       await sleep(1200);
-      if (plan === st.plan) leave();
+      if (plan === st.plan && !userTurnOpen()) leave(); // S48: leaving would drop a message that still waits
     }
   }
 }
@@ -1633,7 +1637,7 @@ function onPresence(change) {
     const { cancel, start } = turns.cancelTick(); // a user turn keeps going; a tick has no one to talk to
     if (cancel) api.cancel(cancel);
     setResting(true);
-    if (start) ask(start); // FND-010: the question that waited behind it goes now, before any later one
+    if (start) ask({ ...start, after: true }); // FND-010: the question that waited behind it goes now, before any later one; S48: not over an open offer
     return;
   }
   if (was !== 'away') return;
@@ -1669,7 +1673,7 @@ async function onQuiet(q) {
     hubQueue.length = 0; // what waited is in the away list
     if (st.hub) endHub();
     if (!st.reminder) setResting(true); // a reminder showing: it sits when that ends
-    if (start) ask(start); // FND-010: the user's question that waited behind it goes now
+    if (start) ask({ ...start, after: true }); // FND-010: the user's question that waited behind it goes now; S48: not over an open offer
     if (typeof q.text !== 'string' || !q.text) return;
     if (q.startup) for (let i = 0; i < 60 && st.mode !== 'active' && st.quiet; i++) await sleep(250); // walking in
     if (st.mode === 'active' && st.quiet) quietLine(q.text);
