@@ -1,6 +1,6 @@
 # Status
 
-**S48, A queued message waits for an open offer, done** (2026-12-19, `c6f65b3` on `roadmap`, not released): chosen by cmc after the S47 review. Seen broken on the old code and right on the new in the running app. Tests passed 863/863. Latest handoff: [S48](handoffs/S48-offers-hold-messages.md).
+**S48, A queued message waits for an open offer, done** (2026-12-19, `c6f65b3` on `roadmap`, fixes from its review `07d90e2`, not released): chosen by cmc after the S47 review. Opus-Linux reviewed it: one regression (a goodbye dropped the queued message) and one gap, both fixed. Seen broken on the old code and right on the new in the running app. Tests passed 867/867. Latest handoff: [S48](handoffs/S48-offers-hold-messages.md).
 
 **S47, A queued message must not wipe the reply before it, done** (2026-12-19, `4af8cb9` on `roadmap`, a fix from its review `e7d94e4`, not released): found by Opus-Linux in the N1 review, who also reviewed the fix: nothing blocking. Seen broken on the old code and right on the new in the running app. Tests passed 853/853. Handoff: [S47](handoffs/S47-lost-reply.md).
 

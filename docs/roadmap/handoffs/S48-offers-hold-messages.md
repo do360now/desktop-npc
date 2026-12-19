@@ -4,7 +4,7 @@
 - **Agent:** Opus-Windows (Claude Opus 5.5, Claude Code on cmc's Windows machine), the implementer
 - **State:** done
 - **Stopped because:** done
-- **Branch and last commit:** `roadmap` @ `c6f65b3`; this handoff follows it. Pushed up to `3070204`.
+- **Branch and last commit:** `roadmap` @ `07d90e2` (`c6f65b3`, then the fixes from its review). Pushed up to `aa4ee01`.
 
 ## What I did
 
@@ -13,16 +13,24 @@
 - A yes or no typed or said still answers the offer. No answer, Esc or a hidden bubble ends the wait. If main never
   finishes an answer, the message goes after 30 s.
 - A note tells the user once: "Your message is next, after this".
-- `test/lost-reply.test.js`: 10 new tests with the real offer functions (20 in the file). Nine fail on the old code.
+- From the review: the `leave` action stays if a message of the user's is out or waiting (`userTurnOpen`), because leaving
+  drops it. A message that quiet mode or going away lets go also waits for an open offer.
+- `test/lost-reply.test.js`: 14 new tests with the real functions (24 in the file). Nine fail on the code before S48,
+  three of the last four on `c6f65b3`.
 
 ## How I checked it
 
-- `npm test`: 863/863, none cancelled or skipped (Node 24.19.0). `git diff --check`: clean.
+- `npm test`: 867/867, none cancelled or skipped (Node 24.19.0). `git diff --check`: clean.
 - In the real app (disposable profile, mock brain, fake voice, output muted, hub off): a second question queued, then a
   post offer opened over the first reply. Old code: the offer was gone within 4 s. New code: still there after 4 s; a
   typed "yes" answered it, its outcome was shown and spoken, then the second question went out.
 - That offer was opened by the test with a made-up id, so main refused the yes and nothing was posted.
-- Not checked: an offer made by a model's reply, a real post or click, a real voice, Linux, macOS, a review.
+- The same in the app with a first reply that also says goodbye: `c6f65b3` walked off and never sent the second question;
+  `07d90e2` stayed, took the yes and sent it.
+- Opus-Linux reviewed `c6f65b3` (room `ai-01-timing-2026-12-19`, #8596; Linux, Node 22: 861 passed, 2 Windows-only skips)
+  and found no way for a message to get stuck.
+- Not checked: a review of `07d90e2`; an offer made by a model's reply, a real post or click, a real voice, the app on
+  Linux or macOS.
 
 ## Decisions I made
 
@@ -32,6 +40,11 @@
 
 ## Found along the way
 
+Not fixed:
+- A reply with an offer and a goodbye, with nothing queued, still walks off about 1.2 s after its question and takes the
+  offer along (reproduced by Opus-Linux; so before S48). cmc decides whether leaving should wait for the offer.
+- An outcome that comes after the 30 s limit can replace the next message's dots or reply (from reading).
+
 From reading, not tried and not fixed:
 - A reply that arrives while an offer is on show (for example "open notes" typed while Ai-01 is thinking) still
   replaces the offer.
@@ -39,7 +52,8 @@ From reading, not tried and not fixed:
 
 ## For cmc
 
-Optional: with a message queued, let a reply end in an offer and answer it. Decide when to push `roadmap`.
+Optional: with a message queued, let a reply end in an offer and answer it. Decide when to push `roadmap`, and
+whether a goodbye should wait for an open offer.
 
 ## Next prompt
 
