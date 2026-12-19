@@ -1,6 +1,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const S = require('../src/core/screen.js');
+const Quiet = require('../src/core/quiet.js');
 const WinCtx = require('../src/core/winctx.js');
 const Desk = require('../src/core/desk.js');
 const Courier = require('../src/core/courier.js');
@@ -119,6 +120,16 @@ test('preview(): one capture when every check passes', async () => {
   const r = rig();
   assert.deepEqual(await S.preview(r.deps), { ok: true, app: 'Notepad', pid: 42, image: 'PIXELS' });
   assert.equal(r.shots, 1);
+});
+
+test('preview(): the Quiet refusal gives a typed command that wakes Ai-01', async () => {
+  const r = rig({ state: () => ({ quiet: true }) });
+  const result = await S.preview(r.deps);
+  assert.equal(result.ok, false);
+  assert.equal(r.shots, 0);
+  const command = result.why.match(/type "([^"]+)"/i)?.[1];
+  assert.equal(command, 'wake up');
+  assert.deepEqual(Quiet.parse(typed(command), { quiet: true }), { stop: true });
 });
 
 test('preview(): a refusal captures nothing', async () => {

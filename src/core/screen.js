@@ -16,7 +16,7 @@
 
   const WHY = Object.freeze({
     off: 'See the screen is off. Tick it in my tray menu first, then ask me again.',
-    quiet: "I'm being quiet, so I won't look at your screen. Wake me up first.",
+    quiet: `I'm being quiet, so I won't look at your screen. Type "wake up" and ask again.`,
     locked: "The screen is locked, so I won't look.",
     none: "I can't tell which window is in front, so I didn't look. Click the window and ask me again.",
     minimized: 'That window is minimized, so there is nothing to look at.',
