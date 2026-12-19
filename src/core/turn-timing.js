@@ -17,7 +17,8 @@
 //   cleared()                                 after turns.clear()
 //   shown(turn), voiced(turn)                 first character, first sound; only the first counts
 //   done(turn, how)                           always, also for a silent reply; how: 'suppressed'
-//                                             for a reply that was deliberately not presented
+//                                             for a reply with words that was hidden, replaced
+//                                             or skipped (ignored if any of it was presented)
 //
 // The turn's number is for local callbacks only. Never put it on the event or the result:
 // ask() copies the event into the IPC call. It is not a request id nor a speech id.
@@ -27,6 +28,7 @@
 //   waitedMs     accepted -> begun       queueMs   accepted -> dispatched
 //   roundTripMs  dispatched -> reply     displayMs accepted -> shown    speechMs accepted -> voiced
 // finished: done() was called; false when it was cut short.
+// words: there was a valid reply with something to say; false for a silent one.
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();
   else root.NpcTurnTiming = factory();
@@ -54,6 +56,13 @@
         return Number.isFinite(t) ? t : null;
       } catch { return null; }
     };
+    // Time only goes forward: a reading before the turn's last good one is dropped, so it
+    // can't make the next interval look right.
+    const stamp = (turn, step, at) => {
+      const ok = at !== null && (turn.latest === undefined || at >= turn.latest);
+      turn[step] = ok ? at : null;
+      if (ok) turn.latest = at;
+    };
     const span = (from, to) => {
       if (from == null || to == null || to < from) return null;
       const ms = to - from;
@@ -66,6 +75,7 @@
         kind: turn.kind,
         outcome,
         finished,
+        words: Boolean(turn.words),
         waitedMs: span(turn.accepted, turn.begun),
         queueMs: span(turn.accepted, turn.dispatched),
         roundTripMs: span(turn.dispatched, turn.replied),
@@ -74,10 +84,17 @@
       });
       samples.push(sample);
       if (samples.length > limit) samples.shift();
-      try { if (onSample) onSample(sample); } catch { /* an observer never breaks a turn */ }
+      try { // an observer never breaks a turn, also not an async one
+        const back = onSample ? onSample(sample) : null;
+        if (back && typeof back.then === 'function') back.then(null, () => {});
+      } catch { /* ignored */ }
     }
 
-    const accept = (event, at) => ({ number: ++seq, kind: KINDS.includes(event && event.kind) ? event.kind : 'other', accepted: at });
+    function accept(event, at) {
+      const turn = { number: ++seq, kind: KINDS.includes(event && event.kind) ? event.kind : 'other' };
+      stamp(turn, 'accepted', at);
+      return turn;
+    }
 
     function closeActive(outcome) {
       const turn = active;
@@ -88,7 +105,7 @@
     function begin(turn, start, at) {
       closeActive('cancelled'); // only if a step was missed: there is one request at a time
       turn.requestId = start.id;
-      turn.begun = at;
+      stamp(turn, 'begun', at);
       active = turn;
     }
 
@@ -104,7 +121,7 @@
 
     function mark(number, step) {
       const turn = presenting.get(number);
-      if (turn && turn[step] === undefined) turn[step] = read(); // null (no reading) stays: a later one would be wrong
+      if (turn && turn[step] === undefined) stamp(turn, step, read()); // null (no reading) stays: a later one would be wrong
     }
 
     const calls = {
@@ -135,7 +152,7 @@
       },
 
       dispatched(requestId) {
-        if (isActive(requestId) && active.dispatched === undefined) active.dispatched = read();
+        if (isActive(requestId) && active.dispatched === undefined) stamp(active, 'dispatched', read());
         return null;
       },
 
@@ -146,7 +163,8 @@
         active = null;
         let number = null;
         if (decision.play && result && result.ok) {
-          turn.replied = at;
+          stamp(turn, 'replied', at);
+          turn.words = typeof result.say === 'string' && result.say.trim() !== '';
           number = turn.number;
           presenting.set(number, turn);
         } else {

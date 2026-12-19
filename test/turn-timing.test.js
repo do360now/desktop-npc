@@ -54,7 +54,7 @@ test('the plan\'s case: accept 0, dispatch 400, reply 950, display 1000, audio 1
   assert.deepEqual(r.time.samples(), [], 'not a sample until it is done');
   r.at = 5000; r.time.done(turn);
   assert.deepEqual(r.time.samples(), [{
-    kind: 'typed', outcome: 'replied', finished: true,
+    kind: 'typed', outcome: 'replied', finished: true, words: true,
     waitedMs: 0, queueMs: 400, roundTripMs: 550, displayMs: 1000, speechMs: 1100,
   }]);
   assert.equal(r.time.open(), 0);
@@ -74,7 +74,7 @@ test('a queued input: begun and dispatched are separate, the quiet wait lies bet
   const [first, second] = r.time.samples();
   assert.deepEqual([first.displayMs, first.speechMs], [310, null]);
   assert.deepEqual(second, {
-    kind: 'typed', outcome: 'replied', finished: true,
+    kind: 'typed', outcome: 'replied', finished: true, words: true,
     waitedMs: 200, queueMs: 2000, roundTripMs: 500, displayMs: 2600, speechMs: null,
   });
 });
@@ -175,7 +175,7 @@ test('a reply already in keeps its outcome on clear, and late callbacks are igno
   r.clear();
   r.at = 900; r.time.voiced(turn); r.time.shown(turn); r.time.done(turn);
   assert.deepEqual(r.time.samples(), [{
-    kind: 'typed', outcome: 'replied', finished: false,
+    kind: 'typed', outcome: 'replied', finished: false, words: true,
     waitedMs: 0, queueMs: 0, roundTripMs: 100, displayMs: 120, speechMs: null,
   }]);
 });
@@ -288,13 +288,54 @@ test('reversed, infinite and non-numeric readings give null, never a number', ()
     r.at = 300; r.time.shown(turn); r.time.done(turn);
     const [s] = r.time.samples();
     assert.deepEqual([s.queueMs, s.displayMs], [null, 300], String(bad));
-    assert.ok(s.roundTripMs === null || bad === -1, String(bad));
+    assert.equal(s.roundTripMs, null, String(bad));
   }
   const r = rig(); // a clock that steps back
   r.at = 500; const { start } = r.user(typed('hi'));
   r.at = 100; r.dispatch(start.id);
   r.time.done(r.settle(start.id, answer('')).turn);
   assert.equal(r.time.samples()[0].queueMs, null);
+});
+
+test('a reading that went backwards is dropped, not used for the next interval', () => {
+  const r = rig();
+  r.at = 500; const { start } = r.user(typed('hi'));
+  r.at = 100; r.dispatch(start.id);
+  r.at = 600; const { turn } = r.settle(start.id, answer('Hello'));
+  r.at = 550; r.time.shown(turn); // after accepted, but before the reply
+  r.at = 700; r.time.voiced(turn); r.time.done(turn);
+  const [s] = r.time.samples();
+  assert.deepEqual([s.queueMs, s.roundTripMs, s.displayMs, s.speechMs], [null, null, null, 200]);
+});
+
+test('a silent reply, words never shown and an unreadable display can be told apart', () => {
+  const run = (say, show, how) => {
+    const r = rig();
+    const { turn } = r.settle(r.user(typed('hi')).start.id, answer(say));
+    if (show) { r.at = NaN; r.time.shown(turn); }
+    r.time.done(turn, how);
+    const [s] = r.time.samples();
+    assert.equal(s.displayMs, null);
+    return [s.outcome, s.words];
+  };
+  assert.deepEqual(run('', false), ['replied', false], 'silent');
+  assert.deepEqual(run('  ', false), ['replied', false], 'silent');
+  assert.deepEqual(run(undefined, false), ['replied', false], 'silent');
+  assert.deepEqual(run('Hello', false, 'suppressed'), ['suppressed', true], 'never shown');
+  assert.deepEqual(run('Hello', true, 'suppressed'), ['replied', true], 'shown, not measured');
+});
+
+test('an async observer that fails is caught too', async () => {
+  const seen = [];
+  const note = (e) => seen.push(e);
+  process.on('unhandledRejection', note);
+  try {
+    const r = rig({ onSample: async () => { throw new Error('no'); } });
+    r.user(typed('hi')); r.clear();
+    await new Promise((done) => setImmediate(() => setImmediate(done)));
+    assert.deepEqual(seen, []);
+    assert.equal(r.time.samples().length, 1);
+  } finally { process.off('unhandledRejection', note); }
 });
 
 test('two finite readings whose difference overflows give null', () => {
@@ -377,7 +418,7 @@ test('nothing written or said, and no id, gets into a sample; no timing number o
   assert.doesNotMatch(JSON.stringify([seen, r.time.samples()]), /PRIVATE/);
   assert.equal(seen.length, 2);
   for (const s of seen) {
-    assert.deepEqual(Object.keys(s), ['kind', 'outcome', 'finished', 'waitedMs', 'queueMs', 'roundTripMs', 'displayMs', 'speechMs']);
+    assert.deepEqual(Object.keys(s), ['kind', 'outcome', 'finished', 'words', 'waitedMs', 'queueMs', 'roundTripMs', 'displayMs', 'speechMs']);
     assert.ok(KINDS.includes(s.kind) && OUTCOMES.includes(s.outcome));
   }
 });
