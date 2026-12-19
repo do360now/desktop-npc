@@ -1,6 +1,6 @@
 # Status
 
-**S47, A queued message must not wipe the reply before it, done** (2026-12-19, `4af8cb9` on `roadmap`, not released): found by Opus-Linux in the N1 review. Seen broken on the old code and right on the new in the running app. Tests passed 852/852. Latest handoff: [S47](handoffs/S47-lost-reply.md).
+**S47, A queued message must not wipe the reply before it, done** (2026-12-19, `4af8cb9` on `roadmap`, a fix from its review `e7d94e4`, not released): found by Opus-Linux in the N1 review, who also reviewed the fix: nothing blocking. Seen broken on the old code and right on the new in the running app. Tests passed 853/853. Latest handoff: [S47](handoffs/S47-lost-reply.md).
 
 **N1, A reliable timeline for each accepted turn, done** (2026-12-19, `5964f43` on `roadmap`, fixes from its review `850f496`, not released): `src/core/turn-timing.js`, tested beside the turn manager and not wired in yet. Opus-Linux reviewed it: no blocking finding, four low ones, all settled. Tests passed 843/843. Handoff: [N1](handoffs/N1-turn-timeline.md).
 

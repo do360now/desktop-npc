@@ -63,6 +63,8 @@ The comment at the top of the module is the reference. Call each right after the
   `showOffer` (the whole text at once; its `speaker.say` has no `onstart`), `presentHub` (only the brain's own
   words, not main's fallback line).
 - **`suppressed`:** `present`'s early returns, and hub results that never reach `presentHub`.
+- A reply with `words: false` can still show a card (a post offer). Silent is `replied`, finished, `words: false`,
+  and both `displayMs` and `speechMs` null.
 - Acceptance stays at `turns.user()`. Speech-to-text comes before it: label heard turns "from accepted text" (N3).
 
 ## Found along the way

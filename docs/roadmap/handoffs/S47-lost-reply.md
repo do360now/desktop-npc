@@ -4,7 +4,7 @@
 - **Agent:** Opus-Windows (Claude Opus 5.5, Claude Code on cmc's Windows machine), the implementer
 - **State:** done
 - **Stopped because:** done
-- **Branch and last commit:** `roadmap` @ `4af8cb9`; this handoff follows it. Pushed up to `956e4a8`.
+- **Branch and last commit:** `roadmap` @ `e7d94e4` (the fix `4af8cb9`, then one from its review). Pushed up to `19803fa`.
 
 ## What I did
 
@@ -13,17 +13,21 @@
   bubble is replaced or hidden, and at most 30 s.
 - The same gap let a spoken goodbye be cut off by leaving, and wake mode count its reply time too early. Both use
   `quiet()`, so both are fixed.
-- `test/lost-reply.test.js` (9 tests): the real functions out of `npc.js`, with the real `speech.js` and
-  `turns.js`, a fake voice and a fake clock. Five fail on the old code.
+- `present()` tells main a reply is over (`api.replied`) only after `pointAt()` has started, so that holds for
+  click replies too (from the review).
+- `test/lost-reply.test.js` (10 tests): the real functions out of `npc.js`, with the real `speech.js` and
+  `turns.js`, a fake voice and a fake clock. Six fail on the old code.
 
 ## How I checked it
 
-- `npm test`: 852/852, none cancelled or skipped (Node 24.19.0). `git diff --check`: clean.
+- `npm test`: 853/853, none cancelled or skipped (Node 24.19.0). `git diff --check`: clean.
 - In the real app (disposable profile, mock brain, fake voice, output muted): two questions typed in a row, with an
   older sentence still being said. Old code: the first reply never fully shown. New code: shown and spoken, then the
   second question went out.
-- Not checked: a real voice, Kokoro or the speech API, a real `/screen` click reply in the app (only in the tests),
-  a review by another agent, Linux, macOS.
+- Opus-Linux reviewed `4af8cb9` (room `ai-01-timing-2026-12-19`, #8590; Linux, Node 22: 850 passed, 2 Windows-only
+  skips): no blocking finding, and nothing found that makes `quiet()` wait when it shouldn't.
+- Not checked: a review of `e7d94e4`, which came after the app check above; a real voice, Kokoro or the speech API, a real `/screen` click reply in the app (only in the tests),
+  the app on Linux or macOS.
 
 ## Decisions I made
 
@@ -33,8 +37,9 @@
 
 ## Found along the way
 
-- From reading, not tried: with the voice off, a queued message replaces a post or click offer at once, because an
-  offer is not typed out and `quiet()` has nothing to wait for. Not fixed.
+- A queued message takes away a post or click offer: at once with the voice off, or when the short question has been
+  spoken. Nothing is posted or clicked by mistake; the offer just can't be answered any more. Opus-Linux reproduced
+  it. It was so before S47. Not fixed: cmc decides whether a queued message should wait for an offer.
 
 ## For cmc
 
