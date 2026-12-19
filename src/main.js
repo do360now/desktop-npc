@@ -1191,7 +1191,7 @@ ipc.handle('npc:chat', async (_e, event, body, requestId) => {
   const role = Activity.roleFor(event.kind); // ticks, welcome-backs and hub notices: the idle brain
   const rt = runtime(role);
   const started = Date.now();
-  const meter = timings.on ? Activity.newMeter() : null;
+  const meter = timings.meter(); // null while it is off
   bus.emit('input', { id: requestId, kind: event.kind, at: started });
   // S19: which app the user is in, only when they allowed it (main decides, not the page).
   // inCall (rsi-ai01): a video call is in front, so ticks stay silent; never sent to the model.

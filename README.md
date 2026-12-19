@@ -186,8 +186,8 @@ is worse than none.
 again after a restart. While it is on, Ai-01 times each turn: how long it waited to be
 sent, how long the brain took, and how long until the reply was shown and the voice
 started, with what you typed, what it heard and its own turns kept apart. It also counts
-how turns ended, and how often a brain had to be asked again in another format or its
-reply repaired. Only numbers and a few fixed words, in memory; nothing is saved or sent
+how turns ended, and how often a brain had to be asked again in another format or the
+form of its reply repaired. Only numbers and a few fixed words, in memory; nothing is saved or sent
 anywhere, and switching it off forgets them.
 
 ## Privacy and cost

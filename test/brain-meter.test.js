@@ -4,6 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const brain = require('../src/brain.js');
 const Activity = require('../src/core/activity.js');
+const { isRepair } = require('../src/reply.js');
 
 const compat = { id: 'local', kind: 'compat', baseUrl: 'http://stub/v1', model: 'm' };
 const ollama = (model) => ({ id: 'ollama', kind: 'ollama', baseUrl: 'http://stub', model });
@@ -103,6 +104,39 @@ test('repairs are counted', async () => {
   const { meter, result } = await both(compat, [ok(JSON.stringify({ say: 'Hi', actions: [{ type: 'dance' }], next_check_seconds: 30, mood: 'neutral' }), 'stop')]);
   assert.equal(result.ok, true);
   assert.equal(meter.repairs, 1);
+});
+
+test('what a rule of Ai-01 changed in a well-formed reply is not a repair', async () => {
+  const wants = (more) => ok(JSON.stringify({ say: 'Hi', actions: [], next_check_seconds: 30, mood: 'neutral', ...more }), 'stop');
+  const leave = { type: 'leave', x: 0, depth: 0, seconds: 0, text: '', room: '' };
+  const run = async (more) => {
+    brain.forget();
+    stub(wants(more));
+    const meter = Activity.newMeter();
+    const result = await brain.think({ kind: 'tick', text: '30' }, { ...body, inCall: true }, compat, true, undefined, meter);
+    return { meter, result };
+  };
+  const ruled = await run({ actions: [leave] }); // silent in a call, and never leaves unasked
+  assert.equal(ruled.result.say, '');
+  assert.deepEqual(ruled.result.actions, []);
+  assert.equal(ruled.meter.repairs, 0);
+  assert.equal((await run({ actions: [leave], mood: 'grumpy' })).meter.repairs, 1, 'only the mood');
+});
+
+test('every fix in reply.js is either a repair of the form or a rule', () => {
+  const source = require('node:fs').readFileSync(require('node:path').join(__dirname, '../src/reply.js'), 'utf8');
+  const all = new Set([...source.matchAll(/fixes\.add\((['`])(.+?)\1\)/g)].map((m) => m[2]));
+  assert.equal(source.match(/fixes\.add\(/g).length, [...source.matchAll(/fixes\.add\((['`])(.+?)\1\)/g)].length);
+  const rules = ['dropped code', 'dropped ${a.type} on hub', 'moved hub walk to the front', 'dropped move to the front in a call',
+    'dropped unsolicited leave', 'dropped unsolicited remind', 'dropped unrequested remind', 'dropped unsolicited post',
+    'dropped post to an unwatched room', 'dropped remind that say only offers', 'dropped remember', 'silent in a call',
+    'quoted the message in hub report', 'dropped claim on hub', 'replaced open claim', 'replaced list claim', 'replaced front claim',
+    'dropped remember the user said not to keep', 'dropped request as remember', 'dropped unfounded remember', 'added leave on goodbye',
+    'held private ${part}', 'dropped reminder promise', 'dropped secret from speech', 'dropped remember claim', 'dropped click claim',
+    'dropped invented approval on hub', 'dropped promise in hub report', 'added hub source'];
+  // a new fix has to be put in one of the two lists
+  assert.deepEqual([...all].filter((f) => !isRepair(f)).sort(), rules.sort());
+  assert.equal([...all].filter(isRepair).length, 23);
 });
 
 test('an abort while asking: one attempt, no ending, the same cancelled result', async () => {

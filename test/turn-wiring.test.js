@@ -129,6 +129,24 @@ test('hidden after its first words: it was shown, and the late voice does not co
   assert.deepEqual(pick(one(a), 'outcome', 'displayMs', 'speechMs'), { outcome: 'replied', displayMs: 1300, speechMs: null });
 });
 
+test('cleared just after the reply came in: what really showed decides', async () => {
+  // a reset hides the bubble before the voice has woken: nothing was shown or heard
+  const a = await asked({ wake: 400 });
+  await a.run(100);
+  a.clear();
+  a.hideBubble();
+  await a.run(5000);
+  assert.deepEqual(pick(one(a), 'outcome', 'displayMs', 'speechMs'), { outcome: 'suppressed', displayMs: null, speechMs: null });
+  // sent away: the voice stops, but the words still type along while it walks off
+  const b = await asked({ wake: 400 });
+  await b.run(100);
+  b.leave();
+  await b.run(5000);
+  assert.equal(b.at('voice', REPLY), null);
+  assert.equal(b.at('bubble', REPLY) !== null, true);
+  assert.deepEqual(pick(one(b), 'outcome', 'displayMs', 'speechMs'), { outcome: 'replied', displayMs: 1300, speechMs: null });
+});
+
 test('a reminder that takes the bubble between two turns is never timed as a reply', async () => {
   const a = app();
   a.type('one');
@@ -385,7 +403,7 @@ test('the overlay starts with the timeline off, and only main switches it', () =
 
 test('main: a meter only while it is on, counted once per call, and the overlay told by prefs', () => {
   const main = require('node:fs').readFileSync(require('node:path').join(__dirname, '../src/main.js'), 'utf8');
-  assert.match(main, /const meter = timings\.on \? Activity\.newMeter\(\) : null;/);
+  assert.match(main, /const meter = timings\.meter\(\);/);
   assert.match(main, /brain\.think\(event, body, rt, true, controller\.signal, meter\)/);
   assert.match(main, /finally \{\s+timings\.call\(event\.kind, meter\);/);
   assert.equal(main.match(/timings\.call\(/g).length, 1);

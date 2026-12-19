@@ -132,8 +132,9 @@
 
   // What brain.js counts about one call, when main gives it a meter. attempts: formats tried
   // (schema, plain JSON, none); mode: the last one tried, whether or not it worked; finish: how
-  // the model said it ended, null when it didn't say; repairs: parts of the reply that had to
-  // be put right, null when there was no usable reply. A provider's own retries aren't seen.
+  // the model said it ended, null when it didn't say; repairs: parts of the reply whose form had
+  // to be put right (reply.js isRepair), null when there was no usable reply. A provider's own
+  // retries aren't seen.
   const MODES = ['schema', 'json', 'free'];
   const FINISHES = ['stop', 'length', 'filter', 'refusal', 'other'];
   const newMeter = () => ({ attempts: 0, mode: null, finish: null, repairs: null });
@@ -168,6 +169,7 @@
     let on = false;
     const turns = new Map(); // kind -> samples, oldest first
     const calls = new Map(); // kind -> meters, oldest first
+    let given = new WeakSet(); // meters of calls that began since it was switched on
     const keep = (map, kind, item) => {
       if (!map.has(kind)) map.set(kind, []);
       const list = map.get(kind);
@@ -207,6 +209,14 @@
         on = want === true;
         turns.clear();
         calls.clear();
+        given = new WeakSet(); // a call still out belongs to the numbers just forgotten
+      },
+      // A meter for a call that begins now, or null while it is off.
+      meter() {
+        if (!on) return null;
+        const meter = newMeter();
+        given.add(meter);
+        return meter;
       },
       // A sample from the overlay's turn timeline. It comes from a page, so only known words
       // and sane numbers are taken over, field by field. Returns whether it was counted.
@@ -219,10 +229,11 @@
         for (const t of TIMES) sample[t] = bounded(raw[t], MAX_MS);
         return keep(turns, kind, sample);
       },
-      // One brain call, with the meter brain.js filled in.
+      // One brain call that ended, with its meter() filled in by brain.js. Counted once, and
+      // only if it also began since the switch.
       call(rawKind, meter) {
         const kind = oneOf(TurnTiming.KINDS, rawKind);
-        if (!on || !kind || !meter) return false;
+        if (!on || !kind || !given.delete(meter)) return false;
         return keep(calls, kind, {
           attempts: bounded(meter.attempts, MODES.length),
           mode: oneOf(MODES, meter.mode),

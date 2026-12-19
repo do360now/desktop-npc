@@ -140,6 +140,7 @@ test('reset between queue and dispatch: clear closes turns that never reach sett
   r.user(typed('two'));
   r.at = 100; const a = r.settle(one.id, answer('first'));
   r.user(typed('three')); // waits behind two, which waits for quiet
+  r.time.done(a.turn);
   r.at = 150; r.clear();
   assert.equal(r.time.open(), 0);
   assert.deepEqual(outcomes(r), ['typed:replied', 'typed:cancelled', 'typed:cancelled']);
@@ -166,18 +167,33 @@ test('clear with a request out: cancelled, whatever its kind', () => {
   }
 });
 
-test('a reply already in keeps its outcome on clear, and late callbacks are ignored', () => {
+test('a reply already in is closed by its own done, also after clear', () => {
   const r = rig();
   const { start } = r.user(typed('hi'));
   r.dispatch(start.id);
   r.at = 100; const { turn } = r.settle(start.id, answer('Hello'));
   r.at = 120; r.time.shown(turn);
   r.clear();
-  r.at = 900; r.time.voiced(turn); r.time.shown(turn); r.time.done(turn);
+  assert.deepEqual([r.time.samples().length, r.time.open()], [0, 1]);
+  r.at = 900; r.time.done(turn, 'suppressed');
+  r.time.voiced(turn); r.time.shown(turn); r.time.done(turn);
   assert.deepEqual(r.time.samples(), [{
-    kind: 'typed', outcome: 'replied', finished: false, words: true,
+    kind: 'typed', outcome: 'replied', finished: true, words: true,
     waitedMs: 0, queueMs: 0, roundTripMs: 100, displayMs: 120, speechMs: null,
   }]);
+});
+
+test('a reply cleared before any of it showed is not shown; one that still shows is replied', () => {
+  for (const [shows, outcome, displayMs] of [[false, 'suppressed', null], [true, 'replied', 300]]) {
+    const r = rig();
+    const { turn } = r.settle(r.user(typed('hi')).start.id, answer('Hello'));
+    r.clear();
+    r.at = 300;
+    if (shows) r.time.shown(turn);
+    r.time.done(turn, 'suppressed');
+    const [s] = r.time.samples();
+    assert.deepEqual([s.outcome, s.displayMs, r.time.open()], [outcome, displayMs, 0]);
+  }
 });
 
 test('a duplicate settlement counts once', () => {

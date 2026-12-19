@@ -14,7 +14,8 @@
 //                                             returns the turn's number if there is a valid
 //                                             reply to present, else null
 //   interrupted(turns.cancelTick())
-//   cleared()                                 after turns.clear()
+//   cleared()                                 after turns.clear(); a reply already in stays open
+//                                             until its done(), which says if any of it showed
 //   shown(turn), voiced(turn)                 first character, first sound; only the first counts
 //   enable(on)                              N3: opt-in. A change forgets every open turn and all
 //                                             samples; the turn numbers go on, so a reply from
@@ -197,14 +198,12 @@
         return null;
       },
 
-      // Every open turn ends here: some (begun, still waiting for quiet) never reach settled().
-      // A reply that is already in stays a reply.
+      // Every turn without a reply ends here: some (begun, still waiting for quiet) never reach
+      // settled(). A reply that is already in may still show (Ai-01 walks off with its bubble)
+      // or never will (a reset hides it): its own done() tells which.
       cleared() {
-        const replies = [...presenting.values()];
         const queued = waiting;
-        presenting.clear();
         waiting = null;
-        for (const turn of replies) close(turn, 'replied');
         closeActive('cancelled');
         close(queued, 'cancelled');
         return null;

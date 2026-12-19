@@ -12,7 +12,7 @@
 //   chatgpt - OpenAI's Responses API on the user's own ChatGPT plan, signed in (S34)
 //   claude - Anthropic's API, through its own SDK
 const Anthropic = require('@anthropic-ai/sdk');
-const { ACTION_TYPES, MOODS, LIMITS, parseReply } = require('./reply.js');
+const { isRepair, ACTION_TYPES, MOODS, LIMITS, parseReply } = require('./reply.js');
 const When = require('./core/when.js');
 const Email = require('./core/email.js');
 const { REASON_TEXT } = require('./core/presence.js');
@@ -669,7 +669,7 @@ async function think(event, body, rt, remember = true, signal = undefined, meter
 
   const { actions, next, mood, remember: keep, post, code, private: held, fixes } = reply;
   let { say } = reply;
-  if (meter) meter.repairs = fixes.length;
+  if (meter) meter.repairs = fixes.filter(isRepair).length;
   if (fixes.length) console.warn('[reply]', ...fixes);
   // A hub turn that tried something it may not (post, leave, remember...) was steered by the
   // message: its words can't be trusted either ("I've posted it"). Say nothing; the overlay

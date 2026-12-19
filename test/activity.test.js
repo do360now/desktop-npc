@@ -109,6 +109,7 @@ const sample = (extra = {}) => ({
   waitedMs: 0, queueMs: 0, roundTripMs: 500, displayMs: 600, speechMs: 700, ...extra,
 });
 const timings = (options) => { const t = Activity.createTimings(options); t.enable(true); return t; };
+const call = (t, name, counted) => t.call(name, Object.assign(t.meter(), counted)); // one brain call, begun and ended
 const kind = (t, name) => t.summary().kinds.find((k) => k.kind === name);
 
 test('turn times are off until switched on, and off again forgets them', () => {
@@ -119,7 +120,7 @@ test('turn times are off until switched on, and off again forgets them', () => {
   assert.deepEqual(t.summary(), { on: false, kinds: [] });
   t.enable(true);
   t.add(sample());
-  t.call('tick', Activity.newMeter());
+  call(t, 'tick');
   t.enable(true); // again: nothing is lost
   assert.equal(kind(t, 'typed').turns, 1);
   t.enable(false);
@@ -190,7 +191,7 @@ test('a sample from the overlay: known words and sane numbers only', () => {
 test('each kind keeps its newest 200, so ticks never push out the user', () => {
   const t = timings();
   t.add(sample());
-  for (let i = 0; i < 450; i++) { t.add(sample({ kind: 'tick', roundTripMs: i })); t.call('tick', { ...Activity.newMeter(), attempts: 1 }); }
+  for (let i = 0; i < 450; i++) { t.add(sample({ kind: 'tick', roundTripMs: i })); call(t, 'tick', { attempts: 1 }); }
   assert.equal(kind(t, 'typed').turns, 1);
   assert.equal(kind(t, 'tick').turns, 200);
   assert.equal(kind(t, 'tick').calls.n, 200);
@@ -199,13 +200,13 @@ test('each kind keeps its newest 200, so ticks never push out the user', () => {
 
 test('brain calls: format attempts, the last format, the ending and repairs', () => {
   const t = timings();
-  t.call('typed', { attempts: 1, mode: 'schema', finish: 'stop', repairs: 0 });
-  t.call('typed', { attempts: 3, mode: 'free', finish: 'length', repairs: null });
-  t.call('typed', { attempts: 2, mode: 'json', finish: 'stop', repairs: 2 });
-  t.call('typed', { attempts: 0, mode: null, finish: null, repairs: null });
-  t.call('typed', { attempts: 1e9, mode: 'my secret plans', finish: 'constructor', repairs: 'lots', text: 'my secret plans' });
-  t.call('tick', Activity.newMeter());
-  assert.equal(t.call('my secret plans', Activity.newMeter()), false);
+  call(t, 'typed', { attempts: 1, mode: 'schema', finish: 'stop', repairs: 0 });
+  call(t, 'typed', { attempts: 3, mode: 'free', finish: 'length', repairs: null });
+  call(t, 'typed', { attempts: 2, mode: 'json', finish: 'stop', repairs: 2 });
+  call(t, 'typed', { attempts: 0, mode: null, finish: null, repairs: null });
+  call(t, 'typed', { attempts: 1e9, mode: 'my secret plans', finish: 'constructor', repairs: 'lots', text: 'my secret plans' });
+  call(t, 'tick');
+  assert.equal(call(t, 'my secret plans'), false);
   assert.equal(t.call('typed', null), false);
   const k = kind(t, 'typed');
   assert.equal(k.turns, 0); // a turn's own sample comes later
@@ -215,6 +216,24 @@ test('brain calls: format attempts, the last format, the ending and repairs', ()
     finishes: { stop: 2, length: 1, filter: 0, refusal: 0, other: 0 },
   });
   assert.ok(!JSON.stringify(t.summary()).includes('secret'));
+});
+
+test('a call is counted once, and only if it began since the switch', () => {
+  const t = Activity.createTimings();
+  assert.equal(t.meter(), null, 'off: nothing to fill in');
+  t.enable(true);
+  const before = t.meter();
+  t.enable(false);
+  assert.equal(t.call('typed', before), false);
+  t.enable(true);
+  assert.equal(t.call('typed', before), false, 'from the numbers that were forgotten');
+  assert.deepEqual(t.summary().kinds, []);
+  const now = t.meter();
+  t.enable(true); // again: no change
+  assert.equal(t.call('typed', now), true);
+  assert.equal(t.call('typed', now), false);
+  assert.equal(t.call('typed', Activity.newMeter()), false, 'not one of its own');
+  assert.equal(kind(t, 'typed').calls.n, 1);
 });
 
 test('the list and the daily totals know nothing of it', () => {

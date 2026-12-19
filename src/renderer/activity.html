@@ -49,12 +49,12 @@
       <thead><tr><th>Turns</th><th class="num">Count</th><th class="num">Waited to be sent</th><th class="num">Brain</th><th class="num">Until shown</th><th class="num">Until voice started</th></tr></thead>
       <tbody id="times"></tbody>
     </table>
-    <p>Each time is the middle one / the 95th percentile (number measured); "few" means under 20, where the 95th percentile is just the slowest. A turn without a time is left out, not counted as zero. <b>Waited to be sent</b> includes hearing out the reply before it and waiting for you to answer an offer. <b>Brain</b> includes taking a camera picture and asking again. <b>Until shown</b> and <b>Until voice started</b> count from the moment your message was accepted, for speech from accepted text, not from when you began to speak; the voice time is when the voice engine started, not when the speaker sounded.</p>
+    <p>Each time is the middle one / the 95th percentile (number measured); "few" means under 20, where the 95th percentile is just the slowest. A turn without a time is left out, not counted as zero. <b>Waited to be sent</b> includes hearing out the reply before it and waiting for you to answer an offer. <b>Brain</b> includes taking a camera picture and asking again, but only for answers that could be used: timeouts, failures and unusable answers have no time here, so a brain that often fails can look faster than it feels. <b>Until shown</b> and <b>Until voice started</b> count from the moment your message was accepted, for speech from accepted text, not from when you began to speak; the voice time is when the voice engine started, not when the speaker sounded.</p>
     <table>
       <thead><tr><th>How they ended</th><th>Turns</th><th>Brain calls</th></tr></thead>
       <tbody id="ends"></tbody>
     </table>
-    <p>The last 200 turns and calls of each kind.</p>
+    <p>The last 200 turns and calls of each kind. <b>Repaired</b> means the form of an answer had to be put right, such as a part that was missing or too long; what Ai-01's own rules changed or held back is not counted. For a hub notice, <b>silent</b> means there was nothing from the brain to tell you and you got the plain line instead, and <b>failed</b> includes a notice that was no longer there to tell, for which no brain was asked.</p>
   </div>
   <table>
     <thead><tr><th>Time</th><th>Event</th><th>Brain</th><th>Model</th><th class="num">Took</th><th>Result</th><th>Sent</th><th class="num">Tokens in / out</th></tr></thead>

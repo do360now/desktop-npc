@@ -115,7 +115,7 @@ function app({ voice = true, lag = 20, talk = 1000, wake = 5, starts = 1, engine
     'dropScreenOffer', 'setResting', 'quietLine', 'onPresence', 'onQuiet', 'stopVoice',
     'userTurn', 'presentHub', 'endHub', 'deliverHub', 'dueLabel', ...OFFERS].map(real).join('\n')}
     ${['clearToSend', 'settleOffer', 'userTurnOpen', 'watchReply'].map(maybe).join('\n')}
-    return { say, hideBubble, quiet, ask, answersOffer, showPostOffer, onPresence, onQuiet, userTurn, speaker, clear: clearTurns,
+    return { say, hideBubble, quiet, ask, answersOffer, showPostOffer, onPresence, onQuiet, userTurn, speaker, clear: clearTurns, leave,
       hub: (n) => { hubQueue.push({ ...n, epoch: hubEpoch }); return deliverHub(); }, moveHub: () => { hubEpoch++; } };`;
   const fns = new Function(...Object.keys(env), body)(...Object.values(env));
   return Object.assign(env, fns, {
