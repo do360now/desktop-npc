@@ -81,4 +81,4 @@ Nothing to test.
 
 ## Next prompt
 
-For N2, use the one in the [S47 handoff](S47-lost-reply.md).
+For N2, use the one in the [S48 handoff](S48-offers-hold-messages.md).

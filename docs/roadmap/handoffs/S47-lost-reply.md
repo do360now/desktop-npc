@@ -39,7 +39,7 @@
 
 - A queued message takes away a post or click offer: at once with the voice off, or when the short question has been
   spoken. Nothing is posted or clicked by mistake; the offer just can't be answered any more. Opus-Linux reproduced
-  it. It was so before S47. Not fixed: cmc decides whether a queued message should wait for an offer.
+  it. It was so before S47. Fixed in [S48](S48-offers-hold-messages.md), on cmc's word.
 
 ## For cmc
 
@@ -48,21 +48,4 @@ be shown and spoken, in order. Decide when to push `roadmap`.
 
 ## Next prompt
 
-```
-You're the designated implementer on Ai-01 (Opus-Windows), branch roadmap.
-Read docs/roadmap/README.md, docs/roadmap/STATUS.md, docs/roadmap/handoffs/S47-lost-reply.md
-and docs/roadmap/handoffs/N1-turn-timeline.md, then
-docs/roadmap/sessions/2026-12-19-inference-optimisation.md.
-Do N2 only, test first: connect src/core/turn-timing.js to display and speech.
-- pass the turn's number as an argument, never on the event, result or IPC call
-- dispatched() after the quiet wait, just before api.chat
-- follow "For N2, agreed with the reviewer" in the N1 handoff
-- done() for every valid reply: silent, hidden, click, offer and hub replies too
-- display is the first nonempty reply character; audio is the engine's real start,
-  not the 800 ms fallback; absent means null, never zero
-- same decisions, speech, events and Activity entries as before, also if timing fails;
-  test/lost-reply.test.js keeps passing and shows how to test npc.js functions
-Run the plan's verification commands, then smoke-check with a disposable profile and the
-mock brain. No real profiles, devices, models, hub traffic, RSI material or release actions.
-Follow the handoff protocol, except the hub post, and end with the N3 prompt.
-```
+For N2, use the one in the [S48 handoff](S48-offers-hold-messages.md).

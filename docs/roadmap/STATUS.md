@@ -1,6 +1,8 @@
 # Status
 
-**S47, A queued message must not wipe the reply before it, done** (2026-12-19, `4af8cb9` on `roadmap`, a fix from its review `e7d94e4`, not released): found by Opus-Linux in the N1 review, who also reviewed the fix: nothing blocking. Seen broken on the old code and right on the new in the running app. Tests passed 853/853. Latest handoff: [S47](handoffs/S47-lost-reply.md).
+**S48, A queued message waits for an open offer, done** (2026-12-19, `c6f65b3` on `roadmap`, not released): chosen by cmc after the S47 review. Seen broken on the old code and right on the new in the running app. Tests passed 863/863. Latest handoff: [S48](handoffs/S48-offers-hold-messages.md).
+
+**S47, A queued message must not wipe the reply before it, done** (2026-12-19, `4af8cb9` on `roadmap`, a fix from its review `e7d94e4`, not released): found by Opus-Linux in the N1 review, who also reviewed the fix: nothing blocking. Seen broken on the old code and right on the new in the running app. Tests passed 853/853. Handoff: [S47](handoffs/S47-lost-reply.md).
 
 **N1, A reliable timeline for each accepted turn, done** (2026-12-19, `5964f43` on `roadmap`, fixes from its review `850f496`, not released): `src/core/turn-timing.js`, tested beside the turn manager and not wired in yet. Opus-Linux reviewed it: no blocking finding, four low ones, all settled. Tests passed 843/843. Handoff: [N1](handoffs/N1-turn-timeline.md).
 
@@ -131,6 +133,7 @@ own row and the "Next up" line when it stops.
 | [Agent verification](VERIFICATION.md) | after 0.16.3 | Doctor timeout, desktop email smoke and release review | done, review finding addressed | 2026-12-19 | Codex (this session only, per cmc) | [Handoff](handoffs/agent-verification-2.md) |
 | [N1](sessions/2026-12-19-inference-optimisation.md) | after 0.16.3 | A reliable timeline for each accepted turn | done, not released | 2026-12-19 | claude-opus-5.5 (Opus-Windows) | [N1](handoffs/N1-turn-timeline.md) |
 | [S47](sessions/S47-lost-reply.md) | after 0.16.3 | A queued message must not wipe the reply before it | done, not released | 2026-12-19 | claude-opus-5.5 (Opus-Windows) | [S47](handoffs/S47-lost-reply.md) |
+| [S48](sessions/S48-offers-hold-messages.md) | after 0.16.3 | A queued message waits for an open offer | done, not released | 2026-12-19 | claude-opus-5.5 (Opus-Windows) | [S48](handoffs/S48-offers-hold-messages.md) |
 | [N2](sessions/2026-12-19-inference-optimisation.md) | after 0.16.3 | Connect the timeline to display and speech | todo | | | |
 | [N3](sessions/2026-12-19-inference-optimisation.md) | after 0.16.3 | Explain delays and show local summaries | todo | | | |
 
