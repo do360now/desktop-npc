@@ -5,9 +5,7 @@ const path = require('node:path');
 const { spawn } = require('node:child_process');
 const { once } = require('node:events');
 
-const secret = 'ai01-smoke-password';
-const login = 'ai01-smoke-login';
-const sensitive = (s) => /[\w.+%-]+@[\w.-]+\.[a-z]+/i.test(s) || s.includes(secret) || s.includes(login);
+const { draft, secret, login, sensitive, sensitiveDiagnostic } = require('./smoke-email-fixture.cjs');
 
 async function run() {
   if (process.platform === 'linux' && !process.env.DISPLAY && !process.env.WAYLAND_DISPLAY) {
@@ -31,7 +29,7 @@ async function run() {
         throw new Error('unexpected draft');
       }
       drafts++;
-      return JSON.stringify({ subject: 'Build ' + drafts, body: 'Hello Ann,\nThe build is ready.' });
+      return JSON.stringify(draft(drafts));
     } });
 
     // No inherited keys, proxy settings, Node hooks, real home or app profile.
@@ -59,7 +57,7 @@ async function run() {
       process.off('SIGINT', stop);
       process.off('SIGTERM', stop);
     }
-    if (leaked || Object.values(diagnostics).some(sensitive)) throw new Error('Privacy check failed. Output withheld.');
+    if (leaked || Object.values(diagnostics).some(sensitiveDiagnostic)) throw new Error('Privacy check failed. Output withheld.');
     // The strict bus must report each outcome, with no draft or recipient fields.
     const outcomes = diagnostics.stdout.split(/\r?\n/).filter((line) => line.startsWith('[bus] email '));
     const stages = diagnostics.stdout.match(/^SMOKE [a-z -]+$/gm) || [];

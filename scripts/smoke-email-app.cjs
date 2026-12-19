@@ -6,6 +6,7 @@ const path = require('node:path');
 const { setTimeout: sleep } = require('node:timers/promises');
 const Mail = require('../src/mail.js');
 const { NO } = require('../src/core/drafts.js');
+const { draft: expectedDraft } = require('./smoke-email-fixture.cjs');
 
 const profile = process.env.AI01_PROFILE;
 const baseUrl = process.env.AI01_MOCK;
@@ -111,7 +112,8 @@ async function exercise() {
       const field = document.getElementById('card-' + id);
       return field.checkVisibility() && field.textContent;
     })`);
-    assert.deepEqual(shown, ['Ann', '<' + address + '>', 'Build ' + number, 'Hello Ann,\nThe build is ready.\n\n— Ai-01']);
+    const expected = expectedDraft(number);
+    assert.deepEqual(shown, ['Ann', '<' + address + '>', expected.subject, expected.body + '\n\n— Ai-01']);
     return { to: [{ name: shown[0], address: shown[1].slice(1, -1) }], subject: shown[2], text: shown[3] };
   }
   const click = (id) => ui(`document.getElementById('${id}').click()`);

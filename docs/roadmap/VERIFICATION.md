@@ -7,6 +7,7 @@ skipped. A cancelled test or nonzero exit needs investigation even if zero tests
 ```sh
 node --version
 node --test test/doctor.test.js
+node --test test/smoke-email.test.js
 npm test
 ```
 
@@ -31,6 +32,11 @@ is required. The runner closes the app and mock and removes its own profile.
 
 Keep only the exit status and sanitized summary. The check inspects the rendered
 fields, four redacted requests, email outcome events and process and renderer logs.
-It exercises the real preload and main handlers. Tray navigation uses callbacks,
+The mock may receive drafting instructions with addresses removed. Both checks
+reject addresses and fake credentials. The log check also rejects the synthetic
+subject and body markers, greeting and build announcement, even as separate lines.
+These checks cover the fixture text. They cannot detect arbitrary paraphrases.
+
+The desktop check exercises the real preload and main handlers. Tray navigation uses callbacks,
 and device permissions, live mail, native key storage and packaged builds remain
 separate checks. Do not enable them for this run.
