@@ -22,7 +22,7 @@ function createVault({
   file, storage, fs, empty, encode = (v) => v, decode = (t) => t, log = () => {},
   unreadable = 'The saved secrets could not be read, so nothing was changed.',
   pid = process.pid, running = isRunning, waitMs = 5000, sleep = (ms) => new Promise((r) => setTimeout(r, ms)),
-  later = (job) => { setTimeout(job, 250).unref(); },
+  later = (job, ms) => { setTimeout(job, ms).unref(); },
 }) {
   let value = empty;
   let available = false;
@@ -50,48 +50,79 @@ function createVault({
   // A name is never used twice, so clearing what a stopped process left can't hit a new claim,
   // and a name Windows still refuses, because a scanner has the deleted file open, is not
   // needed again (S45).
+  // A claim that is let go but can't be deleted yet gets a marker beside it, so that another
+  // process doesn't wait for it (S46). The marker only ever goes after its claim.
+  const inFolder = (name) => path.join(path.dirname(file()), name);
+  const CLAIM = () => `${path.basename(file())}.lock-`;
+  const FREE = () => `${path.basename(file())}.free-`;
+  const marker = (claim) => FREE() + claim.slice(CLAIM().length);
+  // Not rmSync: when Windows refuses, that one holds up the whole app for about 100 ms.
+  const drop = (name) => {
+    try { fs.unlinkSync(inFolder(name)); } catch (error) { if (error.code !== 'ENOENT') throw error; }
+  };
+
   function othersClaim(mine) {
-    const prefix = `${path.basename(file())}.lock-`;
+    const names = new Set(fs.readdirSync(path.dirname(file())));
     let held = false;
-    for (const name of fs.readdirSync(path.dirname(file()))) {
-      if (!name.startsWith(prefix) || name === mine) continue;
-      const owner = Number.parseInt(name.slice(prefix.length), 10);
-      if (!owner) continue;
-      if (owner === pid ? claims.has(name) : running(owner)) held = true;
-      else try { fs.rmSync(path.join(path.dirname(file()), name), { force: true }); } catch { /* it counts for nothing anyway */ }
+    for (const name of names) {
+      if (name.startsWith(CLAIM()) && name !== mine) {
+        const owner = Number.parseInt(name.slice(CLAIM().length), 10);
+        if (!owner) continue;
+        if (owner === pid ? claims.has(name) : running(owner) && !names.has(marker(name))) held = true;
+        else try { drop(name); } catch { /* it counts for nothing anyway */ }
+      } else if (name.startsWith(FREE()) && !names.has(CLAIM() + name.slice(FREE().length))) {
+        try { drop(name); } catch { /* the same */ }
+      }
     }
     return held;
   }
 
-  // In this process a claim counts for nothing once it is let go. Another process waits for
-  // its file to go, so one that can't be deleted yet is tried again until it is (S45).
-  function remove(claim) {
-    try { fs.rmSync(claim, { force: true }); } catch { later(() => remove(claim)); }
+  // What couldn't be deleted is tried again until it is gone: one timer for all of it, which
+  // slows down to once every 10 s.
+  const litter = new Set();
+  let pause = 250;
+  let waiting = false;
+  function sweep() {
+    for (const claim of litter) {
+      try { drop(claim); drop(marker(claim)); litter.delete(claim); } catch { /* next time */ }
+    }
+    if (!litter.size || waiting) return;
+    waiting = true;
+    later(() => { waiting = false; pause = Math.min(pause * 2, 10000); sweep(); }, pause);
+  }
+
+  function letGo(claim) {
+    claims.delete(claim);
+    try { drop(claim); } catch {
+      try { fs.writeFileSync(inFolder(marker(claim)), ''); } catch { /* the others wait until it is deleted */ }
+      litter.add(claim);
+      pause = 250;
+      sweep();
+    }
   }
 
   async function locked(job) {
-    let name;
-    const letGo = () => {
-      claims.delete(name);
-      remove(path.join(path.dirname(file()), name));
-    };
+    let claim;
     for (let waited = 0; ;) {
-      name = `${path.basename(file())}.lock-${pid}-${crypto.randomBytes(8).toString('hex')}`;
-      claims.add(name);
-      try {
-        fs.writeFileSync(path.join(path.dirname(file()), name), '');
-        if (!othersClaim(name)) break;
-      } catch (error) {
-        letGo();
-        throw error;
+      // Look first (S46): while another process has the lock, waiting for it makes no files.
+      if (!othersClaim()) {
+        claim = `${CLAIM()}${pid}-${crypto.randomBytes(8).toString('hex')}`;
+        claims.add(claim);
+        try {
+          fs.writeFileSync(inFolder(claim), '');
+          if (!othersClaim(claim)) break;
+        } catch (error) {
+          letGo(claim);
+          throw error;
+        }
+        letGo(claim);
       }
-      letGo();
       if (waited >= waitMs) throw new Error('Another Ai-01 is using the saved secrets. Try again.');
-      const pause = 10 + Math.floor(Math.random() * 40); // not in step with the other one
-      waited += pause;
-      await sleep(pause);
+      const ms = 10 + Math.floor(Math.random() * 40); // not in step with the other one
+      waited += ms;
+      await sleep(ms);
     }
-    try { return await job(); } finally { letGo(); }
+    try { return await job(); } finally { letGo(claim); }
   }
 
   // Replaced in one step: a reader sees the old file or the new one, never half of it.

@@ -4,6 +4,21 @@
 // reminders the same way.
 const fs = require('fs');
 
+// Throws when it can't be written; the old file is then still whole, except when the swap was
+// refused too (Windows, while another program has it open) and writing in place fails (S46).
+function writeJson(file, value, disk = fs) {
+  const tmp = `${file}.tmp`;
+  const text = JSON.stringify(value, null, 2);
+  try {
+    disk.writeFileSync(tmp, text);
+    try { disk.renameSync(tmp, file); return; } catch { disk.writeFileSync(file, text); }
+  } catch (error) {
+    try { disk.rmSync(tmp, { force: true }); } catch { /* the next save writes over it */ }
+    throw error;
+  }
+  try { disk.rmSync(tmp, { force: true }); } catch { /* the same */ }
+}
+
 function jsonStore(file, fallback) {
   const copy = () => JSON.parse(JSON.stringify(fallback));
   return {
@@ -18,10 +33,8 @@ function jsonStore(file, fallback) {
       }
     },
     save(value) {
-      const tmp = `${file}.tmp`;
       try {
-        fs.writeFileSync(tmp, JSON.stringify(value, null, 2));
-        fs.renameSync(tmp, file);
+        writeJson(file, value);
         return true;
       } catch (error) {
         console.error('[store]', file, error.message);
@@ -31,4 +44,4 @@ function jsonStore(file, fallback) {
   };
 }
 
-module.exports = { jsonStore };
+module.exports = { jsonStore, writeJson };

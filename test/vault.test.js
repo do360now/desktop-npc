@@ -33,6 +33,7 @@ function setup(over = {}) {
     readdirSync: () => [...files.keys()],
     renameSync: (from, to) => { files.set(to, files.get(from)); files.delete(from); w.writes++; },
     rmSync: (f) => { files.delete(f); },
+    unlinkSync: (f) => (files.has(f) ? fs.rmSync(f) : fail('ENOENT')),
   };
   w.fs = fs;
   w.vault = createVault({
@@ -254,9 +255,8 @@ test('a retry for the lock uses a new name: Windows may still refuse the old one
   const w = setup();
   const used = new Set();
   const { writeFileSync } = w.fs;
-  w.fs.writeFileSync = (f, b) => { if (isClaim(f)) { if (used.has(f)) refuse('EPERM'); used.add(f); } writeFileSync(f, b); };
-  w.files.set('x.lock-2-aa', '');
-  w.onSleep = () => { if (w.slept === 2) w.files.delete('x.lock-2-aa'); };
+  w.fs.writeFileSync = (f, b) => { if (isClaim(f)) { if (used.has(f)) refuse('EPERM'); used.add(f); if (used.size < 3) w.files.set('x.lock-2-aa', ''); } writeFileSync(f, b); };
+  w.onSleep = () => w.files.delete('x.lock-2-aa'); // another process claims at the same moment, twice
   await w.vault.update(put('a', '1'));
   assert.equal(w.disk, 'enc:{"a":"1"}');
   assert.equal(used.size, 3);
@@ -306,4 +306,58 @@ test('deleting the file is tried again while another program has it open (S45)',
   await w.vault.replace(null);
   assert.equal(w.disk, null);
   assert.deepEqual(w.vault.value(), {});
+});
+
+// ---- S46: what the review of S45 left ----
+test('another process does not wait for a lock that is let go but cannot be deleted (S46)', async () => {
+  const w = setup({ later: () => {} });
+  const { rmSync } = w.fs;
+  w.fs.rmSync = (f) => { if (f.startsWith('x.lock-1-')) refuse('EPERM'); rmSync(f); };
+  await w.vault.update(put('a', '1'));
+  assert.ok([...w.files.keys()].some(isClaim));
+  const other = setup({ pid: 2, running: () => true, waitMs: 100 }); // the doctor, on the same disk
+  for (const name of ['readFileSync', 'writeFileSync', 'readdirSync', 'renameSync', 'rmSync', 'unlinkSync']) other.fs[name] = w.fs[name];
+  await other.vault.update(put('b', '2'));
+  assert.equal(w.disk, 'enc:{"a":"1","b":"2"}');
+  assert.equal(other.slept, undefined);
+});
+
+test('a claim in use holds, whatever markers of other claims say (S46)', async () => {
+  const w = setup({ waitMs: 100 });
+  w.files.set('x.lock-2-aa', '');
+  w.files.set('x.free-2-bb', ''); // its claim is gone: cleared
+  await assert.rejects(w.vault.update(put('a', '1')), /Another Ai-01/);
+  assert.deepEqual([...w.files.keys()], ['x.lock-2-aa']);
+  w.files.set('x.free-2-aa', '');
+  await w.vault.update(put('a', '1'));
+  await w.vault.update(put('a', '2'));
+  assert.deepEqual([...w.files.keys()], ['x']);
+});
+
+test('a save that waits in vain leaves no files and no timers (S46)', async () => {
+  const jobs = [];
+  const w = setup({ waitMs: 500, later: (job) => jobs.push(job) });
+  const { rmSync } = w.fs;
+  w.fs.rmSync = (f) => { if (isClaim(f)) refuse('EPERM'); rmSync(f); };
+  w.files.set('x.lock-2-aa', '');
+  await assert.rejects(w.vault.update(put('a', '1')), /Another Ai-01/);
+  assert.deepEqual([...w.files.keys()], ['x.lock-2-aa']);
+  assert.equal(jobs.length, 0);
+});
+
+test('all that cannot be deleted shares one timer, which slows down (S46)', async () => {
+  const jobs = [];
+  const waits = [];
+  const w = setup({ later: (job, ms) => { jobs.push(job); waits.push(ms); } });
+  const { rmSync } = w.fs;
+  let open = true;
+  w.fs.rmSync = (f) => { if (isClaim(f) && open) refuse('EACCES'); rmSync(f); };
+  for (const id of ['a', 'b', 'c']) await w.vault.update(put(id, '1'));
+  assert.equal(jobs.length, 1);
+  for (let i = 0; i < 9; i++) jobs.shift()();
+  assert.deepEqual(waits, [250, 500, 1000, 2000, 4000, 8000, 10000, 10000, 10000, 10000]);
+  open = false;
+  jobs.shift()();
+  assert.equal(jobs.length, 0);
+  assert.deepEqual([...w.files.keys()], ['x']);
 });

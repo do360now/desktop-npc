@@ -16,7 +16,7 @@ const AwayList = require('./core/awaylist.js');
 const Bus = require('./core/bus.js');
 const Memory = require('./core/memory.js');
 const Transcript = require('./core/transcript.js');
-const { jsonStore } = require('./store.js');
+const { jsonStore, writeJson } = require('./store.js');
 const { createReminders } = require('./reminders.js');
 const Voices = require('./core/voices.js');
 const Wake = require('./core/wake.js');
@@ -139,7 +139,7 @@ function applyLanguage() {
   brain.setLanguage(Voices.languageLine(voiceCfg.lang || systemLang()));
 }
 
-const writeVoiceCfg = (cfg) => fs.writeFileSync(voiceFile(), JSON.stringify(cfg, null, 2));
+const writeVoiceCfg = (cfg) => writeJson(voiceFile(), cfg);
 function saveVoiceCfg(form) {
   voiceCfg = Voices.normalize(form);
   writeVoiceCfg(voiceCfg);
@@ -228,7 +228,7 @@ function warmUpBrains() {
 
 // Writing brain.json also ends the first run (see firstRunCheck).
 function saveBrainCfg(cfg = brainCfg) {
-  fs.writeFileSync(brainFile(), JSON.stringify(cfg, null, 2));
+  writeJson(brainFile(), cfg);
 }
 
 const brainCfgWith = (id, change) => ({ ...brainCfg, active: id, providers: change ? { ...brainCfg.providers, [id]: { ...brainCfg.providers[id], ...change } } : brainCfg.providers });
