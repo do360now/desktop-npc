@@ -17,6 +17,8 @@ function idToken(claims, { key = privateKey, alg = 'RS256' } = {}) {
   return `${text}.${crypto.sign('RSA-SHA256', Buffer.from(text), key).toString('base64url')}`;
 }
 const json = (o, status = 200) => new Response(JSON.stringify(o), { status });
+// What main.js does when the account changed before a save.
+const check = (only, stored) => { if (only && !only(stored)) throw Object.assign(new Error('changed'), { code: 'changed' }); };
 const realFetch = globalThis.fetch;
 test.afterEach(() => { globalThis.fetch = realFetch; });
 
@@ -47,7 +49,8 @@ function setup(stored = null, over = {}) {
   };
   world.account = createChatGPT({
     load: () => (world.stored ? structuredClone(world.stored) : null),
-    save: (a) => { world.stored = structuredClone(a); },
+    save: (a, only) => { check(only, world.stored); world.stored = structuredClone(a); },
+    canSave: over.canSave,
     open: over.open || open, fetch, now: () => world.time, waitMs: over.waitMs || 3000,
   });
   return world;
@@ -180,8 +183,8 @@ test('sign out during a renewal revokes the token that renewal brought', async (
   let go;
   const w = setup(signedIn({ expiresAt: 0 }), { token: () => new Promise((r) => { go = () => r(null); }) });
   const asked = w.account.token().catch((e) => e.code);
+  while (!go) await new Promise((r) => setImmediate(r)); // the renewal is under way
   const out = w.account.signOut();
-  await new Promise((r) => setImmediate(r));
   go();
   assert.deepEqual(await out, { revoked: true });
   await asked;
@@ -311,4 +314,138 @@ test('the Claude login the SDK would find: named, never shown', async () => {
   assert.equal(await ClaudeLogin.find({}, sdk(oauth, null)), '');
   assert.equal(await ClaudeLogin.find({}, sdk({ authentication: { type: 'oidc_federation' } })), 'federation');
   assert.equal(await ClaudeLogin.find({}, { loadConfig: async () => { throw new Error('broken'); } }), '');
+});
+
+// S41: the account is kept in memory and the file is read again, and saved, asynchronously.
+function shared(file, answer) {
+  const soon = () => new Promise((r) => setImmediate(r));
+  const w = { file, memory: structuredClone(file), posts: 0, urls: [] };
+  w.account = createChatGPT({
+    load: () => w.memory,
+    reload: async () => { await soon(); w.memory = structuredClone(w.file); return w.memory; },
+    save: async (a, only) => { await soon(); check(only, w.file); w.file = structuredClone(a); w.memory = a; },
+    open: async () => {},
+    fetch: async (url) => { w.posts++; w.urls.push(url); return answer(w, url); },
+  });
+  return w;
+}
+
+test('a token the doctor renewed in the file is used, not the one in memory', async () => {
+  const w = shared(signedIn(), () => json({}));
+  w.file = signedIn({ access: 'ACCESS-D', refresh: 'REFRESH-D' });
+  assert.equal(await w.account.token({ refused: 'ACCESS-0' }), 'ACCESS-D');
+  assert.equal(w.posts, 0);
+});
+
+test('the doctor renewed first, while ours was being refused: its account stays', async () => {
+  const w = shared(signedIn({ expiresAt: Date.now() - 1000 }), (x) => {
+    x.file = signedIn({ access: 'ACCESS-D', refresh: 'REFRESH-D' });
+    return new Response(JSON.stringify({ error: 'invalid_grant' }), { status: 400 });
+  });
+  assert.equal(await w.account.token(), 'ACCESS-D');
+  assert.equal(w.file.refresh, 'REFRESH-D');
+});
+
+test('a sign-out during a renewal ends signed out, with the new token revoked', async () => {
+  const w = shared(signedIn({ expiresAt: Date.now() - 1000 }), () => json({ access_token: 'ACCESS-1', refresh_token: 'REFRESH-1', expires_in: 3600 }));
+  const asked = w.account.token().catch((e) => e.code);
+  while (!w.posts) await new Promise((r) => setImmediate(r)); // the renewal is under way
+  const out = await w.account.signOut();
+  assert.equal(await asked, 'signedout');
+  assert.equal(out.revoked, true);
+  assert.equal(w.file.refresh, undefined);
+  assert.equal(w.account.status().signedIn, false);
+});
+
+// ---- S43 ----
+test('a token asked for at any moment of a sign-out never brings the sign-in back', async () => {
+  for (let wait = 0; wait < 8; wait++) { // turns between the two, in either order
+    for (const tokenFirst of [true, false]) {
+      const w = shared(signedIn({ expiresAt: Date.now() - 1000 }), () => json({ access_token: 'ACCESS-1', refresh_token: 'REFRESH-1', expires_in: 3600 }));
+      const ask = () => w.account.token().catch((e) => e.code);
+      const pause = async () => { for (let i = 0; i < wait; i++) await new Promise((r) => setImmediate(r)); };
+      const first = tokenFirst ? ask() : w.account.signOut();
+      await pause();
+      const second = tokenFirst ? w.account.signOut() : ask();
+      const [a, b] = await Promise.all([first, second]);
+      const label = `${tokenFirst ? 'token' : 'sign-out'} first, ${wait} turns`;
+      assert.equal(w.file.refresh, undefined, label);
+      assert.equal(w.account.status().signedIn, false, label);
+      if (!tokenFirst) assert.equal(b, 'signedout', label);
+      assert.equal((tokenFirst ? b : a).revoked, true, label);
+    }
+  }
+});
+
+test('a token request from before a sign-out does not renew after it', async () => {
+  const held = []; // each read of the file waits here
+  let file = signedIn({ expiresAt: 0 });
+  let posts = 0;
+  const account = createChatGPT({
+    load: () => file, reload: () => new Promise((r) => held.push(() => r(structuredClone(file)))),
+    save: async (a, only) => { check(only, file); file = a; }, open: async () => {},
+    fetch: async (url) => { if (url === SignIn.TOKEN) posts++; return json({ access_token: 'A', refresh_token: 'R', expires_in: 3600 }); },
+  });
+  const asked = account.token().catch((e) => e.code);
+  const out = account.signOut();
+  const old = held[0];
+  const before = structuredClone(file);
+  held[1]();
+  await out;
+  const now = file;
+  file = before; // the request gets what was stored before the sign-out
+  old();
+  file = now;
+  assert.equal(await asked, 'signedout');
+  assert.equal(posts, 0);
+  assert.equal(file.refresh, undefined);
+});
+
+test('signed out by another process during a renewal: it stays so, and the new token is revoked', async () => {
+  const w = shared(signedIn({ expiresAt: 0 }), (x, url) => {
+    if (url === SignIn.TOKEN) x.file = { clientId: 'oaiapp_1', hostId: 'urn:uuid:h' };
+    return json({ access_token: 'ACCESS-1', refresh_token: 'REFRESH-1', expires_in: 3600 });
+  });
+  await assert.rejects(w.account.token(), { code: 'signedout' });
+  assert.equal(w.file.refresh, undefined);
+  assert.equal(w.urls.at(-1), SignIn.REVOKE);
+});
+
+test('cancel works while the saved secrets are still being read, and so does a storage that cannot keep it', async () => {
+  let opened = 0;
+  let read;
+  const account = createChatGPT({ load: () => null, reload: () => new Promise((r) => { read = () => r(null); }), save: () => {}, open: async () => { opened++; } });
+  const result = account.signIn();
+  assert.equal(account.status().waiting, true);
+  account.cancel();
+  read();
+  assert.deepEqual(await result, { ok: false, say: SignIn.SAY.cancelled });
+  assert.equal(opened, 0);
+  const w = setup(null, { canSave: () => false });
+  assert.deepEqual(await w.account.signIn(), { ok: false, say: SignIn.SAY.storage });
+  assert.equal(w.opened.length, 0);
+});
+
+// main.js has no test of its own: the window's command must reach signIn before any wait.
+test('the sign-in command starts the sign-in without waiting for anything first', () => {
+  const main = require('node:fs').readFileSync(require('node:path').join(__dirname, '../src/main.js'), 'utf8');
+  const handler = main.slice(main.indexOf("ipc.handle('chatgpt:sign-in'"));
+  assert.match(handler.slice(handler.indexOf('await')), /^await chatgpt\.signIn\(/);
+});
+
+test('renewed by the doctor while a sign-out waits to write: the new token is the one revoked (S44)', async () => {
+  let file = signedIn();
+  const revoked = [];
+  const account = createChatGPT({
+    load: () => file, open: async () => {},
+    save: async (a, only) => {
+      if (file.refresh === 'REFRESH-0') file = signedIn({ access: 'ACCESS-D', refresh: 'REFRESH-D' }); // while it waits
+      check(only, file);
+      file = a;
+    },
+    fetch: async (url, init) => { if (url === SignIn.REVOKE) revoked.push(Object.fromEntries(init.body).token); return new Response('', { status: 200 }); },
+  });
+  assert.deepEqual(await account.signOut(), { revoked: true });
+  assert.deepEqual(revoked, ['REFRESH-D']);
+  assert.deepEqual(file, { clientId: 'oaiapp_1', hostId: 'urn:uuid:h' });
 });

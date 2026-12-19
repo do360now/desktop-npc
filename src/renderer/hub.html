@@ -17,6 +17,7 @@
       color: #fdf6e3; background: #2b2140; border: 2px solid #4b5bd7; outline: none;
     }
     .row { display: flex; gap: 8px; align-items: center; margin-top: 12px; }
+    [hidden] { display: none !important; }
     button { font: inherit; font-size: 13px; font-weight: 600; padding: 5px 14px; color: #1b1326; background: #ffd24a; border: 0; cursor: pointer; }
     button.plain { color: #fdf6e3; background: #3a3358; }
     button:disabled { opacity: 0.5; cursor: default; }
@@ -42,6 +43,7 @@
 
   <label for="token">Token <small id="tokenNote"></small></label>
   <input id="token" type="password" spellcheck="false" autocomplete="off">
+  <div class="row" id="forgetRow" hidden><button class="plain" id="forget">Remove saved token</button></div>
 
   <label for="me">You are <small>your names or hub addresses, separated by commas, for mentions</small></label>
   <input id="me" type="text" spellcheck="false" autocomplete="off">

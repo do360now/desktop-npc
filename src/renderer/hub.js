@@ -42,17 +42,22 @@ function drawRooms() {
   $('count').textContent = `${watched} watched`;
 }
 
+function showSaved(s) {
+  hasToken = s.hasToken;
+  $('token').placeholder = hasToken ? '(saved; type to replace it)' : 'the HUB_TOKEN';
+  $('forgetRow').hidden = !hasToken;
+  $('state').textContent = `Now: ${s.state}${s.addr ? ` as ${s.addr}` : ''}`;
+}
+
 async function refresh() {
   const s = await api.hubGet();
   $('enabled').checked = s.enabled;
   $('url').value = s.url;
   $('me').value = s.me;
   $('handoffs').checked = s.handoffs;
-  hasToken = s.hasToken;
   $('token').value = '';
-  $('token').placeholder = hasToken ? '(saved; type to replace it)' : 'the HUB_TOKEN';
   $('tokenNote').textContent = 'kept encrypted with your API keys';
-  $('state').textContent = `Now: ${s.state}${s.addr ? ` as ${s.addr}` : ''}`;
+  showSaved(s);
   rooms = {};
   for (const [name, r] of Object.entries(s.rooms)) rooms[name] = { watch: true, mute: r.mute, everything: r.everything };
   drawRooms();
@@ -86,6 +91,14 @@ $('save').addEventListener('click', async () => {
   if (!form.enabled || Object.keys(watched).length) status(form.enabled ? 'Saved. Ai-01 is listening.' : 'Saved. The hub is off.');
   setTimeout(refresh, 1500); // the connection state, once it has tried
   refresh();
+});
+
+// Only the token goes: what is typed or ticked and not yet saved stays.
+$('forget').addEventListener('click', async () => {
+  const r = await api.hubForget();
+  if (!r.ok) return status(r.message, true);
+  showSaved(await api.hubGet());
+  status('Saved token removed. Ai-01 is not connected to the hub.');
 });
 
 $('filter').addEventListener('input', drawRooms);
