@@ -82,7 +82,13 @@ test('unknown event types are refused (a typo would go nowhere)', () => {
   assert.throws(() => bus.on('replies', () => {}), /unknown bus event/);
   assert.throws(() => bus.emit('inptu', {}), /unknown bus event/);
   assert.throws(() => bus.on('input', 'not a function'), TypeError);
-  assert.deepEqual(Bus.TYPES, ['input', 'reply', 'state', 'speech', 'reminder', 'hub', 'desk', 'screen', 'click']);
+  assert.deepEqual(Bus.TYPES, ['input', 'reply', 'state', 'speech', 'reminder', 'hub', 'desk', 'screen', 'click', 'email']);
+});
+
+test('the result of an approved email can be emitted even with no subscribers', () => {
+  const bus = quiet();
+  assert.equal(bus.emit('email', { ok: true, class: 'sent' }), 0);
+  assert.equal(bus.emit('email', { ok: false, class: 'auth' }), 0);
 });
 
 test('onChange emits a snapshot only when a field changed', () => {
