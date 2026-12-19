@@ -4,19 +4,25 @@
 // reminders the same way.
 const fs = require('fs');
 
-// Throws when it can't be written; the old file is then still whole, except when the swap was
-// refused too (Windows, while another program has it open) and writing in place fails (S46).
+const HELD = new Set(['EPERM', 'EACCES', 'EBUSY']); // Windows: another program has it open
+
+// For the settings a person has just saved: throws when they can't be written. When only
+// another program is in the way, the file is written in place; on any other error, such as a
+// full disk, the old file stays whole (S46). If writing in place fails, the .tmp is kept: it
+// may be the only whole copy.
 function writeJson(file, value, disk = fs) {
   const tmp = `${file}.tmp`;
   const text = JSON.stringify(value, null, 2);
+  const clear = () => { try { disk.rmSync(tmp, { force: true }); } catch { /* the next save writes over it */ } };
   try {
     disk.writeFileSync(tmp, text);
-    try { disk.renameSync(tmp, file); return; } catch { disk.writeFileSync(file, text); }
+    disk.renameSync(tmp, file);
+    return;
   } catch (error) {
-    try { disk.rmSync(tmp, { force: true }); } catch { /* the next save writes over it */ }
-    throw error;
+    if (!HELD.has(error.code)) { clear(); throw error; }
   }
-  try { disk.rmSync(tmp, { force: true }); } catch { /* the same */ }
+  disk.writeFileSync(file, text);
+  clear();
 }
 
 function jsonStore(file, fallback) {
@@ -33,8 +39,10 @@ function jsonStore(file, fallback) {
       }
     },
     save(value) {
+      const tmp = `${file}.tmp`;
       try {
-        writeJson(file, value);
+        fs.writeFileSync(tmp, JSON.stringify(value, null, 2));
+        fs.renameSync(tmp, file); // never in place: what is in here can't be typed again
         return true;
       } catch (error) {
         console.error('[store]', file, error.message);
