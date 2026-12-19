@@ -19,8 +19,9 @@ function sameServer(saved, next) {
 }
 
 // Must the secret be typed again? hasSaved: one is stored; typed: the form brings its own
-// (or clears the stored one).
-const mustAsk = ({ saved, next, hasSaved, typed }) => Boolean(hasSaved) && !typed && !sameServer(saved, next);
+// (or clears the stored one). known: false when what is stored couldn't be read (S43): there
+// may be a secret, and it would go to the new server once it can be read again.
+const mustAsk = ({ saved, next, hasSaved, known = true, typed }) => Boolean(hasSaved || !known) && !typed && !sameServer(saved, next);
 
 const say = (what, orRemove = false) => `This is a different server from the one your ${what} was saved for. Type the ${what} again${orRemove ? ', or remove the saved one first' : ''}.`;
 

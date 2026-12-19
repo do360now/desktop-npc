@@ -258,8 +258,9 @@ $('kRemove').addEventListener('click', async () => { engineStatus = await api.vo
 $('apiTest').addEventListener('click', () => previewRemote({ ...form(), engine: 'speech-api' }, true));
 // Only the key goes: what is typed and not yet saved stays as typed.
 $('keyForget').addEventListener('click', async () => {
-  await api.voiceSave({ ...(await api.voiceGet()).cfg, apiKey: '' });
+  const saved = await api.voiceSave({ ...(await api.voiceGet()).cfg, apiKey: '' });
   await refreshStatus();
+  if (saved.refused) return status(saved.refused, true);
   status('Saved key removed.');
 });
 api.on('voice-progress', (k) => { engineStatus.kokoro = k; showEngine(); });

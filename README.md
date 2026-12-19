@@ -295,7 +295,7 @@ is worse than none.
 - API keys, the ChatGPT sign-in and the hub token are stored encrypted for your user account on your computer.
 - A saved key, hub token or mail password goes only to the server it was saved for. If you change the address to another server, Ai-01 asks you to type it again.
 - **Remove saved token** in Hub settings deletes the hub token and disconnects.
-- If the file with your keys (`keys.bin`) can't be read, Ai-01 copies it to `keys.bin.unreadable-<time>` in the same folder before it saves a new key. The mail password's file (`mail.bin`) is treated the same way.
+- If the file with your keys (`keys.bin`) can't be read, Ai-01 changes nothing in it, and keeps the server addresses as they are, until it can be read again. If that lasts, move `keys.bin` out of Ai-01's settings folder and enter your keys again.
 - Signed in with ChatGPT, OpenAI is a cloud provider like any other: your conversation goes
   to `api.openai.com`. Ai-01 also contacts `auth.openai.com` to sign in, to renew the
   sign-in about once an hour while it is used, and to sign out. During a sign-in it listens

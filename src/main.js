@@ -149,7 +149,9 @@ function saveVoiceCfg(form) {
 
 // API keys, one per provider, encrypted by the system (Windows: DPAPI) via safeStorage.
 const vaultLog = (what) => (line) => console.warn(`[${what}] ${line}`);
+const KEYS_UNREAD = "I can't read your saved keys right now, so I changed nothing. Restart Ai-01 and try again. If it keeps happening, move keys.bin out of Ai-01's settings folder and enter your keys again.";
 const keyVault = createVault({
+  unreadable: KEYS_UNREAD,
   file: keyFile, storage: safeStorage, fs, empty: Object.freeze({}), log: vaultLog('keys'),
   encode: JSON.stringify,
   decode: (text) => {
@@ -160,11 +162,18 @@ const keyVault = createVault({
 });
 const loadKeys = () => keyVault.value(); // read only: change them with saveKey
 
-const saveKey = (id, key) => keyVault.update((saved) => {
+// only(what is stored now), when given: false saves nothing and throws with the code 'changed'.
+const saveKey = (id, key, only) => keyVault.update((saved) => {
+  if (only && !only(saved[id])) throw Object.assign(new Error('It changed in the meantime.'), { code: 'changed' });
   const keys = { ...saved };
   if (key) keys[id] = key; else delete keys[id];
   return keys;
 });
+
+// S40, S43: before an address changes. Keys that couldn't be read get another try; while they
+// stay unreadable there may be one saved, so the address stays.
+const readKeys = async () => { if (!keyVault.known()) await keyVault.refresh(); };
+const askAgain = (what, orRemove) => (keyVault.known() ? KeyHome.say(what, orRemove) : KEYS_UNREAD);
 
 // Both files are read before anything asks for a secret. Never throws.
 const loadSecrets = () => Promise.all([keyVault.refresh(), mailVault.refresh()]);
@@ -183,7 +192,8 @@ const oneSave = (handler) => (...args) => {
 const chatgpt = createChatGPT({
   load: () => loadKeys().chatgpt || null,
   reload: async () => { await keyVault.refresh(); return loadKeys().chatgpt || null; },
-  save: (account) => saveKey('chatgpt', account),
+  save: (account, only) => saveKey('chatgpt', account, only),
+  canSave: () => keyVault.available() && keyVault.known(),
   open: (url) => shell.openExternal(url),
 });
 // The provider's name in menus and windows, saying when it runs on the ChatGPT plan.
@@ -1263,14 +1273,17 @@ ipc.handle('memory:enable', (_e, on) => setMemoryEnabled(on));
 
 // ---- Voice settings window ----
 // S40: the saved speech key stays with the server it was saved for.
-const speechKeyMoved = (next, typed) => KeyHome.mustAsk({ saved: voiceCfg.api.baseUrl, next, hasSaved: loadKeys()['speech-api'], typed });
+const speechKeyMoved = (next, typed) => KeyHome.mustAsk({ saved: voiceCfg.api.baseUrl, next, hasSaved: loadKeys()['speech-api'], known: keyVault.known(), typed });
 ipc.handle('voice:get', () => ({ cfg: voiceCfg, defaults: Voices.DEFAULTS, systemLang: systemLang() }));
 ipc.handle('voice:recognizers', () => installedRecognizers());
 ipc.handle('voice:save', oneSave(async (_e, form) => {
   const next = Voices.normalize(form).api.baseUrl;
-  if (next && speechKeyMoved(next, form?.apiKey !== undefined)) return { refused: KeyHome.say('key', true) };
+  await readKeys();
+  if (next && speechKeyMoved(next, form?.apiKey !== undefined)) return { refused: askAgain('key', true) };
   // The speech-service key goes to safeStorage, never into voice.json.
-  if (form && form.apiKey !== undefined) await saveKey('speech-api', String(form.apiKey).trim());
+  if (form && form.apiKey !== undefined) {
+    try { await saveKey('speech-api', String(form.apiKey).trim()); } catch (error) { return { refused: error.message }; }
+  }
   const heardIn = listenLang();
   // Sound effects on/off belongs to the tray; the window never changes it.
   const saved = saveVoiceCfg({ ...form, sfx: voiceCfg.sfx });
@@ -1300,7 +1313,7 @@ const toVoiceWin = (channel, arg) => { if (voiceWin && !voiceWin.isDestroyed()) 
 async function synthesize(text, cfg, signal) {
   const c = Voices.normalize(cfg || voiceCfg);
   if (c.engine === 'kokoro') return getKokoro().synth(text, c.kokoroVoice, c.rate, signal);
-  if (c.engine === 'speech-api' && c.api.baseUrl && speechKeyMoved(c.api.baseUrl, Boolean(cfg && cfg.apiKey))) throw new Error(KeyHome.say('key', true));
+  if (c.engine === 'speech-api' && c.api.baseUrl && speechKeyMoved(c.api.baseUrl, Boolean(cfg && cfg.apiKey))) throw new Error(askAgain('key', true));
   if (c.engine === 'speech-api') return SpeechApi.synth(text, c.api, (cfg && cfg.apiKey) || loadKeys()['speech-api'], c.rate, signal);
   throw new Error('the system voice speaks in the overlay');
 }
@@ -1351,8 +1364,7 @@ ipc.handle('brain:get', async () => {
 const fromSettingsWin = (e) => Boolean(settingsWin) && e.sender === settingsWin.webContents;
 ipc.handle('chatgpt:sign-in', async (e, form) => {
   if (!fromSettingsWin(e)) return { ok: false, say: '' };
-  await keyVault.refresh();
-  if (!keyVault.available()) return { ok: false, say: "The sign-in can't be stored encrypted on this computer." };
+  // straight to signIn, which reads the storage itself: from here on Cancel can end it (S43)
   const result = await chatgpt.signIn({ another: Boolean(form?.another) });
   if (result.ok) send('retry'); // it may be what the brain was missing
   return result;
@@ -1412,25 +1424,28 @@ const fromForm = (form) => runtime(form.id, {
 
 // S40: the saved key stays with the server it was saved for. rt: fromForm(form); on the
 // ChatGPT plan it carries no key and its address is fixed.
-const brainKeyMoved = (rt, typed) => KeyHome.mustAsk({ saved: providerCfg(rt.id).baseUrl, next: rt.baseUrl, hasSaved: rt.apiKey, typed });
+const brainKeyMoved = (rt, typed) => KeyHome.mustAsk({ saved: providerCfg(rt.id).baseUrl, next: rt.baseUrl, hasSaved: rt.apiKey, known: ['ollama', 'chatgpt'].includes(rt.kind) || keyVault.known(), typed });
 
 // The model names, or { refused } when the key must be typed again.
-ipc.handle('brain:models', (_e, form) => {
+ipc.handle('brain:models', async (_e, form) => {
+  await readKeys();
   const rt = fromForm(form);
-  return brainKeyMoved(rt, Boolean(form.key)) ? { refused: KeyHome.say('key', true) } : brain.listModels(rt);
+  return brainKeyMoved(rt, Boolean(form.key)) ? { refused: askAgain('key', true) } : brain.listModels(rt);
 });
 
 ipc.handle('brain:test', async (_e, form) => {
+  await readKeys();
   const rt = fromForm(form);
-  if (brainKeyMoved(rt, Boolean(form.key))) return { ok: false, say: KeyHome.say('key', true), actions: [] };
+  if (brainKeyMoved(rt, Boolean(form.key))) return { ok: false, say: askAgain('key', true), actions: [] };
   const result = await brain.think({ kind: 'typed', text: 'Say hello in a few words and wave.' }, { x: 0.5, depth: 0 }, rt, false);
   return { ok: result.ok, say: result.say, actions: result.actions.map((a) => a.type) };
 });
 
 ipc.handle('brain:save', oneSave(async (_e, form) => {
   try {
+    await readKeys();
     const rt = fromForm(form);
-    if (!form.keyOnly && brainKeyMoved(rt, form.key !== undefined)) return { ok: false, message: KeyHome.say('key', true) };
+    if (!form.keyOnly && brainKeyMoved(rt, form.key !== undefined)) return { ok: false, message: askAgain('key', true) };
     if (form.key !== undefined) await saveKey(form.id, String(form.key).trim());
     if (form.keyOnly) {
       send('retry'); // a new key may be what the brain was missing
@@ -2479,6 +2494,8 @@ function canKeepMailPassword() {
   return Mail.passwordStorable({ available: mailVault.available(), backend, platform: process.platform });
 }
 const loadMailPassword = () => (canKeepMailPassword() ? mailVault.value() : '');
+// Also when it can't be read or used right now: it may be back later (S43).
+const mayHoldPassword = () => Boolean(mailVault.value()) || !mailVault.known();
 const mailReady = () => Mail.ready(mailCfg, Boolean(loadMailPassword()));
 function saveMail(next) {
   mailCfg = Mail.normalizeSettings(next);
@@ -2513,7 +2530,7 @@ function mailState() {
   const { host, port, mode, login, from, fromName } = mailCfg;
   return {
     settings: { host, port, mode, login, from, fromName },
-    hasPassword: Boolean(loadMailPassword()),
+    hasPassword: mayHoldPassword(),
     canKeepPassword: canKeepMailPassword(),
     ready: mailReady(),
     contacts: contactList.contacts.map(({ id, name, address }) => ({ id, name, address })),
@@ -2529,11 +2546,12 @@ ipc.handle('mail:save', oneSave(async (e, form) => {
   if (!['ssl', 'starttls'].includes(form.mode)) return { ok: false, why: 'Choose SSL/TLS or STARTTLS.' };
   const password = typeof form.password === 'string' ? form.password : '';
   // S40: the saved password stays with the mail server it was saved for.
-  if (next.host && next.host !== mailCfg.host && !password && !form.clearPassword && loadMailPassword()) return { ok: false, why: KeyHome.say('password', true) };
+  if (!mailVault.known()) await mailVault.refresh();
+  if (next.host && next.host !== mailCfg.host && !password && !form.clearPassword && mayHoldPassword()) return { ok: false, why: KeyHome.say('password', true) };
   if (password || form.clearPassword) {
     if (password && !canKeepMailPassword()) return { ok: false, why: Mail.SAY.noSafeStorage };
     try {
-      await mailVault.update(() => password || null); // null deletes the file
+      await mailVault.replace(password || null); // null deletes the file
     } catch {
       return { ok: false, why: "I couldn't save the password." };
     }
@@ -2790,11 +2808,12 @@ ipc.handle('hub:get', () => ({
 }));
 // S40: the saved token stays with the hub it was saved for. An address that is no hub
 // address is never connected to, so it may be saved (the hub is off then).
-const hubTokenMoved = (url, typed) => Boolean(Hub.wsUrl(url)) && KeyHome.mustAsk({ saved: Hub.wsUrl(hubCfg.url), next: Hub.wsUrl(url), hasSaved: loadKeys().hub, typed });
+const hubTokenMoved = (url, typed) => Boolean(Hub.wsUrl(url)) && KeyHome.mustAsk({ saved: Hub.wsUrl(hubCfg.url), next: Hub.wsUrl(url), hasSaved: loadKeys().hub, known: keyVault.known(), typed });
 // form: { url, token? } (no token: the saved one). The room list, for the picker.
-ipc.handle('hub:rooms', (_e, form) => {
+ipc.handle('hub:rooms', async (_e, form) => {
+  await readKeys();
   const url = String(form?.url || hubCfg.url);
-  if (hubTokenMoved(url, Boolean(form?.token))) return { ok: false, code: 'token', message: KeyHome.say('token') };
+  if (hubTokenMoved(url, Boolean(form?.token))) return { ok: false, code: 'token', message: askAgain('token') };
   return Hub.listRooms({ url, token: form?.token ? String(form.token).trim() : loadKeys().hub });
 });
 // form: { enabled, url, token? ('' clears it, undefined keeps it), me, handoffs, rooms }
@@ -2804,8 +2823,11 @@ ipc.handle('hub:rooms', (_e, form) => {
 ipc.handle('hub:save', oneSave(async (_e, form) => {
   const enabled = Boolean(form?.enabled);
   if (enabled && !Hub.wsUrl(String(form?.url || '').trim())) return { ok: false, message: 'That is not a hub address (for example http://192.168.1.71:3300).' };
-  if (hubTokenMoved(String(form?.url || ''), form?.token !== undefined)) return { ok: false, message: KeyHome.say('token') };
-  if (form?.token !== undefined) await saveKey('hub', String(form.token).trim());
+  await readKeys();
+  if (hubTokenMoved(String(form?.url || ''), form?.token !== undefined)) return { ok: false, message: askAgain('token') };
+  if (form?.token !== undefined) {
+    try { await saveKey('hub', String(form.token).trim()); } catch (error) { return { ok: false, message: error.message }; }
+  }
   hubLink.stop(); // no wait from here on: the old hub must not start again in between
   const next = normalizeHubCfg({ ...form, seqs: hubCfg.seqs });
   // Another hub numbers its messages differently: the list and a pending snapshot from
@@ -2824,8 +2846,8 @@ ipc.handle('hub:save', oneSave(async (_e, form) => {
 ipc.handle('hub:forget', oneSave(async () => {
   try {
     await saveKey('hub', '');
-  } catch {
-    return { ok: false, message: "I couldn't remove the token." };
+  } catch (error) {
+    return { ok: false, message: error.message };
   }
   startHub(); // no token: it stops, and an answer waiting for a yes goes
   return { ok: true };
