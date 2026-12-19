@@ -31,11 +31,12 @@
 // |            |   the mark was shown, false when not; never where, never which window    |
 // | `click`    | { ok } a click the user confirmed was delivered (S33), or was not:        |
 // |            |   never where, never in which app                                        |
+// | `email`    | { ok, class } the outcome of an approved draft, never its recipient or text |
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();
   else root.NpcBus = factory();
 })(typeof self !== 'undefined' ? self : this, function () {
-  const TYPES = ['input', 'reply', 'state', 'speech', 'reminder', 'hub', 'desk', 'screen', 'click'];
+  const TYPES = ['input', 'reply', 'state', 'speech', 'reminder', 'hub', 'desk', 'screen', 'click', 'email'];
   const INPUT_KINDS = ['typed', 'heard', 'tick', 'back', 'reminder', 'hub'];
 
   // log(type, error): where a throwing handler is reported; it never breaks emit().

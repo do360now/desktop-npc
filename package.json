@@ -13,6 +13,7 @@
     "test": "node --test",
     "doctor": "electron . --doctor",
     "mock-brain": "node scripts/mock-brain.mjs",
+    "smoke:email": "node scripts/smoke-email.cjs",
     "icon": "node scripts/make-icon.js",
     "stamp": "node scripts/stamp-build.mjs",
     "dist": "node scripts/make-icon.js && node scripts/stamp-build.mjs && electron-builder --win nsis --publish never",
