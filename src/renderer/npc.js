@@ -651,16 +651,35 @@ async function quiet() {
   for (let waited = 0; isSpeaking() && waited < 30000; waited += 150) await sleep(150);
 }
 
+// A queued turn waits here: until the reply before it has been heard, and (S48) while an offer
+// is on show or being carried out, then for what came of it. False: cleared meanwhile.
+async function clearToSend(gen) {
+  let told = false;
+  for (let waited = 0; ;) {
+    const bubble = speech;
+    await quiet();
+    if (gen !== generation) return false;
+    const open = offerOpen();
+    if (!open && !(answering && waited < 30000)) {
+      if (bubble === speech) return true;
+      continue; // something else was said meanwhile: hear that too
+    }
+    if (open && !told) {
+      told = true;
+      showNote('Your message is next, after this', 8);
+    }
+    if (!open) waited += 100; // an offer ends by itself; main's answer might never come
+    await sleep(100);
+  }
+}
+
 let generation = 0; // bumped whenever the turn manager is cleared (reset, leaving)
 
 // One round trip to the model, for a request the turn manager started.
 // start: { id, event: { kind: 'typed' | 'heard' | 'tick', text }, after }
 async function ask({ id, event, after }) {
   const gen = generation;
-  if (after) { // a queued turn: let the reply before it be heard first
-    await quiet();
-    if (gen !== generation) return;
-  }
+  if (after && !(await clearToSend(gen))) return; // a queued turn: let what is before it be heard first
   const tick = event.kind === 'tick' || event.kind === 'back'; // Ai-01's own turns: no thinking dots, quiet failures
   const hub = event.kind === 'hub'; // a hub notice (S21): no thinking dots, a plain line if the brain fails
   const epoch = hubEpoch; // a Hub switch while the brain writes the summary: not told (#7697)
@@ -830,6 +849,10 @@ let offer = null; // { kind: 'post' | 'open' | 'front' | 'contact' | 'private' |
 // reset ends it: a yes after that answers nothing.
 const offerShowing = () => Boolean(offer) && offer.speech === speech && !bubbleEl.hidden && st.mode !== 'hidden' && Date.now() <= offer.until;
 
+// S48: the same without the clock: at the end of its time the offer's own timer closes it, with a note.
+const offerOpen = () => Boolean(offer) && offer.speech === speech && !bubbleEl.hidden && st.mode !== 'hidden';
+let answering = 0; // answers being carried out: their outcome is still to be said (S48)
+
 // The offer went off the screen unanswered: main forgets it too.
 function dropOffer() {
   if (!offer) return;
@@ -980,6 +1003,10 @@ async function answerScreen(o, yes) {
 }
 
 async function answerOffer(yes) {
+  answering++;
+  try { return await settleOffer(yes); } finally { answering--; }
+}
+async function settleOffer(yes) {
   const o = offer;
   if (!o) return false;
   if (!offerShowing()) { dropOffer(); return false; }

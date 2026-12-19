@@ -1,4 +1,5 @@
-// S47: a queued turn waits until the reply before it has been shown and heard. Runs the
+// S47: a queued turn waits until the reply before it has been shown and heard. S48: and
+// until an offer on show has been answered or is over. Runs the
 // real functions out of src/renderer/npc.js (it has no exports) with the real speech.js,
 // on a fake clock with a fake voice.
 const test = require('node:test');
@@ -7,6 +8,10 @@ const fs = require('node:fs');
 const path = require('node:path');
 const NpcSpeech = require('../src/core/speech.js');
 const NpcTurns = require('../src/core/turns.js');
+const NpcChips = require('../src/core/chips.js');
+const NpcCourier = require('../src/core/courier.js');
+const NpcDesk = require('../src/core/desk.js');
+const NpcClick = require('../src/core/click.js');
 
 const source = fs.readFileSync(path.join(__dirname, '../src/renderer/npc.js'), 'utf8').replace(/\r\n/g, '\n');
 const real = (name) => {
@@ -14,7 +19,10 @@ const real = (name) => {
   assert.ok(m, `${name} is in npc.js`);
   return m[0];
 };
-const state = (source.match(/^let unsaid\b.*$/m) || [''])[0];
+const line = (start) => (source.match(new RegExp(`^${start}\\b.*$`, 'm')) || [''])[0];
+const state = ['let unsaid', 'let offer', 'let answering', 'const offerShowing', 'const offerOpen'].map(line).join('\n');
+const OFFERS = ['dropOffer', 'cancelOffer', 'showOffer', 'showPostOffer', 'answerOffer', 'answersOffer', 'showChip'];
+const maybe = (name) => (source.includes(`function ${name}(`) ? real(name) : '');
 
 // voice: speaks for `talk` ms, its start `lag` ms after being asked. wake: ms to wake the device.
 function app({ voice = true, lag = 20, talk = 1000, wake = 5 } = {}) {
@@ -46,7 +54,7 @@ function app({ voice = true, lag = 20, talk = 1000, wake = 5 } = {}) {
   };
   const answers = []; // resolvers of api.chat, in order
   const env = {
-    sleep, setTimeout: later, bubbleEl, note,
+    sleep, setTimeout: later, bubbleEl, note, NpcChips, NpcCourier, NpcDesk, NpcClick, Date: { now: () => clock.now },
     codeEl: {}, st: { voice, quiet: false, mode: 'active', x: 0, z: 0, plan: 0 },
     window: { innerWidth: 1000, speechSynthesis: {} },
     turns: NpcTurns.create(),
@@ -73,18 +81,22 @@ function app({ voice = true, lag = 20, talk = 1000, wake = 5 } = {}) {
       screenPlace: () => new Promise((done) => { env.placed = done; }),
       clickCancel() {},
       replied: () => note('replied', ''),
+      hubPost: () => { note('post', ''); return new Promise((done) => { env.posted = done; }); },
+      hubCancel: () => note('post cancelled', ''),
     },
   };
   const body = `
     let speech = 0, speechDone = Promise.resolve(), now = 0, overChips = false, generation = 0, codeSpeech = -1, hubEpoch = 0;
     ${state}
-    const slog = () => {}, stopMoving = () => {}, cameraFor = () => ({}), clamp = (v) => v, showNote = () => {}, play = () => {}, offer = null;
+    const slog = () => {}, stopMoving = () => {}, cameraFor = () => ({}), clamp = (v) => v, showNote = (t) => note('note', t), play = () => {};
     const syncBrainState = () => {}, setMood = () => {}, sfx = () => {}, setChips = () => {}, rand = (a) => a;
-    const breaker = { report: () => ({ wait: null }) }, NpcChips = { forReply: () => [], forCode: () => [] };
+    const breaker = { report: () => ({ wait: null }) };
+    let chips = [];
     const NpcPoint = { wantsClick: () => true }; // asked only for a turn with a picture and a spot
     const MARK_SECONDS = 4;
-    ${['say', 'hideBubble', 'showThinking', 'quiet', 'ask', 'present', 'pointAt'].map(real).join('\n')}
-    return { say, hideBubble, quiet, ask, clear() { turns.clear(); generation++; } };`;
+    ${['say', 'hideBubble', 'showThinking', 'quiet', 'ask', 'present', 'pointAt', ...OFFERS].map(real).join('\n')}
+    ${['clearToSend', 'settleOffer'].map(maybe).join('\n')}
+    return { say, hideBubble, quiet, ask, answersOffer, clear() { turns.clear(); generation++; } };`;
   const fns = new Function(...Object.keys(env), body)(...Object.values(env));
   return Object.assign(env, fns, {
     log, run,
@@ -202,4 +214,104 @@ test('quiet() right after say() waits for the end: a goodbye is not cut off by l
   await a.run(5000);
   const end = a.log.findIndex((l) => l[1] === 'voice end');
   assert.ok(end >= 0 && quietAt > end);
+});
+
+// ---------- S48: an offer on show ----------
+const QUESTION = 'Post this to lab? "Build is up"';
+const postOffer = (until = 31000) => ({ postOffer: { id: 'p1', room: 'lab', text: 'Build is up', until } });
+const OUTCOME = 'Posted to lab.';
+async function offered(options) {
+  const a = app(options);
+  await askTwice(a, { answer: postOffer() });
+  assert.equal(a.bubbleEl.textContent, QUESTION);
+  return a;
+}
+
+for (const voice of [true, false]) {
+  test(`S48: an offer holds the queued message until the yes and its outcome, voice ${voice ? 'on' : 'off'}`, async () => {
+    const a = await offered({ voice });
+    await a.run(20000);
+    assert.equal(a.at('sent', 'two'), null, 'the offer is still there to answer');
+    assert.equal(a.bubbleEl.textContent, QUESTION);
+    assert.equal(a.log.filter((l) => l[1] === 'note' && /message is next/.test(l[2])).length, 1, 'told once');
+    assert.equal(a.answersOffer('yes'), true);
+    await a.run(2000);
+    assert.equal(a.at('sent', 'two'), null, 'not while it is being posted');
+    a.posted({ ok: true, say: OUTCOME });
+    await a.run(5000);
+    assert.notEqual(a.at('bubble', OUTCOME), null);
+    assert.ok(a.at('sent', 'two') > a.at('bubble', OUTCOME), 'the outcome is shown first');
+    if (voice) assert.ok(a.at('sent', 'two') >= a.at('voice end', OUTCOME), 'and heard');
+  });
+}
+
+test('S48: a yes while the question is still being spoken: the outcome comes before the message', async () => {
+  const a = await offered({ talk: 3000 });
+  await a.run(500);
+  a.answersOffer('yes');
+  await a.run(100);
+  a.posted({ ok: true, say: OUTCOME });
+  await a.run(10000);
+  assert.ok(a.at('bubble', OUTCOME) !== null && a.at('sent', 'two') >= a.at('voice end', OUTCOME));
+});
+
+test('S48: a no lets the message go', async () => {
+  const a = await offered();
+  await a.run(5000);
+  a.answersOffer('no');
+  await a.run(300);
+  assert.notEqual(a.at('sent', 'two'), null);
+  assert.equal(a.at('post', ''), null);
+});
+
+test('S48: no answer: the message goes when the offer is over, and the note says so', async () => {
+  const a = await offered();
+  await a.run(30000);
+  assert.equal(a.at('sent', 'two'), null);
+  await a.run(1500);
+  assert.ok(a.at('sent', 'two') >= a.at('note', 'Not posted (no answer in 30 seconds)'));
+  assert.notEqual(a.at('note', 'Not posted (no answer in 30 seconds)'), null);
+});
+
+test('S48: hiding the offer lets the message go', async () => {
+  const a = await offered();
+  await a.run(5000);
+  a.hideBubble();
+  await a.run(300);
+  assert.notEqual(a.at('sent', 'two'), null);
+});
+
+test('S48: a reset while an offer holds the message: it never goes', async () => {
+  const a = await offered();
+  await a.run(5000);
+  a.clear();
+  a.hideBubble();
+  await a.run(60000);
+  assert.equal(a.at('sent', 'two'), null);
+});
+
+test('S48: an answer main never finishes does not hold the message for ever', async () => {
+  const a = await offered();
+  await a.run(5000);
+  a.answersOffer('yes');
+  await a.run(32000);
+  assert.notEqual(a.at('sent', 'two'), null);
+});
+
+test('S48: a message typed at an offer with nothing queued still replaces it, as before', async () => {
+  const a = app();
+  a.type('one');
+  await a.run(10);
+  a.answer('First reply.', postOffer());
+  await a.run(3000);
+  assert.equal(a.answersOffer('what is the weather'), false);
+  a.type('what is the weather');
+  await a.run(10);
+  assert.notEqual(a.at('sent', 'what is the weather'), null);
+});
+
+test('S48: leaving and wake mode do not wait for an offer', async () => {
+  const a = await offered();
+  await a.run(3000);
+  assert.notEqual(a.at('replied', ''), null);
 });
