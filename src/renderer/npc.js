@@ -736,9 +736,10 @@ function present(tick, result, event) {
   // the time the harness set, whatever the reply says, so a wrong one shows (S18)
   if (result.reminderAt) showNote(`Reminder set for ${dueLabel(result.reminderAt)}`);
   else if (result.reminderAt === 0) showNote("I couldn't set that reminder (too many waiting)");
-  if (!tick) quiet().then(() => api.replied()); // wake mode listens without the wake word a while (S15)
   if (result.point && event.shot) pointAt(event.shot, result.point, result.actions || [], clickAsk ? { say: result.say, image: event.image } : null);
   else play(result.actions || []);
+  // wake mode listens without the wake word a while (S15); after pointAt, whose words are still to come (S47)
+  if (!tick) quiet().then(() => api.replied());
 }
 
 // S31: the reply points at a spot in the picture the user showed. Main says where that is on

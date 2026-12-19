@@ -72,24 +72,23 @@ function app({ voice = true, lag = 20, talk = 1000, wake = 5 } = {}) {
       chat: (event) => { note('sent', event.text); return new Promise((done) => answers.push(done)); },
       screenPlace: () => new Promise((done) => { env.placed = done; }),
       clickCancel() {},
+      replied: () => note('replied', ''),
     },
   };
   const body = `
     let speech = 0, speechDone = Promise.resolve(), now = 0, overChips = false, generation = 0, codeSpeech = -1, hubEpoch = 0;
     ${state}
-    const slog = () => {}, stopMoving = () => {}, cameraFor = () => ({}), clamp = (v) => v, showNote = () => {}, play = () => {};
+    const slog = () => {}, stopMoving = () => {}, cameraFor = () => ({}), clamp = (v) => v, showNote = () => {}, play = () => {}, offer = null;
+    const syncBrainState = () => {}, setMood = () => {}, sfx = () => {}, setChips = () => {}, rand = (a) => a;
+    const breaker = { report: () => ({ wait: null }) }, NpcChips = { forReply: () => [], forCode: () => [] };
+    const NpcPoint = { wantsClick: () => true }; // asked only for a turn with a picture and a spot
     const MARK_SECONDS = 4;
-    ${['say', 'hideBubble', 'showThinking', 'quiet', 'ask', 'pointAt'].map(real).join('\n')}
-    // present() in short: say it, or for a click let pointAt say it
-    function present(tick, result) {
-      if (result.click) pointAt(1, { x: 0, y: 0 }, [], { say: result.say });
-      else say(result.say);
-    }
+    ${['say', 'hideBubble', 'showThinking', 'quiet', 'ask', 'present', 'pointAt'].map(real).join('\n')}
     return { say, hideBubble, quiet, ask, clear() { turns.clear(); generation++; } };`;
   const fns = new Function(...Object.keys(env), body)(...Object.values(env));
   return Object.assign(env, fns, {
     log, run,
-    type(text) { const d = env.turns.user({ kind: 'typed', text }); if (d.start) fns.ask(d.start); return d; },
+    type(text, more) { const d = env.turns.user({ kind: 'typed', text, ...more }); if (d.start) fns.ask(d.start); return d; },
     answer: (say, more) => answers.shift()({ ok: true, say, actions: [], ...more }),
     at: (what, text) => { const e = log.find((l) => l[1] === what && l[2] === text); return e ? e[0] : null; },
   });
@@ -97,7 +96,7 @@ function app({ voice = true, lag = 20, talk = 1000, wake = 5 } = {}) {
 
 // Ask one, then two while one is out; old is still being said when the answer to one comes.
 async function askTwice(a, { old = '', answer = {} } = {}) {
-  a.type('one');
+  a.type('one', answer.point ? { shot: 1 } : {});
   await a.run(10);
   assert.equal(a.type('two').queued, true);
   if (old) { a.speaker.say(old); await a.run(100); }
@@ -138,7 +137,7 @@ test('with the voice off the reply is typed out first, as before', async () => {
 
 test('a click reply, said once main has answered, is shown before the queued message goes', async () => {
   const a = app();
-  await askTwice(a, { old: 'An older sentence.', answer: { click: true } });
+  await askTwice(a, { old: 'An older sentence.', answer: { point: { x: 0, y: 0 } } });
   await a.run(300);
   assert.equal(a.at('sent', 'two'), null, 'still waiting for main');
   a.placed({ ok: false });
@@ -148,14 +147,14 @@ test('a click reply, said once main has answered, is shown before the queued mes
 
 test('a click reply that main never answers does not hold the queued message for ever', async () => {
   const a = app();
-  await askTwice(a, { answer: { click: true } });
+  await askTwice(a, { answer: { point: { x: 0, y: 0 } } });
   await a.run(31000);
   assert.notEqual(a.at('sent', 'two'), null);
 });
 
 test('a click reply with nothing to show does not hold it either', async () => {
   const a = app();
-  await askTwice(a, { answer: { click: true } });
+  await askTwice(a, { answer: { point: { x: 0, y: 0 } } });
   a.st.mode = 'leaving';
   a.placed({ ok: false });
   await a.run(200);
@@ -178,6 +177,21 @@ test('a reset before the reply starts: the queued message never goes', async () 
   a.clear();
   await a.run(5000);
   assert.equal(a.at('sent', 'two'), null);
+});
+
+test('main is told a reply is over only when it is, also for a click reply', async () => {
+  for (const answer of [{}, { point: { x: 0, y: 0 } }]) {
+    const a = app();
+    a.type('one', { shot: 1 });
+    await a.run(10);
+    a.answer('First reply.', answer);
+    await a.run(400);
+    assert.equal(a.at('replied', ''), null, 'not before it is heard');
+    if (answer.point) a.placed({ ok: false });
+    await a.run(5000);
+    assert.ok(a.at('replied', '') >= a.at('voice end', 'First reply.'));
+    assert.equal(a.log.filter((l) => l[1] === 'replied').length, 1);
+  }
 });
 
 test('quiet() right after say() waits for the end: a goodbye is not cut off by leaving', async () => {

@@ -28,7 +28,8 @@
 //   waitedMs     accepted -> begun       queueMs   accepted -> dispatched
 //   roundTripMs  dispatched -> reply     displayMs accepted -> shown    speechMs accepted -> voiced
 // finished: done() was called; false when it was cut short.
-// words: there was a valid reply with something to say; false for a silent one.
+// words: there was a valid reply with something to say. A silent reply is replied, finished,
+// words false and nothing shown or voiced: a card (a post offer) can show without words.
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();
   else root.NpcTurnTiming = factory();
