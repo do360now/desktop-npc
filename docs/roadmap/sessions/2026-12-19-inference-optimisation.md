@@ -31,10 +31,10 @@ The [measurement method](https://github.com/sybil-solutions/inference-optimisati
 
 ## N3. Explain delays and expose local summaries
 
-- [ ] In `src/brain.js` inspect `askCompat`, `askOllama`, `think` and `parseReply` call sites. Count format attempts and final mode for strict schema, JSON object or unconstrained fallback. Record a bounded finish category and parse-repair count. Keep the current retry rules. A context error and unsupported schema can both return 400. Never cache a capability from that status alone.
-- [ ] Exercise mocked 400 → 422 → success, immediate success, rate limit, abort and malformed output. Assert provider request payloads, privacy fences, tool/action checks and call counts match the pre-change baseline. Test local and Ollama separately. No partial output may be acted on.
-- [ ] Extend `src/core/activity.js` and the Activity view with opt-in, in-memory aggregates. Keep turn IDs private and out of exported history. Partition typed and heard turns from ticks, welcome-backs and hub notices. Show sample counts, median and nearest-rank p95, silent actions, suppressed, replaced, cancelled and invalid totals. Label sparse samples. Preserve the existing list cap and daily accounting.
-- [ ] Inject synthetic private text and extra keys at every boundary. Assert absence from new logs, IPC timing payloads, Activity and exported conversation metadata. No file persistence, new dependencies or remote analytics.
+- [x] In `src/brain.js` inspect `askCompat`, `askOllama`, `think` and `parseReply` call sites. Count format attempts and final mode for strict schema, JSON object or unconstrained fallback. Record a bounded finish category and parse-repair count. Keep the current retry rules. A context error and unsupported schema can both return 400. Never cache a capability from that status alone.
+- [x] Exercise mocked 400 → 422 → success, immediate success, rate limit, abort and malformed output. Assert provider request payloads, privacy fences, tool/action checks and call counts match the pre-change baseline. Test local and Ollama separately. No partial output may be acted on.
+- [x] Extend `src/core/activity.js` and the Activity view with opt-in, in-memory aggregates. Keep turn IDs private and out of exported history. Partition typed and heard turns from ticks, welcome-backs and hub notices. Show sample counts, median and nearest-rank p95, silent actions, suppressed, replaced, cancelled and invalid totals. Label sparse samples. Preserve the existing list cap and daily accounting.
+- [x] Inject synthetic private text and extra keys at every boundary. Assert absence from new logs, IPC timing payloads, Activity and exported conversation metadata. No file persistence, new dependencies or remote analytics.
 
 ## Verification and handoff for each session
 
