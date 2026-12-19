@@ -1,5 +1,7 @@
 # Status
 
+**Merged to `main`, not released** (2026-12-19, on cmc's word): `roadmap` with agent verification, N1, S47 and S48, at `cb351ec`, pushed; `roadmap` fast-forwarded to it. No version change and no tag: 0.16.3 is still the latest release. Agent verification was checked again at `fd5fd93`: the doctor test, its negative control and the Xvfb email smoke passed, and three injected leaks were rejected. Tests on the merge: 865 of 867 passed, 0 failed or cancelled, 2 skipped. GitHub Actions is still locked on billing, so merging, tagging, building and releasing are all done locally (cmc, 2026-12-19); a failed Actions run says nothing about the code.
+
 **S48, A queued message waits for an open offer, done** (2026-12-19, `c6f65b3` on `roadmap`, fixes from its review `07d90e2`, not released): chosen by cmc after the S47 review. Opus-Linux reviewed it: one regression (a goodbye dropped the queued message) and one gap, both fixed. Seen broken on the old code and right on the new in the running app. Tests passed 867/867. Latest handoff: [S48](handoffs/S48-offers-hold-messages.md).
 
 **S47, A queued message must not wipe the reply before it, done** (2026-12-19, `4af8cb9` on `roadmap`, a fix from its review `e7d94e4`, not released): found by Opus-Linux in the N1 review, who also reviewed the fix: nothing blocking. Seen broken on the old code and right on the new in the running app. Tests passed 853/853. Handoff: [S47](handoffs/S47-lost-reply.md).
