@@ -3,6 +3,19 @@
 Notable changes to Ai-01. Each release has full notes in
 [docs/release-notes](docs/release-notes).
 
+## 0.16.2 (2026-12-19)
+
+- **Saved keys are not lost when their file can't be read** (S43, S44): before, the next key
+  you saved replaced the whole file. Now Ai-01 says so, changes nothing in it, and keeps the
+  server addresses as they are until the file can be read again.
+- **Signing out of ChatGPT holds** (S43, S44): a renewal that was under way can't bring the
+  sign-in back, and **Cancel** works from the first moment of a sign-in.
+- Ai-01 and `npm run doctor` take turns changing the saved keys, so neither overwrites the
+  other's change (S43, S44).
+- Hub settings have a new **Remove saved token** button, which also disconnects (S42).
+- Keys and passwords are read and saved through Electron's current encryption calls; the old
+  ones are deprecated. Keys you saved before still work (S41).
+
 ## 0.16.1 (2026-12-19)
 
 - **A saved key goes only to the server it was saved for** (S40): change the address in
