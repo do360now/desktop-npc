@@ -36,8 +36,50 @@ function totals(t) {
   });
 }
 
+// ---- N3: turn times, only while switched on ----
+const TURNS = { typed: 'typed', heard: 'heard (from accepted text)', tick: 'own: tick', back: 'own: welcome back', hub: 'own: hub notice', other: 'other' };
+const ENDED = { replied: 'replied', silent: 'of those silent', suppressed: 'not shown', replaced: 'replaced by newer speech', interrupted: 'gave way', cancelled: 'cancelled', stale: 'out of date', invalid: 'answer unusable', failed: 'failed' };
+const MODE = { schema: 'strict format', json: 'plain JSON', free: 'no format' };
+const FINISH = { stop: 'complete', length: 'cut off at the length limit', filter: 'filtered', refusal: 'refused', other: 'ended another way' };
+
+const spread = (s) => (s.n ? `${took(s.median)} / ${took(s.p95)} (${s.n}${s.sparse ? ', few' : ''})` : '-');
+// { word: count } -> "3 replied, 1 failed", only what happened
+const counts = (names, from) => Object.keys(names).filter((k) => from[k]).map((k) => `${from[k]} ${names[k]}`).join(', ');
+
+function row(...cells) {
+  const tr = document.createElement('tr');
+  tr.append(...cells);
+  return tr;
+}
+
+function showTiming({ on, kinds }) {
+  $('timed').checked = on;
+  $('timing').hidden = !on;
+  $('times').replaceChildren(...kinds.map((k) => row(
+    cell(TURNS[k.kind]), cell(num(k.turns), 'num'),
+    ...['queueMs', 'roundTripMs', 'displayMs', 'speechMs'].map((t) => cell(spread(k[t]), k[t].n ? 'num' : 'num muted')),
+  )));
+  $('ends').replaceChildren(...kinds.map((k) => {
+    const c = k.calls;
+    const brain = [
+      `${c.n} call${c.n === 1 ? '' : 's'}`,
+      c.again && `${c.again} asked again in another format`,
+      counts(MODE, c.modes), counts(FINISH, c.finishes),
+      c.repaired && `${c.repaired} repaired (${c.repairs} fix${c.repairs === 1 ? '' : 'es'})`,
+    ].filter(Boolean).join('; ');
+    return row(cell(TURNS[k.kind]), cell(counts(ENDED, k.ended) || '-', 'wrap'), cell(brain, 'wrap'));
+  }));
+  if (on && !kinds.length) $('times').append(row(cell('Nothing measured yet.', 'muted')));
+}
+
+$('timed').addEventListener('change', async () => {
+  await api.activityTiming($('timed').checked);
+  refresh();
+});
+
 async function refresh() {
   const data = await api.activityGet();
+  showTiming(data.timing);
   const p = data.presence;
   $('presence').textContent = (PRESENCE[p.state] || p.state) + (p.state !== 'here' && REASON[p.reason] ? `: ${REASON[p.reason]}` : '');
   $('main').textContent = data.brains.main;

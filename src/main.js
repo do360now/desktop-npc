@@ -836,7 +836,7 @@ function send(channel, arg) {
 
 function pushPrefs() {
   // listen: the microphone is really running (not just ticked), for the light on its head
-  send('prefs', { alive: prefs.alive, voice: prefs.voice, camera: prefs.camera, listen: Boolean(listener), mac: MAC, debugSpeech: DEBUG_SPEECH, voiceCfg, systemLang: systemLang() });
+  send('prefs', { alive: prefs.alive, voice: prefs.voice, camera: prefs.camera, listen: Boolean(listener), mac: MAC, debugSpeech: DEBUG_SPEECH, voiceCfg, systemLang: systemLang(), timing: timings.on });
 }
 
 // The overlay ignores the mouse but still receives movement, so the page can tell
@@ -1155,6 +1155,15 @@ const controllers = new Map();
 // A bus subscriber since S20: one entry per `reply`.
 const activity = Activity.createLog();
 Activity.subscribe(bus, activity);
+// N3: where the time of each turn went, only while the user has it switched on in the Activity
+// window. Never saved, so it is off again after a restart.
+const timings = Activity.createTimings();
+ipc.on('npc:turn-timed', (_e, sample) => timings.add(sample)); // checked in there
+ipc.handle('activity:timing', (_e, on) => {
+  timings.enable(on === true);
+  pushPrefs(); // the overlay measures only while this is on
+  return timings.on;
+});
 
 // A finished turn on the bus: metadata only, never the text of the reply.
 function emitReply(id, event, role, rt, started, result) {
@@ -1182,6 +1191,7 @@ ipc.handle('npc:chat', async (_e, event, body, requestId) => {
   const role = Activity.roleFor(event.kind); // ticks, welcome-backs and hub notices: the idle brain
   const rt = runtime(role);
   const started = Date.now();
+  const meter = timings.on ? Activity.newMeter() : null;
   bus.emit('input', { id: requestId, kind: event.kind, at: started });
   // S19: which app the user is in, only when they allowed it (main decides, not the page).
   // inCall (rsi-ai01): a video call is in front, so ticks stay silent; never sent to the model.
@@ -1190,7 +1200,7 @@ ipc.handle('npc:chat', async (_e, event, body, requestId) => {
   body = { x: Number(body?.x) || 0, depth: Number(body?.depth) || 0, app: appContextLine() || undefined, inCall: inCallNow(), memory: memory.enabled,
     clicked: Click.said(lastClick, Date.now()) && !Point.wantsClick(event?.text) }; // S33: may a reply say "I clicked it"?
   try {
-    const result = await brain.think(event, body, rt, true, controller.signal);
+    const result = await brain.think(event, body, rt, true, controller.signal, meter);
     if (result.error) console.warn(`[brain] ${new Date().toISOString().slice(11, 19)} ${event.kind} (${role}) failed: ${result.error.code}`);
     emitReply(requestId, event, role, rt, started, result);
     const held = (result.ok && result.held) || {}; // what looked private: asked about, not kept (rsi-ai01)
@@ -1213,6 +1223,7 @@ ipc.handle('npc:chat', async (_e, event, body, requestId) => {
     emitReply(requestId, event, role, rt, started, { ok: false, error: { code: 'error' } });
     throw error;
   } finally {
+    timings.call(event.kind, meter);
     if (controllers.get(requestId) === controller) controllers.delete(requestId);
   }
 });
@@ -1413,6 +1424,7 @@ ipc.handle('activity:get', () => {
   return {
     entries: activity.list(),
     totals: activity.totals(),
+    timing: timings.summary(),
     presence: presence.state,
     brains: {
       main: `${Where.label(brainLabel(main.id), main.id, main.model)}: ${main.model || '(no model)'}`,

@@ -16,6 +16,9 @@
 //   interrupted(turns.cancelTick())
 //   cleared()                                 after turns.clear()
 //   shown(turn), voiced(turn)                 first character, first sound; only the first counts
+//   enable(on)                              N3: opt-in. A change forgets every open turn and all
+//                                             samples; the turn numbers go on, so a reply from
+//                                             before can't be taken for a later turn
 //   done(turn, how)                           always, also for a silent reply; how: 'suppressed'
 //                                             for a reply that was hidden, replaced or skipped
 //                                             (ignored if any of it was presented, or if it
@@ -37,8 +40,9 @@
 })(typeof self !== 'undefined' ? self : this, function () {
   const KINDS = ['typed', 'heard', 'tick', 'back', 'hub', 'other'];
   // replaced: newer speech took its place in the queue; interrupted: one of Ai-01's own turns
-  // gave way (to the user, quiet or away); cancelled: reset, leaving or an aborted request
-  const OUTCOMES = ['replied', 'suppressed', 'failed', 'stale', 'replaced', 'interrupted', 'cancelled'];
+  // gave way (to the user, quiet or away); cancelled: reset, leaving or an aborted request;
+  // invalid: the brain answered, but not with a reply that can be used; failed: anything else
+  const OUTCOMES = ['replied', 'suppressed', 'failed', 'invalid', 'stale', 'replaced', 'interrupted', 'cancelled'];
   const MAX_SAMPLES = 200;
   const MAX_PRESENTING = 4; // replies in whose done() hasn't come
 
@@ -159,8 +163,11 @@
       },
 
       settled(requestId, result, decision) {
-        if (!isActive(requestId)) return null; // late, or a duplicate
         const at = read();
+        if (!isActive(requestId)) { // late, a duplicate, or asked before the timeline was switched on
+          beginWaiting(decision.start, at);
+          return null;
+        }
         const turn = active;
         active = null;
         let number = null;
@@ -170,7 +177,8 @@
           number = turn.number;
           presenting.set(number, turn);
         } else {
-          close(turn, result && result.aborted ? 'cancelled' : result && result.stale ? 'stale' : 'failed');
+          close(turn, result && result.aborted ? 'cancelled' : result && result.stale ? 'stale'
+            : result && result.error && result.error.code === 'scrambled' ? 'invalid' : 'failed');
         }
         beginWaiting(decision.start, at);
         if (presenting.size > MAX_PRESENTING) {
@@ -182,9 +190,9 @@
       },
 
       interrupted(decision) {
-        if (decision.cancel == null || !isActive(decision.cancel)) return null;
+        if (decision.cancel == null) return null;
         const at = read();
-        closeActive('interrupted');
+        if (isActive(decision.cancel)) closeActive('interrupted');
         beginWaiting(decision.start, at);
         return null;
       },
@@ -223,6 +231,14 @@
         try { return call(...args); } catch { return null; }
       };
     }
+    api.enable = (on) => {
+      if ((on === true) === enabled) return;
+      enabled = on === true;
+      waiting = null;
+      active = null;
+      presenting.clear();
+      samples.length = 0;
+    };
     api.samples = () => samples.slice();
     api.open = () => (waiting ? 1 : 0) + (active ? 1 : 0) + presenting.size;
     return api;

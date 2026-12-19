@@ -376,3 +376,49 @@ test('the overlay loads the timeline before npc.js', () => {
   assert.ok(at > 0 && at < html.indexOf('src="npc.js"'));
   assert.match(source, /^const timing = NpcTurnTiming\.create\(/m);
 });
+
+// ---- N3 ----
+test('the overlay starts with the timeline off, and only main switches it', () => {
+  assert.match(source, /^const timing = NpcTurnTiming\.create\(\{ enabled: false, onSample: \(sample\) => api\.turnTimed\(sample\) \}\);/m);
+  assert.deepEqual(source.match(/timing\.enable\(.*\)/g), ['timing.enable(prefs.timing)']);
+});
+
+test('main: a meter only while it is on, counted once per call, and the overlay told by prefs', () => {
+  const main = require('node:fs').readFileSync(require('node:path').join(__dirname, '../src/main.js'), 'utf8');
+  assert.match(main, /const meter = timings\.on \? Activity\.newMeter\(\) : null;/);
+  assert.match(main, /brain\.think\(event, body, rt, true, controller\.signal, meter\)/);
+  assert.match(main, /finally \{\s+timings\.call\(event\.kind, meter\);/);
+  assert.equal(main.match(/timings\.call\(/g).length, 1);
+  assert.match(main, /send\('prefs', \{.*\btiming: timings\.on \}\)/);
+  assert.match(main, /timings\.enable\(on === true\);\s+pushPrefs\(\);/);
+});
+
+test('what would cross to main is the sample alone: no turn number, no words', async () => {
+  const sent = [];
+  const a = await day({ onSample: (s) => sent.push(s) });
+  assert.deepEqual(sent, a.timing.samples());
+  for (const s of sent) {
+    assert.deepEqual(Object.keys(s), ['kind', 'outcome', 'finished', 'words', 'waitedMs', 'queueMs', 'roundTripMs', 'displayMs', 'speechMs']);
+    for (const v of Object.values(s)) assert.ok(v === null || ['string', 'boolean', 'number'].includes(typeof v));
+  }
+});
+
+test('switched on and off in the middle of things: the same decisions, speech and events', async () => {
+  const run = async (flip) => {
+    const a = app({ timing: { enabled: false } });
+    const step = async (ms) => { if (flip) a.timing.enable(!on); on = !on; await a.run(ms); };
+    let on = false;
+    a.type('one'); await step(50);
+    a.type('two'); await step(50);
+    a.answer(REPLY); await step(700);
+    await step(4000);
+    a.answer('Second.'); await step(300);
+    a.hideBubble(); await step(50);
+    a.type('three'); await step(50);
+    a.clear(); await step(3000);
+    return a;
+  };
+  const [plain, flipped] = [await run(false), await run(true)];
+  assert.deepEqual(flipped.log, plain.log);
+  assert.deepEqual(flipped.chats, plain.chats);
+});

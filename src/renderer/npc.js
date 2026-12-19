@@ -574,9 +574,10 @@ function hideBubble() {
 }
 
 // N2: the turn timeline (src/core/turn-timing.js): how long a turn waited, and how long until its
-// reply showed and sounded. It only watches. In memory and only numbers; nothing reads it yet (N3).
+// reply showed and sounded. It only watches. Off until it is switched on in
+// the Activity window (N3); then main gets each finished turn as a few words and numbers.
 // A reply's turn number is passed along as an argument, null for anything else that is said.
-const timing = NpcTurnTiming.create();
+const timing = NpcTurnTiming.create({ enabled: false, onSample: (sample) => api.turnTimed(sample) });
 
 // A reply on its way to the bubble and the voice: its turn is done when both are over, that is
 // started, or never going to. Call each as often as you like.
@@ -2010,6 +2011,7 @@ api.on('prefs', (prefs) => {
   st.listen = Boolean(prefs.listen);
   st.voiceCfg = prefs.voiceCfg;
   st.systemLang = prefs.systemLang;
+  timing.enable(prefs.timing);
   if (!prefs.voice) speaker.stop(); // muting mid-sentence stops at once
   if (prefs.camera !== st.camera) {
     st.camera = prefs.camera;

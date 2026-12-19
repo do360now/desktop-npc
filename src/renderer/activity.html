@@ -18,9 +18,15 @@
     th { position: sticky; top: 0; text-align: left; padding: 4px 6px; background: #1b1326; color: #a79fc0; font-weight: 600; border-bottom: 1px solid #3a3358; }
     td { padding: 3px 6px; border-bottom: 1px solid #2b2140; white-space: nowrap; }
     td.model { max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
-    td.num { text-align: right; }
+    td.num, th.num { text-align: right; }
+    td.wrap { white-space: normal; }
     .bad { color: #ff9a8a; }
     .muted { color: #a79fc0; }
+    .check { display: block; margin-bottom: 6px; cursor: pointer; }
+    #timing { margin-bottom: 14px; }
+    #timing table { margin-bottom: 8px; }
+    #timing th { position: static; }
+    #timing p { font-size: 12.5px; margin-bottom: 8px; }
     #empty { color: #a79fc0; padding: 10px 0; }
     [hidden] { display: none !important; }
   </style>
@@ -36,6 +42,19 @@
   <div class="totals">
     <div class="card"><h2>Last hour</h2><div id="hour"></div></div>
     <div class="card"><h2>Last day</h2><div id="day"></div></div>
+  </div>
+  <label class="check"><input type="checkbox" id="timed"> Measure how long replies take (until you quit; switching it off forgets the numbers)</label>
+  <div id="timing" hidden>
+    <table>
+      <thead><tr><th>Turns</th><th class="num">Count</th><th class="num">Waited to be sent</th><th class="num">Brain</th><th class="num">Until shown</th><th class="num">Until voice started</th></tr></thead>
+      <tbody id="times"></tbody>
+    </table>
+    <p>Each time is the middle one / the 95th percentile (number measured); "few" means under 20, where the 95th percentile is just the slowest. A turn without a time is left out, not counted as zero. <b>Waited to be sent</b> includes hearing out the reply before it and waiting for you to answer an offer. <b>Brain</b> includes taking a camera picture and asking again. <b>Until shown</b> and <b>Until voice started</b> count from the moment your message was accepted, for speech from accepted text, not from when you began to speak; the voice time is when the voice engine started, not when the speaker sounded.</p>
+    <table>
+      <thead><tr><th>How they ended</th><th>Turns</th><th>Brain calls</th></tr></thead>
+      <tbody id="ends"></tbody>
+    </table>
+    <p>The last 200 turns and calls of each kind.</p>
   </div>
   <table>
     <thead><tr><th>Time</th><th>Event</th><th>Brain</th><th>Model</th><th class="num">Took</th><th>Result</th><th>Sent</th><th class="num">Tokens in / out</th></tr></thead>
