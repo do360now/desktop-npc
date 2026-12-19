@@ -16,13 +16,14 @@ evidence separately. A missing display leaves the UI unverified.
   diagnostics, screenshots with addresses and local environment files from review artifacts.
 - **Permissions.** Keep CI read-only, with Electron downloads skipped and
   `npm test` gating on its exit code. Keep the desktop check opt-in until a
-  display runner is demonstrated. Check that Windows and macOS both run tests
-  before packaging. Only the release job needs `contents: write`.
+  display runner is demonstrated. Run `npm test` before packaging each local
+  build. No workflow needs `contents: write`.
 
 ## Owner decisions pending
 
-A pushed `v*` tag can trigger publication through the
-[release workflow](.github/workflows/release.yml). Never create a test tag.
+Releases are built, tagged and published by hand. No workflow publishes them.
+Tags from before the release workflow was removed still contain it, so never
+push one again or create a test tag.
 Proposed owners are cmc for publication and workflow permissions, the designated
 implementer for fixes and an independent reviewer for consent and privacy.
 Consider restricting creation of `v*` tags to cmc or an approved release identity,
