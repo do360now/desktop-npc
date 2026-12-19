@@ -343,6 +343,7 @@ requestAnimationFrame(tick);
 // ---------- speech ----------
 let speech = 0;
 let speechDone = Promise.resolve();
+let unsaid = -1; // the bubble (its speech number) whose words are still to come, see quiet() (S47)
 
 // Speech debug log: localStorage.ai01DebugSpeech = '1', or AI01_DEBUG_SPEECH=1 (via prefs).
 function slog(what, extra = {}) {
@@ -571,6 +572,7 @@ function hideBubble() {
 // code: shown under the bubble, never spoken; it goes with the bubble.
 function say(text, { hold, code } = {}) {
   const id = ++speech;
+  unsaid = id; // until it starts typing: speechDone is still the bubble before it
   bubbleEl.hidden = false;
   bubbleEl.textContent = '';
   if (code) {
@@ -591,6 +593,7 @@ function say(text, { hold, code } = {}) {
       }
       return id;
     })();
+    unsaid = -1;
     speechDone.then(async () => {
       await sleep(hold ?? Math.max(3500, text.length * 70));
       while (overChips && id === speech) await sleep(500); // not from under the pointer
@@ -642,6 +645,8 @@ async function play(actions) {
 
 // Wait until Ai-01 has finished saying its last reply (bubble typed out, voice quiet).
 async function quiet() {
+  // S47: a reply that hasn't started yet isn't finished. Over when that bubble is replaced or hidden.
+  for (let waited = 0; unsaid === speech && waited < 30000; waited += 20) await sleep(20);
   await speechDone;
   for (let waited = 0; isSpeaking() && waited < 30000; waited += 150) await sleep(150);
 }
@@ -744,6 +749,7 @@ const MARK_SECONDS = 4;
 async function pointAt(id, spot, actions, ask = null) {
   const plan = ++st.plan;
   const bubble = speech;
+  if (ask) unsaid = bubble; // S47: the words come once main has answered
   let r;
   try { r = await api.screenPlace(id, spot.x, spot.y); } catch { r = null; }
   if (ask && bubble === speech && st.mode === 'active' && !(r?.click && st.quiet)) { // S33: the card, or the words and why there is none
@@ -752,6 +758,7 @@ async function pointAt(id, spot, actions, ask = null) {
     else if (ask.say) say(ask.say);
     else hideBubble();
   } else if (r?.click) api.clickCancel(r.click.id); // the user went on meanwhile
+  if (unsaid === bubble) unsaid = -1; // nothing to say after all
   if (plan !== st.plan || st.mode !== 'active') return;
   if (r?.ok) {
     if (r.inside) {
