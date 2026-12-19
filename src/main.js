@@ -40,6 +40,7 @@ const Email = require('./core/email.js');
 const Drafts = require('./core/drafts.js');
 const Quiet = require('./core/quiet.js');
 const { createChatGPT } = require('./chatgpt.js');
+const { createVault } = require('./core/vault.js');
 const ClaudeLogin = require('./claude-login.js');
 const IpcGuard = require('./core/ipcguard.js');
 const KeyHome = require('./core/keyhome.js');
@@ -146,27 +147,42 @@ function saveVoiceCfg(form) {
   return voiceCfg;
 }
 
-// API keys, one per provider, encrypted with Windows DPAPI via safeStorage.
-function loadKeys() {
-  try {
-    if (!safeStorage.isEncryptionAvailable() || !fs.existsSync(keyFile())) return {};
-    return JSON.parse(safeStorage.decryptString(fs.readFileSync(keyFile())));
-  } catch {
-    return {};
-  }
-}
+// API keys, one per provider, encrypted by the system (Windows: DPAPI) via safeStorage.
+const vaultLog = (what) => (line) => console.warn(`[${what}] ${line}`);
+const keyVault = createVault({
+  file: keyFile, storage: safeStorage, fs, empty: Object.freeze({}), log: vaultLog('keys'),
+  encode: JSON.stringify,
+  decode: (text) => {
+    const keys = JSON.parse(text);
+    if (!keys || typeof keys !== 'object') throw new Error('not keys');
+    return keys;
+  },
+});
+const loadKeys = () => keyVault.value(); // read only: change them with saveKey
 
-function saveKey(id, key) {
-  if (!safeStorage.isEncryptionAvailable()) throw new Error('Windows credential encryption is unavailable.');
-  const keys = loadKeys();
+const saveKey = (id, key) => keyVault.update((saved) => {
+  const keys = { ...saved };
   if (key) keys[id] = key; else delete keys[id];
-  fs.writeFileSync(keyFile(), safeStorage.encryptString(JSON.stringify(keys)));
-}
+  return keys;
+});
+
+// Both files are read before anything asks for a secret. Never throws.
+const loadSecrets = () => Promise.all([keyVault.refresh(), mailVault.refresh()]);
+
+// The settings windows save one at a time (S41): saving a secret takes a moment, and another
+// save in between could pair it with an address it was not typed for (S40).
+let lastSave = Promise.resolve();
+const oneSave = (handler) => (...args) => {
+  const run = lastSave.then(() => handler(...args));
+  lastSave = run.catch(() => {});
+  return run;
+};
 
 // Sign in with ChatGPT (S34). The tokens live with the API keys and are never handed to a
 // page: only chatgpt.status() is.
 const chatgpt = createChatGPT({
   load: () => loadKeys().chatgpt || null,
+  reload: async () => { await keyVault.refresh(); return loadKeys().chatgpt || null; },
   save: (account) => saveKey('chatgpt', account),
   open: (url) => shell.openExternal(url),
 });
@@ -1250,18 +1266,18 @@ ipc.handle('memory:enable', (_e, on) => setMemoryEnabled(on));
 const speechKeyMoved = (next, typed) => KeyHome.mustAsk({ saved: voiceCfg.api.baseUrl, next, hasSaved: loadKeys()['speech-api'], typed });
 ipc.handle('voice:get', () => ({ cfg: voiceCfg, defaults: Voices.DEFAULTS, systemLang: systemLang() }));
 ipc.handle('voice:recognizers', () => installedRecognizers());
-ipc.handle('voice:save', (_e, form) => {
+ipc.handle('voice:save', oneSave(async (_e, form) => {
   const next = Voices.normalize(form).api.baseUrl;
   if (next && speechKeyMoved(next, form?.apiKey !== undefined)) return { refused: KeyHome.say('key', true) };
   // The speech-service key goes to safeStorage, never into voice.json.
-  if (form && form.apiKey !== undefined) saveKey('speech-api', String(form.apiKey).trim());
+  if (form && form.apiKey !== undefined) await saveKey('speech-api', String(form.apiKey).trim());
   const heardIn = listenLang();
   // Sound effects on/off belongs to the tray; the window never changes it.
   const saved = saveVoiceCfg({ ...form, sfx: voiceCfg.sfx });
   // a new listening language while the microphone is on: listen again in it
   if (listenLang() !== heardIn && listener && listenMode !== 'ptt') { stopListening(); startListening(); }
   return saved;
-});
+}));
 
 // ---- Voice engines (S13): Kokoro on this computer, or a speech API ----
 let kokoro = null;
@@ -1335,7 +1351,8 @@ ipc.handle('brain:get', async () => {
 const fromSettingsWin = (e) => Boolean(settingsWin) && e.sender === settingsWin.webContents;
 ipc.handle('chatgpt:sign-in', async (e, form) => {
   if (!fromSettingsWin(e)) return { ok: false, say: '' };
-  if (!safeStorage.isEncryptionAvailable()) return { ok: false, say: "The sign-in can't be stored encrypted on this computer." };
+  await keyVault.refresh();
+  if (!keyVault.available()) return { ok: false, say: "The sign-in can't be stored encrypted on this computer." };
   const result = await chatgpt.signIn({ another: Boolean(form?.another) });
   if (result.ok) send('retry'); // it may be what the brain was missing
   return result;
@@ -1410,11 +1427,11 @@ ipc.handle('brain:test', async (_e, form) => {
   return { ok: result.ok, say: result.say, actions: result.actions.map((a) => a.type) };
 });
 
-ipc.handle('brain:save', (_e, form) => {
+ipc.handle('brain:save', oneSave(async (_e, form) => {
   try {
     const rt = fromForm(form);
     if (!form.keyOnly && brainKeyMoved(rt, form.key !== undefined)) return { ok: false, message: KeyHome.say('key', true) };
-    if (form.key !== undefined) saveKey(form.id, String(form.key).trim());
+    if (form.key !== undefined) await saveKey(form.id, String(form.key).trim());
     if (form.keyOnly) {
       send('retry'); // a new key may be what the brain was missing
       return { ok: true };
@@ -1426,7 +1443,7 @@ ipc.handle('brain:save', (_e, form) => {
   } catch (error) {
     return { ok: false, message: error.message };
   }
-});
+}));
 
 // ---- setup check and first-run windows ----
 ipc.handle('doctor:run', () => runDoctor());
@@ -2448,6 +2465,7 @@ let mailCfg = Mail.normalizeSettings({});
 let mailStore = null;
 let mailWin = null;
 const mailPassFile = () => path.join(app.getPath('userData'), 'mail.bin');
+const mailVault = createVault({ file: mailPassFile, storage: safeStorage, fs, empty: '', log: vaultLog('mail') });
 const fromMailWin = (e) => Boolean(mailWin) && e.sender === mailWin.webContents;
 const mailTest = Courier.createConfirm({ prefix: 't', ms: 2 * 60 * 1000, keep: (o) => ({ contactId: String(o.contactId), address: String(o.address), fp: String(o.fp) }) });
 
@@ -2458,18 +2476,9 @@ function loadMail() {
 function canKeepMailPassword() {
   let backend;
   try { backend = process.platform === 'linux' ? safeStorage.getSelectedStorageBackend() : undefined; } catch { backend = undefined; }
-  let available = false;
-  try { available = safeStorage.isEncryptionAvailable(); } catch { available = false; }
-  return Mail.passwordStorable({ available, backend, platform: process.platform });
+  return Mail.passwordStorable({ available: mailVault.available(), backend, platform: process.platform });
 }
-function loadMailPassword() {
-  try {
-    if (!canKeepMailPassword() || !fs.existsSync(mailPassFile())) return '';
-    return safeStorage.decryptString(fs.readFileSync(mailPassFile()));
-  } catch {
-    return '';
-  }
-}
+const loadMailPassword = () => (canKeepMailPassword() ? mailVault.value() : '');
 const mailReady = () => Mail.ready(mailCfg, Boolean(loadMailPassword()));
 function saveMail(next) {
   mailCfg = Mail.normalizeSettings(next);
@@ -2512,7 +2521,7 @@ function mailState() {
 }
 ipc.handle('mail:get', (e) => (fromMailWin(e) ? mailState() : null));
 // form: { host, port, mode, login, from, fromName, password ('' keeps the saved one), clearPassword }
-ipc.handle('mail:save', (e, form) => {
+ipc.handle('mail:save', oneSave(async (e, form) => {
   if (!fromMailWin(e) || !form || typeof form !== 'object') return { ok: false, why: 'That cannot be changed from here.' };
   const next = Mail.normalizeSettings({ ...form, stamp: mailCfg.stamp, verified: mailCfg.verified });
   if (String(form.host || '').trim() && !next.host) return { ok: false, why: "That server name isn't one I can use (for example smtp.example.com)." };
@@ -2524,8 +2533,7 @@ ipc.handle('mail:save', (e, form) => {
   if (password || form.clearPassword) {
     if (password && !canKeepMailPassword()) return { ok: false, why: Mail.SAY.noSafeStorage };
     try {
-      if (password) fs.writeFileSync(mailPassFile(), safeStorage.encryptString(password));
-      else fs.rmSync(mailPassFile(), { force: true });
+      await mailVault.update(() => password || null); // null deletes the file
     } catch {
       return { ok: false, why: "I couldn't save the password." };
     }
@@ -2534,7 +2542,7 @@ ipc.handle('mail:save', (e, form) => {
   saveMail(next);
   console.log('[mail] settings saved'); // nothing more: no server, login or address
   return { ok: true, state: mailState() };
-});
+}));
 // The test send, step 1: what would go where. Nothing is sent yet.
 ipc.handle('mail:test-propose', (e, contactId) => {
   if (!fromMailWin(e)) return { ok: false, why: 'That cannot be done from here.' };
@@ -2793,12 +2801,12 @@ ipc.handle('hub:rooms', (_e, form) => {
 // One settings transition (S27a, FND-004): the old hub is flushed and stopped while
 // hubCfg is still its own, then the new settings go in and the new hub starts from its own
 // position (hublink.js keeps the seq per hub address).
-ipc.handle('hub:save', (_e, form) => {
+ipc.handle('hub:save', oneSave(async (_e, form) => {
   const enabled = Boolean(form?.enabled);
   if (enabled && !Hub.wsUrl(String(form?.url || '').trim())) return { ok: false, message: 'That is not a hub address (for example http://192.168.1.71:3300).' };
   if (hubTokenMoved(String(form?.url || ''), form?.token !== undefined)) return { ok: false, message: KeyHome.say('token') };
-  hubLink.stop();
-  if (form?.token !== undefined) saveKey('hub', String(form.token).trim());
+  if (form?.token !== undefined) await saveKey('hub', String(form.token).trim());
+  hubLink.stop(); // no wait from here on: the old hub must not start again in between
   const next = normalizeHubCfg({ ...form, seqs: hubCfg.seqs });
   // Another hub numbers its messages differently: the list and a pending snapshot from
   // the old one mean nothing there.
@@ -2810,7 +2818,7 @@ ipc.handle('hub:save', (_e, form) => {
   startHub();
   refreshTray();
   return { ok: true };
-});
+}));
 
 ipc.on('npc:hub-done', () => pumpHub());
 
@@ -2919,6 +2927,7 @@ function watchPresence() {
 
 // ---- electron . --doctor ----
 async function doctorCli(alone) {
+  await loadSecrets();
   loadBrainCfg();
   loadScreensCfg(); // S30: See the screen, on or off
   loadHubCfg(); // S22: without it the hub check always said "Off"
@@ -2943,7 +2952,7 @@ if (DOCTOR_CLI) {
 } else {
   app.on('second-instance', (_e, _argv, _cwd, data) => { if (!data?.doctor) summon(); });
 
-  app.whenReady().then(() => {
+  app.whenReady().then(loadSecrets).then(() => {
     // The only web content is our own local pages; the one permission they may
     // use is the camera, and only while "See (camera)" is ticked, or once for /look.
     session.defaultSession.setPermissionRequestHandler((_wc, permission, allow) => allow(permission === 'media' && mediaAllowed(true)));

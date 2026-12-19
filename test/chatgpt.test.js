@@ -312,3 +312,43 @@ test('the Claude login the SDK would find: named, never shown', async () => {
   assert.equal(await ClaudeLogin.find({}, sdk({ authentication: { type: 'oidc_federation' } })), 'federation');
   assert.equal(await ClaudeLogin.find({}, { loadConfig: async () => { throw new Error('broken'); } }), '');
 });
+
+// S41: the account is kept in memory and the file is read again, and saved, asynchronously.
+function shared(file, answer) {
+  const soon = () => new Promise((r) => setImmediate(r));
+  const w = { file, memory: structuredClone(file), posts: 0 };
+  w.account = createChatGPT({
+    load: () => w.memory,
+    reload: async () => { await soon(); w.memory = structuredClone(w.file); return w.memory; },
+    save: async (a) => { await soon(); w.file = structuredClone(a); w.memory = a; },
+    open: async () => {},
+    fetch: async () => { w.posts++; return answer(w); },
+  });
+  return w;
+}
+
+test('a token the doctor renewed in the file is used, not the one in memory', async () => {
+  const w = shared(signedIn(), () => json({}));
+  w.file = signedIn({ access: 'ACCESS-D', refresh: 'REFRESH-D' });
+  assert.equal(await w.account.token({ refused: 'ACCESS-0' }), 'ACCESS-D');
+  assert.equal(w.posts, 0);
+});
+
+test('the doctor renewed first, while ours was being refused: its account stays', async () => {
+  const w = shared(signedIn({ expiresAt: Date.now() - 1000 }), (x) => {
+    x.file = signedIn({ access: 'ACCESS-D', refresh: 'REFRESH-D' });
+    return new Response(JSON.stringify({ error: 'invalid_grant' }), { status: 400 });
+  });
+  assert.equal(await w.account.token(), 'ACCESS-D');
+  assert.equal(w.file.refresh, 'REFRESH-D');
+});
+
+test('a sign-out during a renewal ends signed out, with the new token revoked', async () => {
+  const w = shared(signedIn({ expiresAt: Date.now() - 1000 }), () => json({ access_token: 'ACCESS-1', refresh_token: 'REFRESH-1', expires_in: 3600 }));
+  const asked = w.account.token().catch((e) => e.code);
+  const out = await w.account.signOut();
+  await asked;
+  assert.equal(out.revoked, true);
+  assert.equal(w.file.refresh, undefined);
+  assert.equal(w.account.status().signedIn, false);
+});
