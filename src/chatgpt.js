@@ -193,7 +193,8 @@ function createChatGPT({ load, reload = load, save, canSave = () => true, open, 
       if (renewing) await renewing.catch(() => {}); // or the token it brings would never be revoked
       a = await freshAccount();
       generation++;
-      await save(registration(a));
+      // what is removed is what gets revoked: the doctor may renew it while this waits to write (S44)
+      for (let newer; (newer = await swap(a, registration(a)));) a = newer;
     } finally { leaving--; }
     if (!a.refresh) return { revoked: true };
     for (let i = 0; i < 2; i++) {

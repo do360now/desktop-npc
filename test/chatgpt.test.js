@@ -432,3 +432,20 @@ test('the sign-in command starts the sign-in without waiting for anything first'
   const handler = main.slice(main.indexOf("ipc.handle('chatgpt:sign-in'"));
   assert.match(handler.slice(handler.indexOf('await')), /^await chatgpt\.signIn\(/);
 });
+
+test('renewed by the doctor while a sign-out waits to write: the new token is the one revoked (S44)', async () => {
+  let file = signedIn();
+  const revoked = [];
+  const account = createChatGPT({
+    load: () => file, open: async () => {},
+    save: async (a, only) => {
+      if (file.refresh === 'REFRESH-0') file = signedIn({ access: 'ACCESS-D', refresh: 'REFRESH-D' }); // while it waits
+      check(only, file);
+      file = a;
+    },
+    fetch: async (url, init) => { if (url === SignIn.REVOKE) revoked.push(Object.fromEntries(init.body).token); return new Response('', { status: 200 }); },
+  });
+  assert.deepEqual(await account.signOut(), { revoked: true });
+  assert.deepEqual(revoked, ['REFRESH-D']);
+  assert.deepEqual(file, { clientId: 'oaiapp_1', hostId: 'urn:uuid:h' });
+});

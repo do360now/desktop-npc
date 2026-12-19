@@ -1,12 +1,15 @@
 // One encrypted file of secrets (S41): keys.bin or mail.bin. Electron's safeStorage comes in
 // from main.js and is async, so the secrets are read into memory once and value() gives them
 // from there. Loading and saving run one at a time, in the order they were asked for.
-// `npm run doctor` shares the file: a change holds a lock file, so neither process writes
+// `npm run doctor` shares the file: only one process changes it at a time, so neither writes
 // over what the other just saved (S43).
 'use strict';
 
-const RETRY = new Set(['EEXIST', 'EPERM', 'EACCES', 'EBUSY']); // held, or Windows is still letting go of it
-const NAMELESS_MS = 60 * 1000; // a lock without a process in it: its maker stopped halfway
+const path = require('path');
+const crypto = require('crypto');
+
+const RETRY = new Set(['EPERM', 'EACCES', 'EBUSY']); // Windows: someone still has it open
+const claims = new Set(); // the claim files of this process that are in use
 
 function isRunning(pid) {
   try { process.kill(pid, 0); return true; } catch (error) { return error.code === 'EPERM'; }
@@ -29,34 +32,57 @@ function createVault({
     last = run.catch(() => {});
     return run;
   };
-  const lockFile = () => `${file()}.lock`;
 
-  // Left behind by a process that is gone, or by this one (it runs one change at a time).
-  function abandoned() {
-    try {
-      const owner = Number(fs.readFileSync(lockFile(), 'utf8'));
-      if (owner) return owner === pid || !running(owner);
-      return Date.now() - fs.statSync(lockFile()).mtimeMs > NAMELESS_MS;
-    } catch { return false; }
-  }
-
-  async function locked(job) {
-    for (let waited = 0; ; waited += 25) {
-      try {
-        fs.writeFileSync(lockFile(), String(pid), { flag: 'wx' });
-        break;
-      } catch (error) {
-        if (!RETRY.has(error.code)) throw error;
-        if (waited >= waitMs) throw new Error('Another Ai-01 is using the saved secrets. Try again.');
-      }
-      if (abandoned()) {
-        try { fs.rmSync(lockFile(), { force: true }); } catch { /* tried again below */ }
+  // Windows may refuse for a moment while another program has the file open.
+  async function persist(step) {
+    for (let tries = 0; ; tries++) {
+      try { return step(); } catch (error) {
+        if (!RETRY.has(error.code) || tries >= 10) throw error;
       }
       await sleep(25);
     }
-    try { return await job(); } finally {
-      try { fs.rmSync(lockFile(), { force: true }); } catch { /* abandoned() knows it as ours */ }
+  }
+
+  // The lock (S44): every change makes its own claim file, then looks for others. It goes
+  // ahead only when no running process has one; otherwise it takes its claim back and tries
+  // again a little later. Of two that claim at once, the later one always sees the earlier.
+  // A name is never used twice, so clearing what a stopped process left can't hit a new claim.
+  function othersClaim(mine) {
+    const prefix = `${path.basename(file())}.lock-`;
+    let held = false;
+    for (const name of fs.readdirSync(path.dirname(file()))) {
+      if (!name.startsWith(prefix) || name === mine) continue;
+      const owner = Number.parseInt(name.slice(prefix.length), 10);
+      if (!owner) continue;
+      if (owner === pid ? claims.has(name) : running(owner)) held = true;
+      else try { fs.rmSync(path.join(path.dirname(file()), name), { force: true }); } catch { /* it counts for nothing anyway */ }
     }
+    return held;
+  }
+
+  async function locked(job) {
+    const name = `${path.basename(file())}.lock-${pid}-${crypto.randomBytes(8).toString('hex')}`;
+    const claim = path.join(path.dirname(file()), name);
+    const letGo = async () => {
+      try { await persist(() => fs.rmSync(claim, { force: true })); } catch { /* cleared later */ }
+      claims.delete(name);
+    };
+    for (let waited = 0; ;) {
+      claims.add(name);
+      try {
+        fs.writeFileSync(claim, '');
+        if (!othersClaim(name)) break;
+      } catch (error) {
+        await letGo();
+        throw error;
+      }
+      await letGo();
+      if (waited >= waitMs) throw new Error('Another Ai-01 is using the saved secrets. Try again.');
+      const pause = 10 + Math.floor(Math.random() * 40); // not in step with the other one
+      waited += pause;
+      await sleep(pause);
+    }
+    try { return await job(); } finally { await letGo(); }
   }
 
   // Replaced in one step: a reader sees the old file or the new one, never half of it.
@@ -64,23 +90,25 @@ function createVault({
     const data = await storage.encryptStringAsync(encode(v));
     const next = `${file()}.tmp`;
     fs.writeFileSync(next, data);
-    for (let tries = 0; ; tries++) {
-      try { fs.renameSync(next, file()); return; } catch (error) {
-        if (!RETRY.has(error.code) || tries >= 10) throw error;
-      }
-      await sleep(25);
-    }
+    await persist(() => fs.renameSync(next, file()));
   }
 
   // A file that can't be read leaves the value as it was: what was read earlier is still
-  // right. Gives true when the system wants it encrypted again.
+  // right. Only ENOENT means there is no file (S44): existsSync also says no when the disk or
+  // its permissions fail. Gives true when the system wants it encrypted again.
   async function read() {
     try { available = Boolean(await storage.isAsyncEncryptionAvailable()); } catch { available = false; }
     known = false;
     try {
-      if (!fs.existsSync(file())) { value = empty; known = true; return false; }
+      let data;
+      try { data = fs.readFileSync(file()); } catch (error) {
+        if (error.code !== 'ENOENT') throw error;
+        value = empty;
+        known = true;
+        return false;
+      }
       if (!available) return false;
-      const { result, shouldReEncrypt } = await storage.decryptStringAsync(fs.readFileSync(file()));
+      const { result, shouldReEncrypt } = await storage.decryptStringAsync(data);
       value = decode(result);
       known = true;
       return Boolean(shouldReEncrypt);

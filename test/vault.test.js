@@ -27,13 +27,14 @@ function setup(over = {}) {
     },
   };
   const fs = {
-    existsSync: (f) => files.has(f),
-    readFileSync: (f) => (files.has(f) ? Buffer.from(files.get(f)) : fail('ENOENT')),
-    writeFileSync: (f, b, o) => { if (o?.flag === 'wx' && files.has(f)) fail('EEXIST'); files.set(f, String(b)); },
+    existsSync: (f) => files.has(f) && !w.readError,
+    readFileSync: (f) => { if (w.readError) fail(w.readError); return files.has(f) ? Buffer.from(files.get(f)) : fail('ENOENT'); },
+    writeFileSync: (f, b) => { files.set(f, String(b)); },
+    readdirSync: () => [...files.keys()],
     renameSync: (from, to) => { files.set(to, files.get(from)); files.delete(from); w.writes++; },
     rmSync: (f) => { files.delete(f); },
-    statSync: () => ({ mtimeMs: w.mtime ?? Date.now() }),
   };
+  w.fs = fs;
   w.vault = createVault({
     file: () => 'x', storage, fs, empty: {}, encode: JSON.stringify, decode: JSON.parse, log: (l) => w.lines.push(l),
     pid: 1, running: (pid) => pid === 2, sleep: async () => { w.slept = (w.slept || 0) + 1; w.onSleep?.(); await tick(); }, ...over,
@@ -164,47 +165,83 @@ test('a whole value may replace or delete a file that cannot be read', async () 
 test('a save waits for another process, then keeps what it wrote', async () => {
   const w = setup();
   w.disk = 'enc:{"hub":"OLD"}';
-  w.files.set('x.lock', '2');
-  w.onSleep = () => { if (w.slept === 3) { w.disk = 'enc:{"hub":"NEW"}'; w.files.delete('x.lock'); } };
+  w.files.set('x.lock-2-aa', '');
+  w.onSleep = () => { if (w.slept === 3) { w.disk = 'enc:{"hub":"NEW"}'; w.files.delete('x.lock-2-aa'); } };
   await w.vault.update(put('chatgpt', 'C'));
   assert.equal(w.disk, 'enc:{"hub":"NEW","chatgpt":"C"}');
   assert.deepEqual([...w.files.keys()], ['x']);
 });
 
-test('a lock that is never let go fails the save; one left behind is cleared', async () => {
+test('a lock that is never let go fails the save; those left behind are cleared', async () => {
   const w = setup({ waitMs: 100 });
-  w.files.set('x.lock', '2');
+  w.files.set('x.lock-2-aa', '');
   await assert.rejects(w.vault.update(put('a', '1')), /Another Ai-01/);
-  assert.equal(w.disk, null);
-  assert.equal(w.files.get('x.lock'), '2');
-  for (const left of ['3', '1']) { // a process that is gone, or this one
-    w.files.set('x.lock', left);
-    await w.vault.update(put('a', left));
-    assert.equal(w.vault.value().a, left);
-  }
-  w.files.set('x.lock', '');
-  await assert.rejects(w.vault.update(put('a', '1')), /Another Ai-01/); // perhaps just being made
-  w.mtime = 0;
+  assert.deepEqual([...w.files.keys()], ['x.lock-2-aa']); // nothing saved, its own claim taken back
+  w.files.clear();
+  w.files.set('x.lock-3-bb', ''); // a process that is gone
+  w.files.set('x.lock-1-cc', ''); // this one, from before
+  w.files.set('y.lock-2-dd', ''); // another file's
   await w.vault.update(put('a', '1'));
-  assert.equal(w.files.has('x.lock'), false);
+  assert.deepEqual([...w.files.keys()].sort(), ['x', 'y.lock-2-dd']);
 });
 
-test('two real processes saving at once lose nothing', async () => {
+test('clearing an abandoned lock never removes one that another process just took (S44)', async () => {
+  const w = setup({ waitMs: 100 });
+  w.files.set('x.lock', '3'); // S43's lock, then today's, of a process that is gone
+  w.files.set('x.lock-3-aa', '');
+  const taken = () => { w.files.set('x.lock', '2'); w.files.set('x.lock-2-bb', ''); }; // between looking and clearing
+  const { readFileSync, readdirSync } = w.fs;
+  w.fs.readFileSync = (f, ...rest) => { const got = readFileSync(f, ...rest); if (f === 'x.lock') taken(); return got; };
+  w.fs.readdirSync = (...args) => { const got = readdirSync(...args); taken(); return got; };
+  await w.vault.update(put('a', '1')).catch(() => {});
+  assert.equal(w.files.get('x.lock'), '2');
+  assert.equal(w.files.has('x.lock-2-bb'), true);
+  assert.equal(w.files.has('x.lock-3-aa'), false);
+});
+
+test('two vaults on one file take turns', async () => {
+  const a = setup();
+  let inside = 0;
+  const slow = { isAsyncEncryptionAvailable: async () => true, decryptStringAsync: async (b) => ({ result: String(b).slice(4), shouldReEncrypt: false }),
+    encryptStringAsync: async (t) => { assert.equal(++inside, 1, 'one at a time'); for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r)); inside--; return Buffer.from(`enc:${t}`); } };
+  const make = (pid) => createVault({ file: () => 'x', storage: slow, fs: a.fs, empty: {}, encode: JSON.stringify, decode: JSON.parse, pid, running: () => true, sleep: async (ms) => { for (let i = 0; i < ms; i++) await new Promise((r) => setImmediate(r)); } });
+  const all = [make(1), make(1), make(2)]; // two in one process, one in another
+  await Promise.all(all.flatMap((v, i) => [0, 1, 2, 3].map((n) => v.update(put(`${i}-${n}`, 'x')))));
+  assert.equal(Object.keys(JSON.parse(a.disk.slice(4))).length, 12);
+});
+
+test('a disk error is not "nothing saved" (S44)', async () => {
+  for (const code of ['EIO', 'EPERM', 'EACCES', 'EBUSY']) {
+    const w = setup();
+    w.disk = 'enc:{"speech-api":"OLD"}';
+    w.readError = code;
+    await w.vault.refresh();
+    assert.equal(w.vault.known(), false, code);
+    assert.equal(mustAsk({ saved: 'http://a.test', next: 'http://b.test', hasSaved: w.vault.value()['speech-api'], known: w.vault.known(), typed: false }), true);
+    await assert.rejects(w.vault.update(put('hub', 'T')));
+    assert.equal(w.disk, 'enc:{"speech-api":"OLD"}');
+  }
+});
+
+test('real processes saving at once, with abandoned locks in the way, lose nothing', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ai01-vault-'));
   const script = `
     const { createVault } = require(${JSON.stringify(require.resolve('../src/core/vault.js'))});
+    const fs = require('fs'); const file = ${JSON.stringify(path.join(dir, 'keys.bin'))};
     const pause = () => new Promise((r) => setImmediate(r));
     const storage = { isAsyncEncryptionAvailable: async () => true,
       encryptStringAsync: async (t) => { await pause(); return Buffer.from(t); },
       decryptStringAsync: async (b) => { await pause(); return { result: String(b), shouldReEncrypt: false }; } };
-    const vault = createVault({ file: () => ${JSON.stringify(path.join(dir, 'keys.bin'))}, storage, fs: require('fs'), empty: {}, encode: JSON.stringify, decode: JSON.parse, waitMs: 30000 });
-    (async () => { for (let i = 0; i < 25; i++) await vault.update((v) => ({ ...v, [process.argv[1] + i]: 'x' })); })().catch((e) => { console.error(e); process.exit(1); });
+    const vault = createVault({ file: () => file, storage, fs, empty: {}, encode: JSON.stringify, decode: JSON.parse, waitMs: 30000 });
+    // what a process that was stopped leaves behind (the first name is S43's)
+    const left = () => { for (const name of ['.lock', '.lock-1073741820-' + Math.random()]) try { fs.writeFileSync(file + name, '1073741820', { flag: 'wx' }); } catch {} };
+    (async () => { for (let i = 0; i < 25; i++) { left(); await vault.update((v) => ({ ...v, [process.argv[1] + i]: 'x' })); } })().catch((e) => { console.error(e); process.exit(1); });
   `;
   try {
-    await Promise.all(['a', 'b'].map((name) => new Promise((resolve, reject) => {
+    await Promise.all(['a', 'b', 'c'].map((name) => new Promise((resolve, reject) => {
       execFile(process.execPath, ['-e', script, name], (error, _out, err) => (error ? reject(new Error(err)) : resolve()));
     })));
-    assert.equal(Object.keys(JSON.parse(fs.readFileSync(path.join(dir, 'keys.bin'), 'utf8'))).length, 50);
-    assert.deepEqual(fs.readdirSync(dir), ['keys.bin']);
+    assert.equal(Object.keys(JSON.parse(fs.readFileSync(path.join(dir, 'keys.bin'), 'utf8'))).length, 75);
+    assert.deepEqual(fs.readdirSync(dir).filter((f) => f !== 'keys.bin.lock' && !f.includes('1073741820')), ['keys.bin']);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
