@@ -4,7 +4,7 @@
 - **Agent:** Opus-Windows (Claude Opus 5.5, Claude Code on cmc's Windows machine), the implementer
 - **State:** done. This was the last part of the inference optimisation plan.
 - **Stopped because:** done
-- **Branch and last commit:** `roadmap` @ `9bee86a`. Pushed (2026-12-19), not in `main`, not reviewed, not released.
+- **Branch and last commit:** `roadmap` @ `9bee86a`. Pushed (2026-12-19), not in `main`, not released. Fixes from its review: `7628a29`, not pushed.
 
 There was no review of `a7a4293` (N2) in `ai-01-timing-2026-12-19` after #8599, so nothing to settle.
 
@@ -42,7 +42,22 @@ There was no review of `a7a4293` (N2) in `ai-01-timing-2026-12-19` after #8599, 
 - In the real app (disposable profile, mock brain on loopback, fake voice, hub off): off measured nothing and sent nothing;
   on gave the right numbers for a plain, queued, silent, 400 then 422, cut-off and rate-limited turn. The plain turn matched the
   page's own stopwatch within 2 ms. One entry per reply, nothing in the profile's JSON files, no other address asked.
-- Not checked: a review; a real model or voice; heard, tick, back and hub turns in the app (tests only); Linux and macOS.
+- Not checked: a real model or voice; heard, tick, back and hub turns in the app (tests only); Linux and macOS.
+
+## After its review (2026-12-19)
+
+A fresh agent, started by the implementer on the same machine, reviewed `a7a4293` and `9bee86a` read-only: no defects, five
+remarks. Settled in `7628a29`:
+
+1. A reply that is in when everything is cleared stays open until its own `done()`: "not shown" after a reset that hid it,
+   replied if it still showed (sent away, the bubble types on). Before, it always counted as replied.
+2. `timings.meter()` gives each call its meter; one from before the switch is not counted.
+3. "Repaired" counts only fixes to the form (`isRepair` in `reply.js`), not Ai-01's own rules. A new fix has to be listed
+   as one or the other; a test checks that.
+4. and 5. The window says what silent and failed mean for hub notices, and that the Brain time is of usable answers only.
+
+`npm test`: 933/933. The new tests fail on the old code. `npm run smoke:email` passed on Windows. Not checked: the new text
+in the window on screen, real models and voices, Linux and macOS.
 
 ## Decisions I made
 
@@ -58,11 +73,11 @@ Nothing new. Still open from S48: whether a goodbye should wait for an open offe
 ## For cmc
 
 - Optional: tray, Activity..., tick "Measure how long replies take", and use Ai-01 as usual for a while.
-- Decide: a review of N2 and N3 by a fresh reviewer, and what comes next.
+- Decide: pushing the review fixes, merging N2 and N3 into `main`, and what comes next.
 
 ## Next prompt
 
-The plan is finished, so the next session is a read-only review, if cmc wants one:
+The plan is finished and reviewed. This was the prompt for the review:
 
 ```
 You're a fresh reviewer on Ai-01 in C:\git\helloai-dojo\desktop-npc, branch roadmap. Read-only:
