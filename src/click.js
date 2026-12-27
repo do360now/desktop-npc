@@ -234,23 +234,30 @@ function clickOnce({ spawn, paths, last, env = process.env, timeout = 10000 }) {
         if (buf.length > 4096) settle({ word: 'unknown' });
         return;
       }
-      if (asked) return; // last() is running, or already decided the order
-      if (!/^#ready\r?\n/m.test(buf)) {
-        if (buf.length > 4096) settle({ word: 'failed' });
+      if (!asked) {
+        if (!/^#ready\r?\n/m.test(buf)) {
+          if (buf.length > 4096) settle({ word: 'failed' });
+          return;
+        }
+        // #ready is here: the 4096 cap still counts everything received so far
+        if (buf.length > 4096) { settle({ word: 'failed' }); return; }
+        asked = true;
+        let go;
+        try { go = last(); } catch { go = null; }
+        if (over) return; // the result is already fixed: no order is written
+        const numbers = go && go.bounds && go.at && [go.hwnd, go.bounds.x, go.bounds.y, go.bounds.width, go.bounds.height, go.at.x, go.at.y, go.pid];
+        if (!numbers || !numbers.every(Number.isSafeInteger)) {
+          try { child.stdin.end(); } catch { /* nothing to write */ }
+          settle({ word: 'failed', why: go && go.why });
+          return;
+        }
+        ordered = true; // the boundary: from here a problem is 'unknown', not 'failed'
+        buf = ''; // everything so far, including this same chunk, is dropped
+        try { child.stdin.end(`${numbers.join(' ')}\n`); } catch { settle({ word: 'unknown' }); return; }
         return;
       }
-      asked = true;
-      let go;
-      try { go = last(); } catch { go = null; }
-      const numbers = go && go.bounds && go.at && [go.hwnd, go.bounds.x, go.bounds.y, go.bounds.width, go.bounds.height, go.at.x, go.at.y, go.pid];
-      if (!numbers || !numbers.every(Number.isSafeInteger)) {
-        try { child.stdin.end(); } catch { /* nothing to write */ }
-        settle({ word: 'failed', why: go && go.why });
-        return;
-      }
-      ordered = true; // the boundary: from here a problem is 'unknown', not 'failed'
-      try { child.stdin.end(`${numbers.join(' ')}\n`); } catch { settle({ word: 'unknown' }); return; }
-      buf = ''; // everything so far, including this same chunk, is dropped
+      // asked but not yet ordered: data that arrived while last() ran; still before the order
+      if (buf.length > 4096) settle({ word: 'failed' });
     });
   });
 }

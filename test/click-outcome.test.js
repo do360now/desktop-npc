@@ -379,3 +379,98 @@ function loadSettleOffer() {
   f.setGo = (fn) => { go = fn; }; // shares the `go` that api.clickGo reads
   return Object.assign(f, { said });
 }
+
+test('T13: close/error inside last() fixes the result; the order is never written', async () => {
+  for (const kind of ['close', 'error']) {
+    const child = fakeChild();
+    const result = clickOnce({
+      spawn: () => child, paths: ['x'], env: {},
+      last: () => { child.emit(kind, kind === 'close' ? 0 : new Error('x')); return go; },
+    });
+    child.stdout.emit('data', '#ready\r\n');
+    child.stdout.emit('data', '#clicked back\r\n');
+    assert.deepEqual(await result, { word: 'failed' }, kind);
+    assert.doesNotMatch(child.stdin.sent || '', /^\d/, `${kind}: no order numbers`); // no order written
+  }
+});
+
+test('T14: more than 4096 characters before the order is failed, no order written', async () => {
+  // inside last()
+  {
+    const child = fakeChild();
+    const result = clickOnce({ spawn: () => child, paths: ['x'], env: {}, last: () => { child.stdout.emit('data', 'x'.repeat(4097)); return go; } });
+    child.stdout.emit('data', '#ready\r\n');
+    child.stdout.emit('data', '#clicked back\r\n');
+    assert.deepEqual(await result, { word: 'failed' });
+    assert.doesNotMatch(child.stdin.sent || '', /^\d/);
+  }
+  // in one chunk before #ready
+  {
+    const child = fakeChild();
+    const result = clickOnce({ spawn: () => child, paths: ['x'], env: {}, last: () => go });
+    child.stdout.emit('data', 'x'.repeat(4097));
+    child.stdout.emit('data', '#ready\r\n');
+    child.stdout.emit('data', '#clicked back\r\n');
+    assert.deepEqual(await result, { word: 'failed' });
+    assert.doesNotMatch(child.stdin.sent || '', /^\d/);
+  }
+  // in one chunk after #ready
+  {
+    const child = fakeChild();
+    const result = clickOnce({ spawn: () => child, paths: ['x'], env: {}, last: () => go });
+    child.stdout.emit('data', '#ready\r\n' + 'x'.repeat(4097));
+    child.stdout.emit('data', '#clicked back\r\n');
+    assert.deepEqual(await result, { word: 'failed' });
+    assert.doesNotMatch(child.stdin.sent || '', /^\d/);
+  }
+  // built up over several chunks, #ready arriving last
+  {
+    const child = fakeChild();
+    const result = clickOnce({ spawn: () => child, paths: ['x'], env: {}, last: () => go });
+    child.stdout.emit('data', 'x'.repeat(2000));
+    child.stdout.emit('data', 'x'.repeat(2000));
+    child.stdout.emit('data', '#ready\r\n' + 'x'.repeat(100));
+    child.stdout.emit('data', '#clicked back\r\n');
+    assert.deepEqual(await result, { word: 'failed' });
+    assert.doesNotMatch(child.stdin.sent || '', /^\d/);
+  }
+  // exactly 4096 characters in all: at the limit, a normal order and answer
+  {
+    const child = fakeChild();
+    const result = clickOnce({ spawn: () => child, paths: ['x'], env: {}, last: () => go });
+    child.stdout.emit('data', '#ready\r\n' + 'x'.repeat(4096 - 8));
+    child.stdout.emit('data', '#clicked back\r\n');
+    assert.deepEqual(await result, { word: 'clicked', back: true });
+  }
+});
+
+test('T15: the answer in the same chunk as #ready never counts, even through the order write', async () => {
+  const child = fakeChild();
+  const origEnd = child.stdin.end.bind(child.stdin);
+  child.stdin.end = (s = '') => {
+    origEnd(s);
+    child.stdout.emit('data', '\n'); // one more line end on stdout as the order goes out
+  };
+  const result = clickOnce({ spawn: () => child, paths: ['x'], env: {}, last: () => go });
+  child.stdout.emit('data', '#ready\r\n#clicked back\r\n');
+  child.emit('close', 0);
+  assert.deepEqual(await result, { word: 'unknown' }); // never clicked
+});
+
+test('T16: last() throwing, and a timeout before ready with a throwing kill, both resolve failed', async () => {
+  // last() throws
+  {
+    const child = fakeChild();
+    const result = clickOnce({ spawn: () => child, paths: ['x'], env: {}, last: () => { throw new Error('x'); } });
+    child.stdout.emit('data', '#ready\r\n');
+    assert.equal((await result).word, 'failed');
+    assert.doesNotMatch(child.stdin.sent || '', /^\d/);
+  }
+  // timeout before ready, kill throws
+  {
+    const child = fakeChild({ killThrows: true });
+    const result = clickOnce({ spawn: () => child, paths: ['x'], env: {}, last: () => go, timeout: 5 });
+    assert.deepEqual(await result, { word: 'failed' });
+    assert.doesNotMatch(child.stdin.sent || '', /^\d/);
+  }
+});
