@@ -128,16 +128,19 @@ function app({ voice = true, lag = 20, talk = 1000, wake = 5, starts = 1, engine
     ${line('const isSpeaking')}
     ${block('const speaker = NpcSpeech.create({', '\n});')}
     ${block('const hubFree', ';\n')}
-    const NpcPoint = { wantsClick: () => true, fromBox: NpcPointCore.fromBox }; // asked only for a turn with a picture and a spot
+    let clickAsk = true;
+    const NpcPoint = { wantsClick: () => clickAsk, fromBox: NpcPointCore.fromBox }; // asked only for a turn with a picture and a spot
     const MARK_SECONDS = 4;
     ${['say', 'hideBubble', 'showThinking', 'quiet', 'ask', 'present', 'pointAt', 'play', 'leave', 'clearTurns', 'thinking',
     'dropScreenOffer', 'setResting', 'quietLine', 'onPresence', 'onQuiet', 'stopVoice',
     'userTurn', 'presentHub', 'endHub', 'deliverHub', 'dueLabel', ...OFFERS, ...BOX].map(real).join('\n')}
     ${['clearToSend', 'settleOffer', 'userTurnOpen', 'watchReply'].map(maybe).join('\n')}
     return { say, hideBubble, quiet, ask, answersOffer, showPostOffer, onPresence, onQuiet, userTurn, speaker, clear: clearTurns, leave,
-      showScreenOffer, boxText, boxFraction, boxStart, boxMove, boxEnd, boxMade, boxToWhole, dropShot, dropBoxDrag, answerOffer, showClickOffer,
+      showScreenOffer, boxText, boxFraction, boxStart, boxMove, boxEnd, boxMade, boxToWhole, dropShot, dropBoxDrag, answerOffer, showClickOffer, dropScreenOffer,
       getShot: () => shotImg, getOffer: () => offer, getBox: () => boxDrag, getFrame: () => boxFrameEl, getSentBoxes: () => sentBoxes,
       setOverOwn: (v) => { overOwn = v; },
+      setDrag: (v) => { drag = v; },
+      setClickAsk: (v) => { clickAsk = v; },
       hub: (n) => { hubQueue.push({ ...n, epoch: hubEpoch }); return deliverHub(); }, moveHub: () => { hubEpoch++; } };`;
   const fns = new Function(...Object.keys(env), body)(...Object.values(env));
   return Object.assign(env, fns, {

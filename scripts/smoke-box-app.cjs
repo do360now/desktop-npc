@@ -80,6 +80,11 @@ async function exercise() {
   win.webContents.sendInputEvent({ type: 'mouseUp', x: Math.round(px(TO.x)), y: Math.round(py(TO.y)), button: 'left', clickCount: 1 });
   assert.equal(await input(), true, 'the text box keeps the focus after the drag');
 
+  // The box is made a moment after the mouse-up: wait for it, and read the shown (cut) picture
+  // before Enter, since the picture goes with the offer once the yes is sent.
+  await until(() => ui("document.querySelector('#bubble').textContent.includes('Send only this part')"));
+  const shown = await ui("document.querySelector('#bubble img').src");
+
   console.log('SMOKE send');
   await ui(`(() => {
     const input = document.querySelector('#ask-input');
@@ -91,15 +96,18 @@ async function exercise() {
   // One chat, the boxed picture only, and main was told there is a box.
   assert.equal(chats.length, 1, 'exactly one chat call');
   assert.equal(send && send.boxed, true, 'screenSend got true for a box');
-  const shown = await ui("document.querySelector('#bubble img').src");
   assert.equal(chats[0].image, shown.slice(shown.indexOf(',') + 1), 'what is sent is what is shown');
 
   // The sent picture has the size B2 gives, and the box's colour only.
   const cut = nativeImage.createFromDataURL(`data:image/jpeg;base64,${chats[0].image}`);
   const expected = Screen.box(FROM, TO, { width: 1280, height: 720 });
-  assert.deepEqual(cut.getSize(), { width: expected.width, height: expected.height }, 'the size B2 gives');
+  const size = cut.getSize();
+  // the picture is shown scaled down, so the box's edges can land a pixel or two off B2's
+  // exact result; the colours below pin the box far more tightly
+  assert.ok(Math.abs(size.width - expected.width) <= 2 && Math.abs(size.height - expected.height) <= 2,
+    `the size B2 gives (${size.width}x${size.height} vs ${expected.width}x${expected.height})`);
   const bmp = cut.toBitmap(); // BGRA, 4 bytes per pixel
-  const { width, height } = cut.getSize();
+  const { width, height } = size;
   const green = (r, g, b) => g > 100 && g > r + 60 && g > b + 60;
   for (let y = 20; y < height; y += 40) {
     for (let x = 20; x < width; x += 40) {

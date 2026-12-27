@@ -9,7 +9,10 @@ const { once } = require('node:events');
 
 async function run() {
   if (process.platform !== 'linux') throw new Error('UI UNVERIFIED: smoke-box runs only on Linux.');
+  // Only xvfb-run's own display: it makes a temp folder named xvfb-run.XXXXXX and points
+  // XAUTHORITY inside it. Merely having an XAUTHORITY is not enough (cmc's desktop has one too).
   if (!process.env.XAUTHORITY) throw new Error('UI UNVERIFIED: no XAUTHORITY. Run with xvfb-run -a.');
+  if (!/xvfb-run\./.test(process.env.XAUTHORITY)) throw new Error('UI UNVERIFIED: XAUTHORITY is not xvfb-run\'s. Run with xvfb-run -a.');
   // Do not invoke electron's auto-downloader.
   const pkg = path.dirname(require.resolve('electron/package.json'));
   const binary = process.env.ELECTRON_OVERRIDE_DIST_PATH
