@@ -32,8 +32,25 @@ test('Q1 P1: only the seven system calls, only the four interface calls, no forb
     'Invoke', 'Start-Process', 'Process.Start', 'Out-File', 'Set-Content', 'Add-Content',
     'System.Net', 'CopyFromScreen']) assert.ok(!script.includes(w), w);
   assert.doesNotMatch(script, /\.m\d+\s*\(/);
-  for (const call of ['CompareElements', 'ElementFromPoint', 'GetRuntimeId', 'GetCurrentPropertyValue']) {
-    assert.ok(script.includes('.' + call + '('), call + ' is called, no other interface method');
+
+  // Exactly the four interface methods are called, on uia, e and kept and no other
+  // receiver. A call such as uia.FindFirst(...) must fail here.
+  const four = ['CompareElements', 'ElementFromPoint', 'GetRuntimeId', 'GetCurrentPropertyValue'];
+  const called = [...script.matchAll(/\b(uia|e|kept)\.(\w+)\s*\(/g)].map((m) => m[2]);
+  assert.deepEqual([...new Set(called)].sort(), [...four].sort(),
+    'exactly CompareElements, ElementFromPoint, GetRuntimeId and GetCurrentPropertyValue are called');
+  for (const m of four) {
+    for (const r of [...script.matchAll(new RegExp('\\b(\\w+)\\.' + m + '\\s*\\(', 'g'))]) {
+      assert.ok(['uia', 'e', 'kept'].includes(r[1]),
+        m + ' is called on ' + r[1] + ', not uia/e/kept (no other interface-typed receiver)');
+    }
+  }
+  // The two interfaces declare no names other than the four and the m<n> placeholders.
+  for (const name of ['IAi01Automation', 'IAi01Element']) {
+    for (const method of methods(name)) {
+      assert.match(method, /^(m\d+|CompareElements|ElementFromPoint|GetRuntimeId|GetCurrentPropertyValue)$/,
+        name + ' declares an unexpected method: ' + method);
+    }
   }
 });
 
@@ -58,12 +75,30 @@ test('Q3 result: one C2A line with the fields in order, other output fixed', () 
     'The spot is the window that was in front.', 'Nothing to measure.', 'You may move the mouse away now.']) {
     assert.ok(script.includes(s), s);
   }
-  // Other output holds no variable except label, seconds, the expect word and the countdown.
-  const writes = [...script.matchAll(/Out\.WriteLine\("([^"]*)"\)/g)].map((m) => m[1]);
-  for (const w of writes) {
-    if (w.startsWith('C2A ')) continue;
-    for (const v of w.matchAll(/\$(\w+)/g)) {
-      assert.ok(['Label', 'Seconds', 'Expect'].includes(v[1]), `output variable $${v[1]} in: ${w}`);
+  // Every WriteLine argument is one single-quoted string with no variable, one
+  // double-quoted string with only the allowed variables, or exactly $i. A
+  // concatenation such as 'spot ' + $place must fail here.
+  const writes = [...script.matchAll(/Out\.WriteLine\s*\(/g)].map((m) => m.index + m[0].length);
+  assert.ok(writes.length > 0, 'some WriteLine calls');
+  for (const start of writes) {
+    const after = script.slice(start).replace(/^\s*/, '');
+    if (after.startsWith("'") || after.startsWith('"')) {
+      const q = after[0];
+      const close = after.indexOf(q, 1);
+      assert.ok(close >= 0, 'unterminated literal: ' + after.slice(0, 40));
+      const inner = after.slice(1, close);
+      const tail = after.slice(close + 1).replace(/^\s*/, '');
+      assert.ok(tail.startsWith(')'),
+        'WriteLine argument must be one literal, not a concatenation: ' + after.slice(0, 40));
+      if (q === "'") {
+        assert.ok(!inner.includes('$'), 'single-quoted output must hold no variable: ' + inner.slice(0, 40));
+      } else {
+        for (const v of inner.matchAll(/\$(\w+)/g)) {
+          assert.ok(['Label', 'Seconds', 'Expect'].includes(v[1]), `output variable $${v[1]} in: ${inner.slice(0, 60)}`);
+        }
+      }
+    } else {
+      assert.match(after, /^\$i\s*\)/, 'WriteLine argument must be a literal or $i, got: ' + after.slice(0, 40));
     }
   }
 });
