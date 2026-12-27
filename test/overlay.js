@@ -32,7 +32,7 @@ const block = (start, end) => { // a const of more than one line
 };
 const OFFERS = ['dropOffer', 'cancelOffer', 'showOffer', 'showPostOffer', 'showPrivateOffer', 'showClickOffer', 'answerOffer', 'answersOffer', 'showChip'];
 // C3: the box the user drags on a screen offer's picture, run as the real functions.
-const BOX = ['showScreenOffer', 'putShot', 'boxText', 'boxFraction', 'boxStart', 'boxMove', 'boxEnd', 'drawBoxFrame', 'removeBoxFrame', 'dropBoxDrag', 'cutBox', 'boxMade', 'boxToWhole', 'dropShot', 'answerScreen'];
+const BOX = ['showScreenOffer', 'putShot', 'boxText', 'boxFraction', 'boxStart', 'boxMove', 'boxEnd', 'drawBoxFrame', 'removeBoxFrame', 'dropBoxDrag', 'cutBox', 'boxMade', 'boxToWhole', 'dropShot', 'answerScreen', 'ownHeld', 'enterOwn', 'leaveOwn', 'enterShot', 'leaveShot'];
 const maybe = (name) => (source.includes(`function ${name}(`) ? real(name) : '');
 
 // voice: speaks for `talk` ms, its start `lag` ms after being asked. wake: ms to wake the device.
@@ -115,7 +115,7 @@ function app({ voice = true, lag = 20, talk = 1000, wake = 5, starts = 1, engine
     },
   };
   const body = `
-    let speech = 0, speechDone = Promise.resolve(), now = 0, overChips = false, overOwn = false, generation = 0, codeSpeech = -1, hubEpoch = 0;
+    let speech = 0, speechDone = Promise.resolve(), now = 0, overChips = false, overOwn = null, generation = 0, codeSpeech = -1, hubEpoch = 0;
     ${state}
     const slog = () => {}, stopMoving = () => {}, cameraFor = () => ({}), clamp = (v) => v, showNote = (t) => note('note', t);
     const dropClipOffer = () => {};

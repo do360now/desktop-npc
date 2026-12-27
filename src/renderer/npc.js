@@ -1023,8 +1023,8 @@ function putShot(src) {
   shotImg.src = src;
   shotImg.className = 'screen-shot'; // C3: only an unboxed picture takes the mouse
   shotImg.addEventListener('mousedown', (e) => boxStart(e)); // a box starts on a left press
-  shotImg.addEventListener('mouseenter', () => { if (offer?.kind === 'screen' && !offer.box) api.setClickThrough(false); });
-  shotImg.addEventListener('mouseleave', () => { if (!drag && !boxDrag) api.setClickThrough(true); });
+  shotImg.addEventListener('mouseenter', enterShot);
+  shotImg.addEventListener('mouseleave', leaveShot);
   bubbleEl.append(shotImg);
 }
 // S33: the same picture with the spot marked, and the question. Only the Click button or
@@ -1048,14 +1048,14 @@ function dropShot() {
   if (!shotImg) return;
   if (boxDrag && boxDrag.img !== shotImg) { // C3: a new offer replaced the picture under the drag
     dropBoxDrag();
-    if (!overOwn) api.setClickThrough(true);
+    if (!ownHeld()) api.setClickThrough(true);
   }
-  if (offer?.kind === 'screen' || offer?.kind === 'click') return;
+  if ((offer?.kind === 'screen' || offer?.kind === 'click') && offerOpen()) return; // keep the picture only while its offer is still open (finding 2: same frame)
   dropBoxDrag();
   shotImg.remove();
   shotImg.removeAttribute('src');
   shotImg = null;
-  if (!drag && !overOwn) api.setClickThrough(true); // it went away under the pointer: no mouseleave comes
+  if (!drag && !ownHeld()) api.setClickThrough(true); // it went away under the pointer: no mouseleave comes
 }
 
 // ---- C3: the box the user drags on the picture ----
@@ -1094,12 +1094,12 @@ function boxEnd(e) {
   const d = boxDrag;
   boxDrag = null;
   removeBoxFrame();
-  if (!screenShowing() || d.img !== shotImg) { if (!overOwn) api.setClickThrough(true); return; } // the offer or picture went meanwhile
+  if (!screenShowing() || d.img !== shotImg) { if (!ownHeld()) api.setClickThrough(true); return; } // the offer or picture went meanwhile
   const size = shotImg?.naturalWidth ? { width: shotImg.naturalWidth, height: shotImg.naturalHeight } : null;
   const made = size && d ? NpcScreen.box(d.from, d.to, size) : null;
   if (made) { boxMade(made, size, e); return; } // boxMade gives the mouse back
   if (d.moved) showNote(BOX_SMALL);
-  if (!(e?.target === shotImg) && !overOwn) api.setClickThrough(true);
+  if (!(e?.target === shotImg) && !ownHeld()) api.setClickThrough(true);
 }
 function drawBoxFrame() {
   if (!boxDrag || !boxFrameEl) return;
@@ -1141,7 +1141,7 @@ function cutBox(box) {
 // what is shown is what is sent. On a failed cut the whole picture stays, with a note.
 function boxMade(box, size, e) {
   const cut = cutBox(box);
-  if (!cut) { showNote(BOX_FAIL); if (!(e?.target === shotImg) && !overOwn) api.setClickThrough(true); return; }
+  if (!cut) { showNote(BOX_FAIL); if (!(e?.target === shotImg) && !ownHeld()) api.setClickThrough(true); return; }
   offer.box = box;
   offer.size = size;
   offer.image = cut;
@@ -1150,7 +1150,7 @@ function boxMade(box, size, e) {
   bubbleEl.textContent = boxText(offer);
   bubbleEl.append(shotImg); // setting the text removed the picture: put it back
   setChips(NpcChips.forScreenBox(offer.id));
-  if (!overOwn) api.setClickThrough(true); // a boxed picture does not take the mouse
+  if (!ownHeld()) api.setClickThrough(true); // a boxed picture does not take the mouse
 }
 // B6: Whole picture brings back the first picture, text and buttons; a new box can be drawn.
 function boxToWhole() {
@@ -1473,8 +1473,8 @@ cardInputEl.addEventListener('keydown', (e) => {
   }
 });
 cardInputEl.addEventListener('blur', () => { if (!st.controlled) api.setKeyboard(false); });
-cardEl.addEventListener('mouseenter', () => { overOwn = true; api.setClickThrough(false); });
-cardEl.addEventListener('mouseleave', () => { overOwn = false; if (!drag && !boxDrag) api.setClickThrough(true); });
+cardEl.addEventListener('mouseenter', () => enterOwn(cardEl, false));
+cardEl.addEventListener('mouseleave', () => leaveOwn(false));
 
 api.on('email-card', (r) => {
   if (r?.card) {
@@ -1512,6 +1512,7 @@ function clearTurns() {
   const { cancel } = turns.clear();
   timing.cleared();
   generation++;
+  for (const id of Object.keys(sentBoxes)) delete sentBoxes[id]; // C3: the box's numbers go with a cleared turn
   if (cancel) api.cancel(cancel);
   return Boolean(cancel);
 }
@@ -1519,7 +1520,33 @@ function clearTurns() {
 // ---------- chips (S18) ----------
 // The row under the bubble belongs to one speech: it shows while that bubble does and
 // goes with it. Chips come only from NpcChips (fixed kinds), never from a reply.
-let chips = [], chipSpeech = -1, overChips = false, overOwn = false; // overOwn: the pointer on Ai-01, the text box, the chips, the code or the card
+let chips = [], chipSpeech = -1, overChips = false, overOwn = null; // overOwn: the own part under the pointer (Ai-01, the text box, the chips, the code or the card); null when on none
+
+// B11: the pointer is on an own part only while that part is still shown, itself and up its
+// chain. Keeping the element (not a flag) means a part that vanishes under the pointer stops
+// counting at once, with no other bookkeeping (finding 1).
+function ownHeld() {
+  for (let el = overOwn; el; el = el.parentElement) if (el.hidden) return false;
+  return Boolean(overOwn);
+}
+// The listeners call these; the tests run them as the real handlers. `row` is the bubble's own
+// parts (the chips, the code), whose leave is also a leave of that row.
+function enterOwn(el, row) {
+  overOwn = el;
+  if (row) overChips = true;
+  api.setClickThrough(false);
+}
+function leaveOwn(row) {
+  overOwn = null;
+  if (row) overChips = false;
+  if (!drag && !boxDrag) api.setClickThrough(true);
+}
+function enterShot() {
+  if (offer?.kind === 'screen' && !offer.box) api.setClickThrough(false);
+}
+function leaveShot() {
+  if (!drag && !boxDrag) api.setClickThrough(true);
+}
 
 function setChips(list) {
   chips = list || [];
@@ -2087,8 +2114,8 @@ window.addEventListener('keyup', (e) => { if (KEYMAP[e.code]) keys.delete(KEYMAP
 let drag = null;
 for (const el of [canvas, askEl, chipsEl, codeEl]) {
   const row = el === chipsEl || el === codeEl; // the bubble's own parts: it waits while the pointer is on them
-  el.addEventListener('mouseenter', () => { overOwn = true; if (row) overChips = true; api.setClickThrough(false); });
-  el.addEventListener('mouseleave', () => { overOwn = false; if (row) overChips = false; if (!drag && !boxDrag) api.setClickThrough(true); });
+  el.addEventListener('mouseenter', () => enterOwn(el, row));
+  el.addEventListener('mouseleave', () => leaveOwn(row));
 }
 canvas.addEventListener('mouseenter', () => { if (st.mode === 'active') st.statusUntil = now + 4; });
 
