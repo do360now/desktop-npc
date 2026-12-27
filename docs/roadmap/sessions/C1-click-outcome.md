@@ -26,7 +26,7 @@ and Ai-01 says "I couldn't click there." The click may have happened, so the use
 - **R3 One order at most.** Never a second write, helper or retry.
 - **R4 Stopped before the result.** On every path after the helper has started, `child.kill()` is called before
   the promise resolves, unless the helper has already closed. No timer is left behind. A late event, or a kill
-  that throws, does no harm.
+  that throws, never changes the result or rejects the promise.
 - **R5 The helper's own count.** In `CLICK_SCRIPT`, `SendInput` returning 0 or 1 is `failed`, 2 is `unknown`
   (keep the extra button-up and the pointer restore), 3 or 4 is `clicked`. Every existing check stays, in order.
 - **R6 The words.** `unknown` says exactly: "I couldn't confirm the click. Check the app before trying again."

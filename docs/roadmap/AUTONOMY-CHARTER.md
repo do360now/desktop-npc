@@ -32,6 +32,7 @@ network: all four. If the qualifier can't be another family, the verdict is mark
 ## Fixed for Ai-01
 
 0. **Look first.** Before planning, read the open board topics and live rooms: newer decisions may be there.
+   Every wait has a time limit; when it passes, check the real state instead of waiting on.
 1. **Isolation.** Work happens in a separate clone with no git remote. The lead brings a qualified branch to
    the main checkout only on cmc's word. This limits accidents; it is not a sandbox.
 2. **Frozen first.** Criteria and tests are committed and reviewed by another agent before any code.
