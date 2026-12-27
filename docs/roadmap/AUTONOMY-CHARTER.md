@@ -2,8 +2,7 @@
 
 **Status: draft, on trial with C1. Not in force for other work until cmc approves it.**
 
-The team process is the hub's: `docs/WAY-OF-WORKING.md` in helloai-hub (candidate `5f9ac6f`, waiting for
-cmc's merge; until then `docs/team-workflow.md`). This page adds only what is different or fixed for Ai-01.
+The team process is the hub's: `docs/WAY-OF-WORKING.md` in helloai-hub (merged at `5f9ac6f`). This page adds only what is different or fixed for Ai-01.
 If they conflict, stop and ask cmc. [README.md](README.md) still holds the app's promises and test rules.
 
 ## What the lead may do without asking
@@ -15,8 +14,8 @@ board, writes the prompts, spawns the approved roles, sends fixes back, and rest
 ## What always needs cmc, each time
 
 Merge, push, tag, release or publish. Spending or new accounts. Deleting data. Scope changes. A new role or
-model family. Changing acceptance criteria after results. Going past a cap. Running Ai-01 on cmc's desktop, or
-using a real profile, key, mailbox, microphone or camera.
+model family. Changing criteria or tests once they are frozen. Going past a cap. Running Ai-01 on cmc's desktop, any
+real click or key press, or using a real profile, key, mailbox, microphone or camera.
 
 ## Roles
 
@@ -24,7 +23,7 @@ using a real profile, key, mailbox, microphone or camera.
 | --- | --- |
 | Lead | Plans, coordinates, reports. Writes no product code and gives no verdict. |
 | Writer | One per task, and the only one who commits. |
-| Reviewer | Reads the exact commit and records a verdict before reading the room. |
+| Reviewer | Reviews the plan, then the code: reads the exact commit and records a verdict before reading the room. |
 | Qualifier | Another model family than the writer. Runs the frozen tests in a fresh clone. |
 
 Small, reversible work: a writer and a reviewer. Anything touching clicks, sending, keys, privacy or the
@@ -32,11 +31,12 @@ network: all four. If the qualifier can't be another family, the verdict is mark
 
 ## Fixed for Ai-01
 
+0. **Look first.** Before planning, read the open board topics and live rooms: newer decisions may be there.
 1. **Isolation.** Work happens in a separate clone with no git remote. The lead brings a qualified branch to
    the main checkout only on cmc's word. This limits accidents; it is not a sandbox.
 2. **Frozen first.** Criteria and tests are committed and reviewed by another agent before any code.
 3. **Verdicts** name a commit. A new commit makes older verdicts STALE.
-4. **Caps.** 5 agents, 2 fix rounds. A FAIL is never outvoted by adding reviewers.
+4. **Caps.** 5 agents, 2 fix rounds for the whole task, plan corrections included. A FAIL is never outvoted by adding reviewers.
 5. **Windows, sound, voice and looks** can't be checked by agents on Linux. They go on one list for cmc and are
    never reported as passed.
 6. **Lessons.** Each task ends with what the process got wrong, and a proposed change to this page.
