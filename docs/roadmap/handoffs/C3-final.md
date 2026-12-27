@@ -1,4 +1,7 @@
-# Handoff: C3 finished, waiting for cmc
+# Handoff: C3 finished
+
+**Merged into `roadmap` on 2026-12-27, on cmc's word**, after cmc tried it on Windows and said "it all works". Not released. The
+rest is as written before that.
 
 - **What it does:** on the `/screen` preview the user can drag a box; only that part is shown and sent. Without a box nothing changes.
   A boxed picture never leads to a click. No second or larger picture is kept.
