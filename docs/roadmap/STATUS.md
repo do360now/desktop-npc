@@ -157,6 +157,8 @@ own row and the "Next up" line when it stops.
 | [N2](sessions/2026-12-19-inference-optimisation.md) | after 0.16.3 | Connect the timeline to display and speech | done, released in 0.17.0 | 2026-12-19 | claude-opus-5.5 (Opus-Windows) | [N2](handoffs/N2-display-and-speech.md) |
 | [N3](sessions/2026-12-19-inference-optimisation.md) | after 0.16.3 | Explain delays and show local summaries | done, released in 0.17.0 | 2026-12-19 | claude-opus-5.5 (Opus-Windows) | [N3](handoffs/N3-local-summaries.md) |
 | [C1](sessions/C1-click-outcome.md) | after 0.17.0 | An honest answer after a click: clicked, not clicked or not confirmed | merged into `roadmap`, not released; a real click on Windows is cmc's | 2026-12-27 | deepseek-v4-pro (writer), Grok (review), Vibe (tests), Claude (lead) | [C1](handoffs/C1-final.md) |
+| C2 | after 0.17.0 | Click only the control that was offered | parked, not measured; script on branch `c2-target-probe` | 2026-12-27 | deepseek-v4-pro (writer), Grok (review), Claude (lead) | on that branch |
+| [C3](sessions/C3-boxed-preview.md) | after 0.17.0 | Send only a boxed part of the `/screen` picture | merged into `roadmap`, not released | 2026-12-27 | deepseek-v4-pro (writer), Vibe (review, and tests in a separate session), Claude (lead) | [C3](handoffs/C3-final.md) |
 
 ## Waiting on cmc
 
