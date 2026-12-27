@@ -1064,7 +1064,7 @@ async function settleOffer(yes) {
     showChip(`Clicking in ${o.name}...`);
     let r;
     try { r = await api.clickGo(o.id); } catch { r = null; }
-    say(r?.say || NpcClick.WHY.failed);
+    say(r?.say || NpcClick.WHY.unknown); // the answer was lost: the click may have happened
     return true;
   }
   if (o.kind === 'private') {

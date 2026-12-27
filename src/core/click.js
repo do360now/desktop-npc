@@ -29,6 +29,7 @@
     secret: "That's a password box, and I don't click in those.",
     unsure: "I couldn't tell whether that's a password box, so I didn't click.",
     failed: "I couldn't click there.",
+    unknown: "I couldn't confirm the click. Check the app before trying again.",
   });
 
   // ---- which ticked app is it? ----
@@ -96,10 +97,20 @@
   // What the system call answered -> a sentence, or null when the click was delivered.
   const refused = (word) => (word === 'clicked' ? null : WHY[word] || WHY.failed);
 
+  // What one click's outcome means, for the record, the bus, the log and Ai-01's words.
+  // 'clicked' is a confirmed click (ok, no refusal sentence); a refusal word is a definite
+  // no, each with its own sentence; 'unknown' means the click may or may not have happened,
+  // so it is neither a success nor a refusal. say is null only for a confirmed click: main
+  // adds the app name itself.
+  const outcome = (word) => {
+    const ok = word === 'clicked';
+    return { ok, say: refused(word), log: ok ? 'clicked once' : word === 'unknown' ? 'unconfirmed' : 'not clicked' };
+  };
+
   // ---- delivered, and for how long Ai-01 may say so ----
   // The record is the offer's id and a time, nothing else.
   const SAY_MS = 2 * 60 * 1000;
   const said = (record, now) => Boolean(record) && now - record.at >= 0 && now - record.at < SAY_MS;
 
-  return { CORNER, WHY, HINT, SAY_MS, entryFor, matches, allowClick, sameWindow, createConfirm, answer, offerSpoken, offerText, done, refused, said };
+  return { CORNER, WHY, HINT, SAY_MS, entryFor, matches, allowClick, sameWindow, createConfirm, answer, offerSpoken, offerText, done, refused, outcome, said };
 });

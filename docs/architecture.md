@@ -55,6 +55,12 @@ passed explicitly, not broadcast.
 
 `AI01_DEBUG_BUS=1` prints every event to the terminal.
 
+A click (S33) has three outcomes, and the `click` event's `{ ok }` is true only for a
+confirmed one. Confirmed: Ai-01 says it clicked. Definitely not clicked: `{ ok: false }`
+and the refusal's own sentence. Unconfirmed — the helper that clicks ended without a valid
+answer, so the click may or may not have happened: `{ ok: false }` too, but Ai-01 says it
+couldn't confirm the click and to check the app before trying again, never that it clicked.
+
 ## The hub (S21)
 
 `src/hub.js` holds one WebSocket to the HelloAI Hub (listen only; it joins no room).

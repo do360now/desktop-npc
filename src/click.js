@@ -154,7 +154,9 @@ public static class Ai01Click {
     POINT now; bool known = GetCursorPos(out now);
     if (sent < 4 || (known && now.X == at.X && now.Y == at.Y)) { SetCursorPos(was.X, was.Y); known = GetCursorPos(out now); }
     bool back = known && Math.Abs(now.X - was.X) <= 1 && Math.Abs(now.Y - was.Y) <= 1;
-    return sent >= 3 ? (back ? "clicked back" : "clicked away") : "failed";
+    if (sent < 2) return "failed"; // Windows took neither the down nor the up
+    if (sent == 2) return "unknown"; // the extra button-up above went out, but the click may not have
+    return back ? "clicked back" : "clicked away";
   }
 }
 "@
@@ -167,13 +169,17 @@ if ($line) {
 }
 `;
 
-// What the child may answer. 'clicked': Windows took both the down and the up.
+// What the child may answer besides 'unknown'. 'clicked': Windows took both the down and
+// the up. The rest are refusals, each with its own sentence. 'unknown' is not a word here:
+// it is what any other line, or no line, settles to after the order.
 const WORDS = ['clicked', 'busy', 'desk', 'admin', 'moved', 'outside', 'secret', 'unsure', 'failed'];
 
 // paths: the app's program, under each name it has. last() runs when the child is ready, so
 // right before the click: it gives { hwnd, bounds, at, pid } (physical pixels) to go on, or
-// { why } to stop. Resolves to { word, back, why }: one of WORDS, whether the pointer was
-// seen back where it was, and last()'s reason when it stopped. Never rejects.
+// { why } to stop. Resolves to { word, back, why }: three outcomes. 'clicked' (with whether
+// the pointer was seen back), a refusal word of WORDS, or 'unknown' when the click may have
+// happened but nothing says so. The boundary is the one order line: before it a problem is
+// 'failed' (or last()'s reason); after it a problem is 'unknown'. Never rejects.
 function clickOnce({ spawn, paths, last, env = process.env, timeout = 10000 }) {
   return new Promise((resolve) => {
     const encoded = Buffer.from(CLICK_SCRIPT, 'utf16le').toString('base64');
@@ -182,33 +188,69 @@ function clickOnce({ spawn, paths, last, env = process.env, timeout = 10000 }) {
       child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', encoded],
         { windowsHide: true, env: { ...env, AI01_CLICK: paths.join('\n') }, stdio: ['pipe', 'pipe', 'ignore'] });
     } catch { resolve({ word: 'failed' }); return; }
-    let out = '', asked = false, over = false, timer = null;
-    const done = (result) => {
+    let ordered = false; // the one order line is out (or being written)
+    let asked = false;   // last() has run; the order is decided
+    let over = false;    // the result is fixed; anything later is ignored
+    let closed = false;  // the helper has already closed on its own
+    let buf = '';        // unread output, held to at most 4096 characters
+    let timer = null;
+
+    // Stop the helper before the result goes out, unless it already closed. A kill that
+    // throws changes nothing.
+    const settle = (result) => {
       if (over) return;
       over = true;
       clearTimeout(timer);
+      timer = null;
+      if (!closed) { try { child.kill(); } catch { /* nothing */ } }
       resolve(result);
     };
-    timer = setTimeout(() => { done({ word: 'failed' }); child.kill(); }, timeout);
+
+    timer = setTimeout(() => settle(ordered ? { word: 'unknown' } : { word: 'failed' }), timeout);
     child.stdin.on('error', () => {}); // it ended first: 'close' says so
+    child.on('error', () => settle(ordered ? { word: 'unknown' } : { word: 'failed' }));
+    child.on('close', () => { closed = true; settle(ordered ? { word: 'unknown' } : { word: 'failed' }); });
+
+    // A complete line after the order. The first valid answer wins; a bad line is 'unknown'.
+    const answer = (line) => {
+      const m = /^#clicked (back|away)$/.exec(line);
+      if (m) { settle({ word: 'clicked', back: m[1] === 'back' }); return; }
+      const w = /^#([a-z]+)$/.exec(line);
+      if (w && w[1] !== 'clicked' && WORDS.includes(w[1])) { settle({ word: w[1] }); return; }
+      settle({ word: 'unknown' });
+    };
+
     child.stdout.on('data', (d) => {
-      out += d;
-      if (asked || over || !/^#ready\r?\n/m.test(out)) return;
+      if (over) return;
+      buf += d;
+      if (ordered) { // read complete lines as they arrive
+        const lines = buf.split(/\r?\n/);
+        buf = lines.pop(); // the unfinished last line stays
+        for (const line of lines) {
+          if (line === '' || line === '#ready') continue; // blank and a repeated ready are nothing
+          answer(line);
+          if (over) return;
+        }
+        if (buf.length > 4096) settle({ word: 'unknown' });
+        return;
+      }
+      if (asked) return; // last() is running, or already decided the order
+      if (!/^#ready\r?\n/m.test(buf)) {
+        if (buf.length > 4096) settle({ word: 'failed' });
+        return;
+      }
       asked = true;
       let go;
       try { go = last(); } catch { go = null; }
       const numbers = go && go.bounds && go.at && [go.hwnd, go.bounds.x, go.bounds.y, go.bounds.width, go.bounds.height, go.at.x, go.at.y, go.pid];
       if (!numbers || !numbers.every(Number.isSafeInteger)) {
-        done({ word: 'failed', why: go && go.why });
-        child.stdin.end(); // no line: it clicks nothing and ends
+        try { child.stdin.end(); } catch { /* nothing to write */ }
+        settle({ word: 'failed', why: go && go.why });
         return;
       }
-      child.stdin.end(`${numbers.join(' ')}\n`);
-    });
-    child.on('error', () => done({ word: 'failed' }));
-    child.on('close', () => {
-      const m = /^#(?!ready)([a-z]+)(?: (back|away))?\s*$/m.exec(out);
-      done(asked && m && WORDS.includes(m[1]) ? { word: m[1], back: m[2] === 'back' } : { word: 'failed' });
+      ordered = true; // the boundary: from here a problem is 'unknown', not 'failed'
+      try { child.stdin.end(`${numbers.join(' ')}\n`); } catch { settle({ word: 'unknown' }); return; }
+      buf = ''; // everything so far, including this same chunk, is dropped
     });
   });
 }

@@ -1886,15 +1886,15 @@ function offerClick(seen, point) {
 
 async function clickFor(offer) {
   const entry = desk.entries.find((x) => x.id === offer.entryId);
-  if (!Desk.stillTicked(offer, entry)) return Click.WHY.unticked;
+  if (!Desk.stillTicked(offer, entry)) return { word: 'failed', why: Click.WHY.unticked };
   const first = clickGate(clickable().find((x) => x.id === offer.entryId), offer.seen, offer.point);
-  if (!first.ok) return first.why;
-  if (!(await Desk.check(entry, deskDeps())).ok) return Click.WHY.unticked;
+  if (!first.ok) return { word: 'failed', why: first.why };
+  if (!(await Desk.check(entry, deskDeps())).ok) return { word: 'failed', why: Click.WHY.unticked };
   let paths;
   try {
     const exe = Desk.isShortcut(entry.kind, entry.path, process.platform) ? shell.readShortcutLink(entry.path).target : entry.path;
     paths = [...new Set([exe, await fs.promises.realpath(exe)])];
-  } catch { return Click.WHY.unticked; }
+  } catch { return { word: 'failed', why: Click.WHY.unticked }; }
   const r = await clickOnce({
     spawn, paths,
     last: () => { // the helper is ready: everything again, with the app and the window as they are now
@@ -1908,7 +1908,7 @@ async function clickFor(offer) {
     },
   });
   if (r.word === 'clicked' && !r.back) console.warn('[click] the pointer was not seen back where it was');
-  return r.why || Click.refused(r.word);
+  return r; // { word, back?, why? }: the word names the outcome, why a refusal's own reason
 }
 
 // The yes: an offer id only.
@@ -1916,12 +1916,14 @@ ipc.handle('click:go', async (e, id) => {
   const offer = fromOverlay(e) && !clicking ? clickConfirm.take(String(id)) : null;
   if (!offer) return { ok: false, say: Click.WHY.gone };
   clicking = true;
-  let why = Click.WHY.failed;
-  try { why = await clickFor(offer); } catch (error) { console.error('[click]', error.message); } finally { clicking = false; }
-  if (!why) lastClick = { id: offer.id, at: Date.now() };
-  console.log(`[click] ${why ? 'not clicked' : 'clicked once'}`);
-  bus.emit('click', { ok: !why });
-  return why ? { ok: false, say: why } : { ok: true, say: Click.done(offer.name) };
+  lastClick = null; // S33: a new attempt clears the old one first
+  let r = { word: 'failed' };
+  try { r = await clickFor(offer); } catch { console.error('[click] failed'); } finally { clicking = false; }
+  const o = Click.outcome(r.word);
+  if (o.ok) lastClick = { id: offer.id, at: Date.now() };
+  console.log(`[click] ${o.log}`);
+  bus.emit('click', { ok: o.ok });
+  return o.ok ? { ok: true, say: Click.done(offer.name) } : { ok: false, say: r.why || o.say };
 });
 ipc.handle('click:cancel', (e, id) => fromOverlay(e) && clickConfirm.cancel(String(id)));
 ipc.handle('screen:cancel', (e, id) => fromOverlay(e) && screenConfirm.cancel(String(id)));

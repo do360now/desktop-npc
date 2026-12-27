@@ -187,9 +187,9 @@ test('clickOnce(): a last check that fails, a bad number, a crash and a hang cli
   [r, child] = await run(() => { throw new Error('x'); });
   assert.deepEqual([r.word, child.stdin.sent], ['failed', '']);
   [r] = await run(() => go, (c) => c.emit('close', 1));
-  assert.equal(r.word, 'failed');
+  assert.equal(r.word, 'unknown');
   [r] = await run(() => go, (c) => { c.stdout.emit('data', '#constructor\r\n'); c.emit('close', 0); });
-  assert.equal(r.word, 'failed');
+  assert.equal(r.word, 'unknown');
   [r, child] = await run(null, () => {}, 5);
   assert.deepEqual([r.word, child.killed, child.stdin.sent], ['failed', true, null]);
   assert.equal((await clickOnce({ spawn: () => { throw new Error('x'); }, paths: ['x'], last: () => go })).word, 'failed');
