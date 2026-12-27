@@ -3,6 +3,14 @@
 Notable changes to Ai-01. Each release has full notes in
 [docs/release-notes](docs/release-notes).
 
+## 0.18.0 (2026-12-27)
+
+- **Send only a part of the picture** (C3): drag a box on the `/screen` preview, and only that
+  part is shown and sent. **Whole picture** goes back. Ai-01 never clicks from a part.
+- **An honest answer after a click** (C1): when Ai-01 can't tell whether its click went through,
+  it says so and asks you to check the app. Before, it could say it hadn't clicked although it
+  had.
+
 ## 0.17.0 (2026-12-19)
 
 - **Measure how long replies take** (N1 to N3): tick it in the Activity window to see how long

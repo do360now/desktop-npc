@@ -4,7 +4,7 @@
 
 **C2, Click only the control that was offered, parked** (2026-12-27, cmc skipped the measurements): the measuring script is on the branch `c2-target-probe`, not merged. Until then a dialog or tab that replaces the control in the same window while the click card is open can still get the click.
 
-**C1, An honest answer after a click, merged into `roadmap`** (2026-12-27, on cmc's word; fast-forward to `8a1a0c4`, code at `8204a9d`; not released): when the helper hangs or ends without an answer after the click order, Ai-01 no longer says it couldn't click. It says "I couldn't confirm the click. Check the app before trying again." Written by DeepSeek, reviewed by Grok, tested by Vibe, led by Claude. Tests on Linux: 947 of 949 passed, 0 failed, 2 Windows-only skips; cmc reported the tests passed on Windows. A real click has not been reported. Handoff: [C1](handoffs/C1-final.md).
+**C1, An honest answer after a click, merged into `roadmap`** (2026-12-27, on cmc's word; fast-forward to `8a1a0c4`, code at `8204a9d`; not released): when the helper hangs or ends without an answer after the click order, Ai-01 no longer says it couldn't click. It says "I couldn't confirm the click. Check the app before trying again." Written by DeepSeek, reviewed by Grok, tested by Vibe, led by Claude. Tests on Linux: 947 of 949 passed, 0 failed, 2 Windows-only skips; cmc reported the tests passed on Windows. cmc then reported that a real click worked (2026-12-27). Handoff: [C1](handoffs/C1-final.md).
 
 **Autonomy charter in force** (2026-12-27, on cmc's word): for a task cmc has approved, a lead runs the phases with separate writer, reviewer and qualifier. Merges, pushes, tags and releases still need cmc each time. It replaces the single named implementer. [Charter](AUTONOMY-CHARTER.md).
 
@@ -156,13 +156,13 @@ own row and the "Next up" line when it stops.
 | [S48](sessions/S48-offers-hold-messages.md) | after 0.16.3 | A queued message waits for an open offer | done, released in 0.17.0 | 2026-12-19 | claude-opus-5.5 (Opus-Windows) | [S48](handoffs/S48-offers-hold-messages.md) |
 | [N2](sessions/2026-12-19-inference-optimisation.md) | after 0.16.3 | Connect the timeline to display and speech | done, released in 0.17.0 | 2026-12-19 | claude-opus-5.5 (Opus-Windows) | [N2](handoffs/N2-display-and-speech.md) |
 | [N3](sessions/2026-12-19-inference-optimisation.md) | after 0.16.3 | Explain delays and show local summaries | done, released in 0.17.0 | 2026-12-19 | claude-opus-5.5 (Opus-Windows) | [N3](handoffs/N3-local-summaries.md) |
-| [C1](sessions/C1-click-outcome.md) | after 0.17.0 | An honest answer after a click: clicked, not clicked or not confirmed | merged into `roadmap`, not released; a real click on Windows is cmc's | 2026-12-27 | deepseek-v4-pro (writer), Grok (review), Vibe (tests), Claude (lead) | [C1](handoffs/C1-final.md) |
+| [C1](sessions/C1-click-outcome.md) | after 0.17.0 | An honest answer after a click: clicked, not clicked or not confirmed | merged into `roadmap`, not released; cmc reported a real click on Windows worked | 2026-12-27 | deepseek-v4-pro (writer), Grok (review), Vibe (tests), Claude (lead) | [C1](handoffs/C1-final.md) |
 | C2 | after 0.17.0 | Click only the control that was offered | parked, not measured; script on branch `c2-target-probe` | 2026-12-27 | deepseek-v4-pro (writer), Grok (review), Claude (lead) | on that branch |
 | [C3](sessions/C3-boxed-preview.md) | after 0.17.0 | Send only a boxed part of the `/screen` picture | merged into `roadmap`, not released | 2026-12-27 | deepseek-v4-pro (writer), Vibe (review, and tests in a separate session), Claude (lead) | [C3](handoffs/C3-final.md) |
 
 ## Waiting on cmc
 
-- C1, before the next release: one real click on Windows in a ticked throwaway app, from `roadmap` with `npm start`. It should click once, put the pointer back and say it clicked.
+- 0.18.0: being prepared on the branch `release-0.18.0` (version, changelog, release notes). Read the [release notes](../release-notes/v0.18.0.md), then decide on merging, building the installer and tagging.
 - 0.17.0: install `dist\v0.17.0-6848b28\Ai-01-Setup-0.17.0.exe` and upload it to itch.io (it includes everything in 0.16.3). Then tick "Measure how long replies take" in the Activity window, and send a second message while Ai-01 is still answering the first.
 - 0.16.3: install `dist\v0.16.3-8d0bf48\Ai-01-Setup-0.16.3.exe` and upload it to itch.io (it includes everything in 0.16.2). Then save something in Brain, Voice, Hub or Email settings; no key should need typing again.
 - 0.16.2: install `dist\v0.16.2-faeac99\Ai-01-Setup-0.16.2.exe` and upload it to itch.io (it includes everything in 0.16.1). Brain, voice, hub, email and the ChatGPT sign-in should work without typing a key again.
