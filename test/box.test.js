@@ -35,7 +35,7 @@ function drag(a, x0, y0, x1, y1) {
 // Run the real screen:send and screen:place handlers out of src/main.js with fakes, so B10
 // (a click is offered only when the second argument is exactly false) is checked as main
 // wrote it, not as a copy of the rule.
-function screenHandlers() {
+function screenHandlers({ click = true } = {}) {
   const src = fs.readFileSync(path.join(__dirname, '../src/main.js'), 'utf8');
   const grab = (name) => {
     const from = src.indexOf(`ipc.handle('${name}'`);
@@ -43,7 +43,7 @@ function screenHandlers() {
     return src.slice(from, src.indexOf('\n});', from) + 4)
       .replace(/^ipc\.handle\('[^']+',\s*/, '').replace(/\);$/, '');
   };
-  const seen = { window: { exe: 'notepad', bounds: { x: 0, y: 0, width: 800, height: 600 } }, crop: { x: 0, y: 0, width: 800, height: 600 }, click: true };
+  const seen = { window: { exe: 'notepad', bounds: { x: 0, y: 0, width: 800, height: 600 } }, crop: { x: 0, y: 0, width: 800, height: 600 }, click };
   const front = { exe: 'notepad', bounds: { x: 0, y: 0, width: 800, height: 600 } };
   let offered = 0;
   const fakes = {
@@ -74,6 +74,9 @@ test('T1: box() turns two fractions into whole pixels inside the picture, or nul
   assert.deepEqual(S.box({ x: 1, y: 0 }, { x: 0, y: 1 }, size), { x: 0, y: 0, width: 1280, height: 720 });
   // fractions that fall between pixels round inward
   assert.deepEqual(S.box({ x: 0.25, y: 0.25 }, { x: 0.75, y: 0.5 }, size), { x: 320, y: 180, width: 640, height: 180 });
+  // fractions that really fall between pixels: 0.2535 * 1280 = 324.48 rounds up to 325, and
+  // 0.2535 * 720 = 182.52 rounds up to 183 (nothing next to the drawn box is included)
+  assert.deepEqual(S.box({ x: 0.2535, y: 0.2535 }, { x: 0.75, y: 0.75 }, size), { x: 325, y: 183, width: 635, height: 357 });
   // outside 0..1 is limited
   assert.deepEqual(S.box({ x: -1, y: -1 }, { x: 2, y: 2 }, size), { x: 0, y: 0, width: 1280, height: 720 });
   assert.deepEqual(S.box({ x: 0.5, y: 0.5 }, { x: 3, y: 0.9 }, size), { x: 640, y: 360, width: 640, height: 288 });
@@ -111,6 +114,7 @@ test('T2: fromBox() turns a spot in the box back into fractions of the whole pic
   ];
   for (const c of corners) {
     assert.deepEqual(P.fromBox({ x: 0, y: 0 }, c, size), { x: c.x / 1279, y: c.y / 719 });
+    assert.deepEqual(P.fromBox({ x: 0.5, y: 0.5 }, c, size), { x: (c.x + 0.5 * (c.width - 1)) / 1279, y: (c.y + 0.5 * (c.height - 1)) / 719 });
     assert.deepEqual(P.fromBox({ x: 1, y: 1 }, c, size), { x: (c.x + c.width - 1) / 1279, y: (c.y + c.height - 1) / 719 });
   }
   // a box that is not centred: 0.5 in it maps away from 0.5, so the mapping shows
@@ -144,7 +148,7 @@ test('T2: fromBox() turns a spot in the box back into fractions of the whole pic
   ]) assert.equal(P.fromBox(...bad), null, JSON.stringify(bad));
 });
 
-test('T3: the words and buttons of B5 and B10, the unboxed ones exactly as before', () => {
+test('T3: the words and buttons of B5 and B10, the unboxed ones exactly as before', async () => {
   assert.deepEqual(Chips.forScreen('s1').map((c) => [c.kind, c.label, c.arg]), [['shot', 'Send', 's1'], ['cancel', 'Cancel', 's1']]);
   assert.deepEqual(Chips.forScreenBox('s1').map((c) => [c.kind, c.label, c.arg]), [['shot', 'Send', 's1'], ['whole', 'Whole picture', 's1'], ['cancel', 'Cancel', 's1']]);
   assert.equal(S.offerText('Notepad'), 'Notepad. Send this picture? Enter sends, Esc cancels.');
@@ -155,6 +159,17 @@ test('T3: the words and buttons of B5 and B10, the unboxed ones exactly as befor
     "Notepad. Send only this part? Enter sends, Esc cancels. I can't click from a part.");
   a.setClickAsk(false);
   assert.equal(a.boxText({ app: 'Notepad', question: 'what is this' }), 'Notepad. Send only this part? Enter sends, Esc cancels.');
+  // the unboxed words are the offer text with the hint line under it (B5)
+  const b = app({ voice: false });
+  shown(b);
+  assert.equal(b.bubbleEl.textContent, `${S.offerText('Notepad')}\n\nDrag a box on it to send only that part.`);
+  // nothing more is said aloud: the spoken question is unchanged, even after a box is made
+  const c = app({ voice: true });
+  shown(c);
+  await c.run(100);
+  drag(c, 0.25, 0.25, 0.75, 0.75); // make a box
+  await c.run(100);
+  assert.deepEqual(c.log.filter((l) => l[1] === 'voice').map((l) => l[2]), [S.OFFER_SPOKEN]);
 });
 
 test('T4: a box, then yes: one request, the boxed picture only, screenSend got true', async () => {
@@ -162,13 +177,14 @@ test('T4: a box, then yes: one request, the boxed picture only, screenSend got t
   shown(a);
   drag(a, 0.25, 0.25, 0.75, 0.75);
   assert.deepEqual(a.getOffer().box, { x: 320, y: 180, width: 640, height: 360 });
+  const shownSrc = a.getShot().src; // the picture in the bubble at send time
   a.answersOffer('yes');
   await a.run(100);
   assert.equal(a.chats.length, 1);
   assert.deepEqual(a.screenSends, [['s1', true]]);
   const event = a.chats[0][0];
   assert.equal(event.shot, 's1');
-  assert.equal(event.image, CUT.slice(CUT.indexOf(',') + 1)); // the shown string, no prefix
+  assert.equal(event.image, shownSrc.slice(shownSrc.indexOf(',') + 1)); // the shown string, no prefix
   assert.ok(!JSON.stringify(a.chats[0]).includes('WHOLEDATA'), 'the whole picture is nowhere in the event');
 });
 
@@ -216,6 +232,16 @@ test('T6: a plain press, too small, a failed cut, Whole picture, and every endin
     assert.notEqual(a.at('note', "That box didn't work. The whole picture is still selected."), null);
     assert.equal(a.getOffer().image, WHOLE);
   }
+  // a cut that throws keeps the whole picture too, with the same note
+  {
+    const a = app({ voice: false });
+    shown(a);
+    a.cutResult.throw = true; // the canvas throws
+    drag(a, 0.25, 0.25, 0.75, 0.75);
+    assert.equal(a.getOffer().box, null);
+    assert.notEqual(a.at('note', "That box didn't work. The whole picture is still selected."), null);
+    assert.equal(a.getOffer().image, WHOLE);
+  }
   // Whole picture brings back the first picture, and a new box can be drawn
   {
     const a = app({ voice: false });
@@ -254,6 +280,20 @@ test('T6: a plain press, too small, a failed cut, Whole picture, and every endin
     assert.equal(a.getShot(), null);
     assert.equal(a.getFrame(), null);
   }
+  // letting go after a no: the no ends the drag, and letting go then makes nothing
+  {
+    const a = app({ voice: false });
+    shown(a);
+    a.boxStart({ button: 0, clientX: fx(0.25), clientY: fy(0.25), preventDefault() {} });
+    a.boxMove({ clientX: fx(0.5), clientY: fy(0.5) });
+    a.answersOffer('no');
+    await a.run(100);
+    a.boxEnd({ clientX: fx(0.5), clientY: fy(0.5), target: null });
+    assert.equal(a.screenSends.length, 0);
+    assert.equal(a.getOffer(), null);
+    assert.equal(a.getBox(), null);
+    assert.equal(a.getFrame(), null);
+  }
   // expiry through the real timer: nothing sent, the offer and picture gone
   {
     const a = app({ voice: false });
@@ -261,6 +301,8 @@ test('T6: a plain press, too small, a failed cut, Whole picture, and every endin
     await a.run(32000);
     assert.equal(a.getOffer(), null);
     assert.equal(a.screenSends.length, 0);
+    a.dropShot(); // what syncChips does on the next frame
+    assert.equal(a.getShot(), null);
   }
   // a yes while Ai-01 is dragged (not a box) sends as today
   {
@@ -282,6 +324,8 @@ test('T6: a plain press, too small, a failed cut, Whole picture, and every endin
     assert.equal(a.screenSends.length, 0, why);
     assert.equal(a.getBox(), null, why);
     assert.equal(a.getFrame(), null, why);
+    a.dropShot(); // what syncChips does on the next frame
+    assert.equal(a.getShot(), null, why);
   }
   // a second offer during a box drag ends it: the frame goes and the mouse is given back on
   // the next frame (dropShot), and letting go then does nothing
@@ -307,6 +351,8 @@ test('T6: a plain press, too small, a failed cut, Whole picture, and every endin
     assert.equal(a.screenSends.length, 0, what);
     assert.equal(a.getOffer().box, null, `${what}: no box is made on the replaced picture`);
     assert.equal(a.getFrame(), null, what);
+    a.dropShot(); // what syncChips does on the next frame
+    assert.equal(a.getShot(), null, what);
   }
   // expiry during a box drag: nothing sent, the offer and the drag are gone
   {
@@ -317,6 +363,8 @@ test('T6: a plain press, too small, a failed cut, Whole picture, and every endin
     await a.run(32000);
     assert.equal(a.getOffer(), null);
     assert.equal(a.screenSends.length, 0);
+    a.dropShot(); // what syncChips does on the next frame
+    assert.equal(a.getShot(), null);
   }
   // after a new text (the boxed text) the picture is still in the bubble
   {
@@ -339,6 +387,7 @@ test('T7: a reply with a spot maps a boxed picture back, once; main refuses a cl
   await a.run(100);
   const mapped = P.fromBox({ x: 0.5, y: 0.5 }, { x: 320, y: 180, width: 320, height: 180 }, { width: 1280, height: 720 });
   assert.deepEqual(a.placeArgs, ['s1', mapped.x, mapped.y]); // the mapped spot goes once
+  assert.equal(a.placeCalls, 1, 'screenPlace is called exactly once');
   assert.equal(a.getSentBoxes()['s1'], undefined, 'the box numbers are gone after the reply');
   a.placed({ ok: false });
   await a.run(50);
@@ -352,6 +401,19 @@ test('T7: a reply with a spot maps a boxed picture back, once; main refuses a cl
   b.answer('Fine.');
   await b.run(100);
   assert.equal(b.getSentBoxes()['s1'], undefined);
+
+  // a boxed reply without a click question: the spot is still mapped and placed once, and no
+  // click card is shown
+  const c = app({ voice: false });
+  shown(c);
+  drag(c, 0.25, 0.25, 0.5, 0.5);
+  c.answersOffer('yes');
+  await c.run(100);
+  c.setClickAsk(false);
+  c.answer('There.', { point: { x: 0.5, y: 0.5 } });
+  await c.run(100);
+  assert.equal(c.placeCalls, 1, 'placed once without a click question');
+  assert.equal(c.getSentBoxes()['s1'], undefined, 'the box numbers are gone');
 
   // main keeps the boxed flag, and offers a click only for exactly false (true, false,
   // missing and 'false'), run out of the real handlers
@@ -370,6 +432,13 @@ test('T7: a reply with a spot maps a boxed picture back, once; main refuses a cl
       assert.equal(r.refused, Click.WHY.part, `refused for ${JSON.stringify(boxed)}`);
     }
   }
+  // main without a click question (seen.click false): a boxed reply is not refused, only placed
+  const h2 = screenHandlers({ click: false });
+  assert.deepEqual(h2.send({}, 's1', true), { ok: true });
+  assert.equal(h2.get().part, true);
+  const r2 = await h2.place({}, 's1', 0.5, 0.5);
+  assert.equal(r2.ok, true);
+  assert.equal(r2.refused, undefined, 'no refusal when no click question was asked');
 });
 
 test('T9: no log line carries a picture, a box or a place', () => {
@@ -383,33 +452,95 @@ test('T9: no log line carries a picture, a box or a place', () => {
   }
 });
 
-test('T8: the picture takes the mouse only while unboxed, and gives it back at the end', () => {
+test('T8: the picture and the own parts take the mouse, and give it back at every end', async () => {
+  // enter, then leave, with the pointer on the picture (the real enterShot / leaveShot)
+  {
+    const a = app({ voice: false });
+    shown(a);
+    a.enterShot();
+    assert.deepEqual(a.clickThrough, [false]);
+    a.leaveShot();
+    assert.deepEqual(a.clickThrough, [false, true]);
+  }
   // a drag that makes a box: never true during it, true once it is made
-  const a = app({ voice: false });
-  shown(a);
-  a.boxStart({ button: 0, clientX: fx(0.25), clientY: fy(0.25), preventDefault() {} });
-  assert.deepEqual(a.clickThrough, [false]);
-  a.boxMove({ clientX: fx(0.75), clientY: fy(0.75) });
-  assert.deepEqual(a.clickThrough, [false], 'never true during a box drag');
-  a.boxEnd({ clientX: fx(0.75), clientY: fy(0.75), target: a.getShot() });
-  assert.deepEqual(a.clickThrough, [false, true], 'given back once the box is made');
-  // a boxed picture never takes the mouse again
-  a.boxStart({ button: 0, clientX: fx(0.5), clientY: fy(0.5), preventDefault() {} });
-  assert.deepEqual(a.clickThrough, [false, true]);
-
+  {
+    const a = app({ voice: false });
+    shown(a);
+    a.boxStart({ button: 0, clientX: fx(0.25), clientY: fy(0.25), preventDefault() {} });
+    assert.deepEqual(a.clickThrough, [false]);
+    a.boxMove({ clientX: fx(0.75), clientY: fy(0.75) });
+    assert.deepEqual(a.clickThrough, [false], 'never true during a box drag');
+    a.boxEnd({ clientX: fx(0.75), clientY: fy(0.75), target: a.getShot() });
+    assert.deepEqual(a.clickThrough, [false, true], 'given back once the box is made');
+    // a boxed picture never takes the mouse again
+    a.boxStart({ button: 0, clientX: fx(0.5), clientY: fy(0.5), preventDefault() {} });
+    assert.deepEqual(a.clickThrough, [false, true]);
+  }
   // letting go outside the picture (on nothing) gives it back even when the box is too small
-  const b = app({ voice: false });
-  shown(b);
-  b.boxStart({ button: 0, clientX: fx(0.25), clientY: fy(0.25), preventDefault() {} });
-  b.boxMove({ clientX: fx(0.25) + 20, clientY: fy(0.25) });
-  b.boxEnd({ clientX: fx(0.25) + 20, clientY: fy(0.25), target: null });
-  assert.deepEqual(b.clickThrough, [false, true]);
-
+  {
+    const b = app({ voice: false });
+    shown(b);
+    b.boxStart({ button: 0, clientX: fx(0.25), clientY: fy(0.25), preventDefault() {} });
+    b.boxMove({ clientX: fx(0.25) + 20, clientY: fy(0.25) });
+    b.boxEnd({ clientX: fx(0.25) + 20, clientY: fy(0.25), target: null });
+    assert.deepEqual(b.clickThrough, [false, true]);
+  }
+  // sent, cancelled and expired, each with the pointer on the (whole) picture: the picture goes
+  // away under it, and the real syncChips gives the mouse back on the next frame
+  for (const end of [['sent', 'yes', 100], ['cancelled', 'no', 100], ['expired', null, 32000]]) {
+    const a = app({ voice: false });
+    shown(a);
+    a.enterShot(); // the pointer is on the picture
+    if (end[1]) a.answersOffer(end[1]);
+    await a.run(end[2]);
+    a.syncChips();
+    assert.equal(a.clickThrough.at(-1), true, end[0]);
+  }
+  // replaced by another offer, a note or a reply, with the pointer on the picture: the picture
+  // goes on the same frame (finding 2), and the mouse is given back
+  for (const replace of ['offer', 'note', 'reply']) {
+    const a = app({ voice: false });
+    shown(a);
+    a.enterShot();
+    if (replace === 'offer') a.showPostOffer({ kind: 'post', id: 'p1', room: 'x', until: 31000 });
+    else a.say(replace === 'note' ? 'A note from main.' : 'Here is the answer.');
+    a.syncChips();
+    assert.equal(a.clickThrough.at(-1), true, replace);
+  }
+  // a box drag that crosses the chips, the text box and the email card: never true while the
+  // drag lasts (leaveOwn waits for the box drag to end)
+  {
+    const a = app({ voice: false });
+    shown(a);
+    a.boxStart({ button: 0, clientX: fx(0.25), clientY: fy(0.25), preventDefault() {} });
+    const part = () => ({ hidden: false, parentElement: null });
+    a.enterOwn(part(), true); a.leaveOwn(true);   // over the chips
+    a.enterOwn(part(), false); a.leaveOwn(false); // over the text box
+    a.enterOwn(part(), false); a.leaveOwn(false); // over the email card
+    a.boxMove({ clientX: fx(0.75), clientY: fy(0.75) });
+    assert.ok(!a.clickThrough.includes(true), 'never true while a box drag crosses the own parts');
+    a.boxEnd({ clientX: fx(0.75), clientY: fy(0.75), target: a.getShot() });
+    assert.equal(a.clickThrough.at(-1), true);
+  }
+  // the chips vanishing under the pointer during a box drag: the bubble being replaced ends the
+  // drag, and the real syncChips gives the mouse back through its overChips path
+  {
+    const a = app({ voice: false });
+    shown(a);
+    a.boxStart({ button: 0, clientX: fx(0.25), clientY: fy(0.25), preventDefault() {} });
+    a.enterOwn(a.chipsEl, true); // the pointer is on the chips
+    a.say('The answer.'); // the bubble is replaced: the chips go and the drag ends
+    a.syncChips();
+    assert.equal(a.getBox(), null, 'the drag ended with the bubble');
+    assert.equal(a.clickThrough.at(-1), true, 'the mouse is given back');
+  }
   // a click card's picture (a div, not an img) never takes the mouse
-  const c = app({ voice: false });
-  c.showClickOffer({ id: 'k1', name: 'Notes', until: 31000 }, { say: '', image: 'AAAA' }, { x: 0.5, y: 0.5 });
-  c.boxStart({ button: 0, clientX: 10, clientY: 10, preventDefault() {} });
-  assert.deepEqual(c.clickThrough, []);
+  {
+    const c = app({ voice: false });
+    c.showClickOffer({ id: 'k1', name: 'Notes', until: 31000 }, { say: '', image: 'AAAA' }, { x: 0.5, y: 0.5 });
+    c.boxStart({ button: 0, clientX: 10, clientY: 10, preventDefault() {} });
+    assert.deepEqual(c.clickThrough, []);
+  }
   // a drag that ends over one of the overlay's own parts keeps the mouse (B11: only give it
   // back when the pointer is on none of them)
   {
@@ -417,20 +548,9 @@ test('T8: the picture takes the mouse only while unboxed, and gives it back at t
     shown(d);
     d.boxStart({ button: 0, clientX: fx(0.25), clientY: fy(0.25), preventDefault() {} });
     d.boxMove({ clientX: fx(0.75), clientY: fy(0.75) });
-    d.setOverOwn(true); // the pointer ended over the chips, the text box, the card or Ai-01
+    d.enterOwn({ hidden: false, parentElement: null }, false); // the pointer ended on an own part
     d.boxEnd({ clientX: fx(0.75), clientY: fy(0.75), target: null });
-    assert.deepEqual(d.clickThrough, [false], 'not given back while the pointer is on an own part');
-  }
-  // the picture going away under the pointer (sent, cancelled, expired, replaced) gives the
-  // mouse back on the next frame
-  {
-    const e = app({ voice: false });
-    shown(e);
-    e.boxStart({ button: 0, clientX: fx(0.25), clientY: fy(0.25), preventDefault() {} });
-    e.boxMove({ clientX: fx(0.75), clientY: fy(0.75) });
-    e.dropScreenOffer('Not sent (no answer in 30 seconds)');
-    e.dropShot();
-    assert.deepEqual(e.clickThrough, [false, true]);
+    assert.equal(d.clickThrough.at(-1), false, 'not given back while the pointer is on an own part');
   }
   // a failed cut gives the mouse back too, when the pointer is off the picture
   {
@@ -441,5 +561,19 @@ test('T8: the picture takes the mouse only while unboxed, and gives it back at t
     f.boxMove({ clientX: fx(0.75), clientY: fy(0.75) });
     f.boxEnd({ clientX: fx(0.75), clientY: fy(0.75), target: null }); // let go off the picture
     assert.deepEqual(f.clickThrough, [false, true]);
+  }
+  // item 1: the chips, the text box or the card hidden under the pointer no longer holds the
+  // mouse, so a box that ends then gives it back (ownHeld walks up to a hidden part)
+  for (const hidden of ['self', 'parent']) {
+    const a = app({ voice: false });
+    shown(a);
+    a.boxStart({ button: 0, clientX: fx(0.25), clientY: fy(0.25), preventDefault() {} });
+    const parent = hidden === 'parent' ? { hidden: false, parentElement: null } : null;
+    const part = { hidden: false, parentElement: parent };
+    a.enterOwn(part, false); // the pointer is on one of the own parts
+    (hidden === 'parent' ? parent : part).hidden = true; // it vanishes under the pointer
+    a.boxMove({ clientX: fx(0.75), clientY: fy(0.75) });
+    a.boxEnd({ clientX: fx(0.75), clientY: fy(0.75), target: null });
+    assert.equal(a.clickThrough.at(-1), true, `hidden ${hidden}`);
   }
 });

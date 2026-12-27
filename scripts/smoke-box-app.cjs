@@ -45,6 +45,26 @@ async function until(check) {
   throw new Error('UI timeout');
 }
 
+// The bubble glides in behind Ai-01 as it walks up, so the picture's place can still be moving
+// when the first samples come in (T10 flake). Read it until it is the same in a few samples in
+// a row, then drag at those coordinates.
+async function settledRect(ui) {
+  const read = () => ui(`(() => { const r = document.querySelector('#bubble img').getBoundingClientRect(); return { left: r.left, top: r.top, width: r.width, height: r.height }; })()`);
+  let last = null, same = 0;
+  const end = Date.now() + 45000;
+  while (Date.now() < end) {
+    const r = await read();
+    if (last && r.left === last.left && r.top === last.top && r.width === last.width && r.height === last.height) {
+      if (++same >= 3) return r;
+    } else {
+      same = 0;
+    }
+    last = r;
+    await sleep(50);
+  }
+  throw new Error('UI timeout: the picture never settled');
+}
+
 async function exercise() {
   const win = new BrowserWindow({
     width: 1280, height: 720, show: true,
@@ -69,8 +89,9 @@ async function exercise() {
   await until(() => ui("document.querySelector('#bubble img') && true"));
   const input = () => ui("document.activeElement === document.querySelector('#ask-input')");
 
-  // The picture as it is shown, and the box the test will drag, in its own area.
-  const rect = await ui(`(() => { const r = document.querySelector('#bubble img').getBoundingClientRect(); return { left: r.left, top: r.top, width: r.width, height: r.height }; })()`);
+  // The picture as it is shown, once it has stopped moving, and the box the test will drag, in
+  // its own area.
+  const rect = await settledRect(ui);
   const px = (f) => rect.left + 2 + f * (rect.width - 4);
   const py = (f) => rect.top + 2 + f * (rect.height - 4);
 

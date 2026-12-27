@@ -32,7 +32,7 @@ const block = (start, end) => { // a const of more than one line
 };
 const OFFERS = ['dropOffer', 'cancelOffer', 'showOffer', 'showPostOffer', 'showPrivateOffer', 'showClickOffer', 'answerOffer', 'answersOffer', 'showChip'];
 // C3: the box the user drags on a screen offer's picture, run as the real functions.
-const BOX = ['showScreenOffer', 'putShot', 'boxText', 'boxFraction', 'boxStart', 'boxMove', 'boxEnd', 'drawBoxFrame', 'removeBoxFrame', 'dropBoxDrag', 'cutBox', 'boxMade', 'boxToWhole', 'dropShot', 'answerScreen', 'ownHeld', 'enterOwn', 'leaveOwn', 'enterShot', 'leaveShot'];
+const BOX = ['showScreenOffer', 'putShot', 'boxText', 'boxFraction', 'boxStart', 'boxMove', 'boxEnd', 'drawBoxFrame', 'removeBoxFrame', 'dropBoxDrag', 'cutBox', 'boxMade', 'boxToWhole', 'dropShot', 'answerScreen', 'ownHeld', 'enterOwn', 'leaveOwn', 'enterShot', 'leaveShot', 'setChips', 'chipsShowing', 'syncChips'];
 const maybe = (name) => (source.includes(`function ${name}(`) ? real(name) : '');
 
 // voice: speaks for `talk` ms, its start `lag` ms after being asked. wake: ms to wake the device.
@@ -79,15 +79,15 @@ function app({ voice = true, lag = 20, talk = 1000, wake = 5, starts = 1, engine
   const chats = []; // what went to api.chat
   const cutResult = { data: 'data:image/jpeg;base64,AAAA' }; // what the fake canvas toDataURL gives (the box test changes it)
   const element = (tag = '') => (tag === 'canvas'
-    ? { width: 0, height: 0, getContext: () => ({ imageSmoothingEnabled: false, drawImage() {} }), toDataURL: () => cutResult.data }
+    ? { width: 0, height: 0, getContext: () => ({ imageSmoothingEnabled: false, drawImage() {} }), toDataURL: () => { if (cutResult.throw) throw new Error('cut'); return cutResult.data; } }
     : { style: {}, className: '', alt: '', src: '', hidden: false, tagName: String(tag).toUpperCase(), textContent: '', disabled: false,
-      naturalWidth: 0, naturalHeight: 0,
-      append() {}, remove() {}, removeAttribute() {}, addEventListener() {}, setAttribute() {}, click() {},
+      naturalWidth: 0, naturalHeight: 0, parentElement: null,
+      append() {}, remove() {}, removeAttribute() {}, addEventListener() {}, setAttribute() {}, click() {}, replaceChildren() {},
       getBoundingClientRect: () => ({ left: 0, top: 0, width: 0, height: 0, right: 0, bottom: 0 }) });
   const env = {
     sleep, setTimeout: later, bubbleEl, note, NpcChips, NpcCourier, NpcDesk, NpcClick, NpcScreen, NpcPointCore: NpcPoint, Date: { now: () => clock.now },
-    screenSends: [], clickThrough: [], placeArgs: null,
-    codeEl: {}, st: { voice, voiceCfg: { engine }, quiet: false, mode: 'active', x: 0, z: 0, plan: 0 },
+    screenSends: [], clickThrough: [], placeArgs: null, placeCalls: 0,
+    codeEl: {}, chipsEl: element(), st: { voice, voiceCfg: { engine }, quiet: false, mode: 'active', x: 0, z: 0, plan: 0 },
     window: { innerWidth: 1000, speechSynthesis: { get speaking() { return Boolean(talking); }, pending: false, cancel() { talking = null; } } },
     document: { createElement: element }, markEl: element(),
     performance: { now: () => clock.now }, clearTimeout: (t) => { const i = clock.timers.indexOf(t); if (i >= 0) clock.timers.splice(i, 1); },
@@ -101,7 +101,7 @@ function app({ voice = true, lag = 20, talk = 1000, wake = 5, starts = 1, engine
     }),
     api: {
       chat: (...args) => { chats.push(args); note('sent', args[0].text); return new Promise((done) => answers.push(done)); },
-      screenPlace: (...args) => { env.placeArgs = args; return new Promise((done) => { env.placed = done; }); },
+      screenPlace: (...args) => { env.placeArgs = args; env.placeCalls++; return new Promise((done) => { env.placed = done; }); },
       screenSend: (...args) => { env.screenSends.push(args); return Promise.resolve({ ok: true }); },
       screenCancel: (id) => note('screen cancel', id),
       setClickThrough: (on) => env.clickThrough.push(on),
@@ -120,8 +120,9 @@ function app({ voice = true, lag = 20, talk = 1000, wake = 5, starts = 1, engine
     const slog = () => {}, stopMoving = () => {}, cameraFor = () => ({}), clamp = (v) => v, showNote = (t) => note('note', t);
     const dropClipOffer = () => {};
     const release = () => {}, stopCamera = () => {}, moveTo = async () => {}, hubQueue = [], FAR = 9, console = { log() {} };
-    const syncBrainState = () => {}, setMood = () => {}, sfx = () => {}, setChips = () => {}, rand = (a) => a;
+    const syncBrainState = () => {}, setMood = () => {}, sfx = () => {}, rand = (a) => a;
     const breaker = { report: () => ({ wait: null }) };
+    const endReminder = () => {};
     let chips = [], shotImg = null, speakCtl = null, playing = null, spoken = 0, proposing = false, hubbing = false;
     let boxDrag = null, boxFrameEl = null, drag = null;
     const sentBoxes = {};
@@ -137,6 +138,7 @@ function app({ voice = true, lag = 20, talk = 1000, wake = 5, starts = 1, engine
     ${['clearToSend', 'settleOffer', 'userTurnOpen', 'watchReply'].map(maybe).join('\n')}
     return { say, hideBubble, quiet, ask, answersOffer, showPostOffer, onPresence, onQuiet, userTurn, speaker, clear: clearTurns, leave,
       showScreenOffer, boxText, boxFraction, boxStart, boxMove, boxEnd, boxMade, boxToWhole, dropShot, dropBoxDrag, answerOffer, showClickOffer, dropScreenOffer,
+      ownHeld, enterOwn, leaveOwn, enterShot, leaveShot, setChips, chipsShowing, syncChips,
       getShot: () => shotImg, getOffer: () => offer, getBox: () => boxDrag, getFrame: () => boxFrameEl, getSentBoxes: () => sentBoxes,
       setOverOwn: (v) => { overOwn = v; },
       setDrag: (v) => { drag = v; },
