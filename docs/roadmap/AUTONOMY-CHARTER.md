@@ -1,6 +1,6 @@
 # Ai-01 autonomy charter
 
-**Status: draft, tried once (C1, 2026-12-27). Not in force for other work until cmc approves it.**
+**Status: in force since 2026-12-27, approved by cmc after a trial with C1.**
 
 The team process is the hub's: `docs/WAY-OF-WORKING.md` in helloai-hub (merged at `5f9ac6f`). This page adds only what is different or fixed for Ai-01.
 If they conflict, stop and ask cmc. [README.md](README.md) still holds the app's promises and test rules.
@@ -45,7 +45,7 @@ network: all four. If the qualifier can't be another family, the verdict is mark
    never reported as passed.
 6. **Lessons.** Each task ends with what the process got wrong, and a proposed change to this page.
 
-## Replaces, if approved
+## Replaces
 
 In README.md: rule 6's named implementer and "one session at a time" (now one writer per task), and cmc pasting
 each prompt. [STATUS.md](STATUS.md) stays the project's board; the hub board tracks the phases of a running task.

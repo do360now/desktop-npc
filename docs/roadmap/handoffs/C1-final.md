@@ -1,4 +1,8 @@
-# Handoff: C1 finished, waiting for cmc
+# Handoff: C1 finished and merged into `roadmap`
+
+- **Since then (2026-12-27):** cmc reported the tests passed on Windows and had the branch merged into `roadmap`
+  (fast-forward to `8a1a0c4`), then approved the charter. Still open: one real click on Windows. Not released.
+  The lines below are from before the merge.
 
 - **Candidate:** `8204a9d`, base `cc9407e`, branch `c1-click-outcome` in `/home/cmc/git/desktop-npc-c1` (no remote).
   Commits after it change documents only.

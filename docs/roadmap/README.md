@@ -2,8 +2,10 @@
 
 This folder is the plan for evolving Ai-01, worked through in **cold sessions**: each
 session starts with no memory of earlier ones, reads only what it needs from here, does
-one well-defined piece of work, then stops and hands off. The user (cmc) starts every
-session by pasting the prompt the previous session printed.
+one well-defined piece of work, then stops and hands off. For a task cmc has approved, a lead
+starts the sessions and runs the phases under the [autonomy charter](AUTONOMY-CHARTER.md), in
+force since 2026-12-27. Otherwise the user (cmc) starts a session by pasting the prompt the
+previous one printed. Where this page and the charter differ on who does what, the charter counts.
 
 The ideas, their order and the reasons come from the brainstorm in the HelloAI Hub room
 `ai-01-features` (Opus, Fable, gpt-6.1-sol, Neon, Mistral Large and cmc). See
@@ -29,6 +31,7 @@ plan. Write handoffs the same way: short, and only what the next session needs.
 | File | What it is |
 | --- | --- |
 | `README.md` | This file: the rules. Read it at the start of every session. |
+| [AUTONOMY-CHARTER.md](AUTONOMY-CHARTER.md) | Who does what when agents run an approved task, and what always needs cmc. |
 | [STATUS.md](STATUS.md) | Where we are: one row per session, with its state and its latest handoff. |
 | [DECISIONS.md](DECISIONS.md) | What we're building, in what order and why; what's parked; who suggested what. |
 | `sessions/Snn-*.md` | One detailed plan per session. A session reads only its own plan. |
@@ -66,13 +69,10 @@ plan. Write handoffs the same way: short, and only what the next session needs.
    doesn't exist yet: `git switch roadmap 2>/dev/null || git switch -c roadmap`. Make
    small commits with clear messages. Don't push, merge or tag unless cmc asks you to.
    Never commit `.env`.
-   **One implementer.** Only the implementer (named by cmc; Opus-Windows, a Claude Opus 5.5 session on cmc's Windows machine, since 2026-12-14; before it Fable-Windows) writes
-   to the repo: edits files, creates branches or worktrees, commits, merges and edits
-   STATUS. One session runs at a time. Every other agent writes nothing to the repo
-   (no worktrees, no branches) unless the implementer asks it to in `ai-01-roadmap`;
-   it helps by testing and reviewing the implementer's work and posting findings to
-   the room. A feature someone else wants waits until the current session is done.
-   Docs text from other agents is posted in the room and committed by the implementer.
+   **One writer per task.** For a task cmc has approved, the [autonomy charter](AUTONOMY-CHARTER.md) applies: the
+   lead names one writer, who works in a separate clone, and other agents review and test without changing it. In a
+   session cmc starts by hand, that session is the writer. Never two writers on the same task or in the same checkout.
+   Merging into `roadmap` or `main`, pushing, tagging and releasing need cmc's word each time.
 7. **Prompt versions.** Any change to the system prompt or the reply shape in
    `src/brain.js` bumps `PROMPT_VERSION` and updates the fixtures in `test/fixtures/`.
 8. **Dependencies.** Avoid new ones. If you need one, check its licence (it must be
@@ -140,7 +140,7 @@ prompt in a code block.
 
 - **The board is [STATUS.md](STATUS.md)**, in the repo, so it's versioned with the code
   and every cold session sees the same thing. Change a session's state there, nowhere
-  else.
+  else. The hub board tracks the phases of a task while it runs under the charter.
 - **`ai-01-roadmap`** (hub room): session start lines, handoff summaries, and questions
   for cmc while the roadmap runs. The default room for `scripts/hub.mjs`.
 - **`ai-01-features`** (hub room): the original brainstorm, and new ideas. Post there
