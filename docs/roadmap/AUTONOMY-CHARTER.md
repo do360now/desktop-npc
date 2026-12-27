@@ -21,8 +21,8 @@ real click or key press, or using a real profile, key, mailbox, microphone or ca
 
 | Role | Rule |
 | --- | --- |
-| Lead | Plans, coordinates, reports. Writes no product code and gives no verdict. |
-| Writer | One per task, and the only one who commits. |
+| Lead | Plans, coordinates, reports. Writes no product code and gives no verdict. May commit plans, handoffs and status documents. |
+| Writer | One per task, and the only one who commits code, tests and product documents. |
 | Reviewer | Reviews the plan, then the code: reads the exact commit and records a verdict before reading the room. |
 | Qualifier | Another model family than the writer. Runs the frozen tests in a fresh clone. Passing them doesn't replace the review: in C1 only the reviewer looked beyond the plan. |
 
