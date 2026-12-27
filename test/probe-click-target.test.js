@@ -33,7 +33,7 @@ test('Q1 P1: only the seven system calls, only the four interface calls, no forb
     'System.Net', 'CopyFromScreen']) assert.ok(!script.includes(w), w);
   assert.doesNotMatch(script, /\.m\d+\s*\(/);
   for (const call of ['CompareElements', 'ElementFromPoint', 'GetRuntimeId', 'GetCurrentPropertyValue']) {
-    assert.ok(script.includes(call), call);
+    assert.ok(script.includes('.' + call + '('), call + ' is called, no other interface method');
   }
 });
 
@@ -58,13 +58,22 @@ test('Q3 result: one C2A line with the fields in order, other output fixed', () 
     'The spot is the window that was in front.', 'Nothing to measure.', 'You may move the mouse away now.']) {
     assert.ok(script.includes(s), s);
   }
+  // Other output holds no variable except label, seconds, the expect word and the countdown.
+  const writes = [...script.matchAll(/Out\.WriteLine\("([^"]*)"\)/g)].map((m) => m[1]);
+  for (const w of writes) {
+    if (w.startsWith('C2A ')) continue;
+    for (const v of w.matchAll(/\$(\w+)/g)) {
+      assert.ok(['Label', 'Seconds', 'Expect'].includes(v[1]), `output variable $${v[1]} in: ${w}`);
+    }
+  }
 });
 
 test('Q4 P3: label, expect and seconds limits, checked before the first screen read', () => {
   assert.match(script, /\[A-Za-z0-9-\]\{1,20\}/);
   assert.match(script, /\$Expect -ne 'same' -and \$Expect -ne 'changed'/);
-  assert.match(script, /\[int\]\$Seconds\s*=\s*30/);
-  assert.match(script, /\$Seconds -lt 5 -or \$Seconds -gt 60/);
+  assert.match(script, /\[string\]\$Seconds\s*=\s*'30'/);
+  assert.match(script, /\$Seconds -notmatch '\^\\d\+\$'/);
+  assert.match(script, /\[int\]\$Seconds -lt 5 -or \[int\]\$Seconds -gt 60/);
   const place = script.indexOf('[Ai01Probe]::Place');
   for (const marker of ['{1,20}', "-ne 'changed'", '$Seconds -lt 5']) {
     assert.ok(script.indexOf(marker) < place, marker);
@@ -89,6 +98,15 @@ test('Q5 P4/P7: coclass, both interface ids, slot order, full signatures, the DP
   const dpi = script.indexOf('[Ai01Probe]::SetDpi');
   const place = script.indexOf('[Ai01Probe]::Place');
   assert.ok(dpi >= 0 && place >= 0 && dpi < place);
+  // P7: every interface slot is [PreserveSig] int, the placeholders included.
+  for (const name of ['IAi01Automation', 'IAi01Element']) {
+    const start = script.indexOf('interface ' + name);
+    const body = script.slice(start, script.indexOf('}', start));
+    const slots = (body.match(/(?:int|void)\s+(\w+)\s*\(/g) || []).length;
+    const ps = (body.match(/\[PreserveSig\]/g) || []).length;
+    assert.equal(ps, slots, name + ': every slot [PreserveSig]');
+    assert.ok(!body.includes('void '), name + ': no void slots');
+  }
 });
 
 test('Q6 P5: the script compiles and its comparing function counts made-up samples', { skip: process.platform !== 'win32' }, async () => {
@@ -103,4 +121,20 @@ test('Q6 P5: the script compiles and its comparing function counts made-up sampl
   });
   assert.equal(r.code, 0, r.err);
   assert.match(r.out, /C2A check ok/);
+});
+
+test('Q9 P6: the whole body after param is in one try, its catch prints only the fixed sentence', () => {
+  const tryIdx = script.indexOf('try {');
+  const catchIdx = script.lastIndexOf('catch {');
+  assert.ok(tryIdx >= 0 && catchIdx > tryIdx);
+  const paramEnd = script.indexOf(')', script.indexOf('[switch]$CheckOnly')) + 1;
+  assert.equal(script.slice(paramEnd, tryIdx).replace(/\s/g, ''), '', 'nothing between param and try');
+  for (const marker of ['Add-Type -TypeDefinition', '[Ai01Probe]::CheckOnly()', "$ErrorActionPreference = 'Stop'"]) {
+    assert.ok(script.indexOf(marker) > tryIdx && script.indexOf(marker) < catchIdx, marker + ' inside try');
+  }
+  const catchBody = script.slice(catchIdx);
+  assert.equal((catchBody.match(/Out\.WriteLine/g) || []).length, 1, 'catch prints one line');
+  assert.ok(catchBody.includes("'Nothing to measure.'"), 'catch prints the fixed sentence');
+  assert.ok(catchBody.includes('exit 1'), 'catch exits 1');
+  assert.ok(!catchBody.includes('C2A'), 'catch prints no C2A');
 });

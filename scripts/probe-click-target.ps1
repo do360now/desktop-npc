@@ -9,12 +9,14 @@
 param(
   [string]$Label = '',
   [string]$Expect = '',
-  [int]$Seconds = 30,
+  [string]$Seconds = '30',
   [switch]$CheckOnly
 )
-$ProgressPreference = 'SilentlyContinue'
+try {
+  $ErrorActionPreference = 'Stop'
+  $ProgressPreference = 'SilentlyContinue'
 
-Add-Type -TypeDefinition @'
+  Add-Type -TypeDefinition @'
 using System;
 using System.Runtime.InteropServices;
 using System.Threading;
@@ -26,14 +28,14 @@ using System.Threading;
 [ComImport, Guid("30cbe57d-d9d0-452a-ab13-7ac5ac4825ee"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
 public interface IAi01Automation {
   [PreserveSig] int CompareElements(IAi01Element e1, IAi01Element e2, out int same);
-  void m2(); void m3(); void m4();
+  [PreserveSig] int m2(); [PreserveSig] int m3(); [PreserveSig] int m4();
   [PreserveSig] int ElementFromPoint(Ai01Point p, out IAi01Element e);
 }
 [ComImport, Guid("d22108aa-8ac5-49a5-837b-37bbb3d7591e"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
 public interface IAi01Element {
-  void m1();
+  [PreserveSig] int m1();
   [PreserveSig] int GetRuntimeId([MarshalAs(UnmanagedType.SafeArray, SafeArraySubType = VarEnum.VT_I4)] out int[] ids);
-  void m3(); void m4(); void m5(); void m6(); void m7();
+  [PreserveSig] int m3(); [PreserveSig] int m4(); [PreserveSig] int m5(); [PreserveSig] int m6(); [PreserveSig] int m7();
   [PreserveSig] int GetCurrentPropertyValue(int id, [MarshalAs(UnmanagedType.Struct)] out object v);
 }
 
@@ -254,32 +256,41 @@ public static class Ai01Probe {
 }
 '@
 
-if ($CheckOnly) {
-  if ([Ai01Probe]::CheckOnly()) { [Console]::Out.WriteLine('C2A check ok'); exit 0 }
-  [Console]::Out.WriteLine('C2A check failed'); exit 1
+  if ($CheckOnly) {
+    if ([Ai01Probe]::CheckOnly()) { [Console]::Out.WriteLine('C2A check ok'); exit 0 }
+    [Console]::Out.WriteLine('C2A check failed'); exit 1
+  }
+
+  if ($Label -notmatch '^[A-Za-z0-9-]{1,20}$') { [Console]::Out.WriteLine('Nothing to measure.'); exit 1 }
+  if ($Expect -ne 'same' -and $Expect -ne 'changed') { [Console]::Out.WriteLine('Nothing to measure.'); exit 1 }
+  if ($Seconds -notmatch '^\d+$' -or [int]$Seconds -lt 5 -or [int]$Seconds -gt 60) { [Console]::Out.WriteLine('Nothing to measure.'); exit 1 }
+
+  if ([Ai01Probe]::SetDpi() -eq [IntPtr]::Zero) { [Console]::Out.WriteLine('Nothing to measure.'); exit 1 }
+  $front = [Ai01Probe]::Foreground()
+
+  if ($Expect -eq 'changed') {
+    [Console]::Out.WriteLine("Point at $Label and hold it there. About halfway, switch the tab or page under that place, once, and leave the window where it is. I will sample it for $Seconds seconds (expect changed).")
+  } else {
+    [Console]::Out.WriteLine("Point at $Label and hold it there, and touch nothing. I will sample it for $Seconds seconds (expect same).")
+  }
+  for ($i = 5; $i -ge 1; $i--) { [Console]::Out.WriteLine($i); Start-Sleep -Seconds 1 }
+  $place = [Ai01Probe]::Place()
+  if ($place -eq $null) { [Console]::Out.WriteLine('Nothing to measure.'); exit 1 }
+  [Console]::Out.WriteLine('You may move the mouse away now.')
+
+  $status = [Ai01Probe]::Acquire($place[0], $place[1], $PID, $front)
+  if ($status -eq 1) { [Console]::Out.WriteLine('The spot is a password box.'); exit 1 }
+  if ($status -eq 2) { [Console]::Out.WriteLine('The spot is this helper itself.'); exit 1 }
+  if ($status -eq 3) { [Console]::Out.WriteLine('The spot is the window that was in front.'); exit 1 }
+  if ($status -ne 0) { [Console]::Out.WriteLine('Nothing to measure.'); exit 1 }
+
+  $status = [Ai01Probe]::Run([int]$Seconds)
+  if ($status -ne 0) { [Console]::Out.WriteLine('Nothing to measure.'); exit 1 }
+
+  [Console]::Out.WriteLine("C2A label=$Label expect=$Expect framework=$([Ai01Probe]::Framework) type=$([Ai01Probe]::TypeId) runtimeid=$([Ai01Probe]::IdWord) samples=$([Ai01Probe]::Same + [Ai01Probe]::Different + [Ai01Probe]::Unknown) same=$([Ai01Probe]::Same) different=$([Ai01Probe]::Different) unknown=$([Ai01Probe]::Unknown) idsame=$([Ai01Probe]::IdSame) typesame=$([Ai01Probe]::TypeSame) boundssame=$([Ai01Probe]::BoundsSame) windowsame=$([Ai01Probe]::WindowSame) replaced=$([Ai01Probe]::Replaced) last=$([Ai01Probe]::Last) firstms=$([Ai01Probe]::FirstMs) maxms=$([Ai01Probe]::MaxMs)")
+  exit 0
 }
-
-if ($Label -notmatch '^[A-Za-z0-9-]{1,20}$') { [Console]::Out.WriteLine('Nothing to measure.'); exit 1 }
-if ($Expect -ne 'same' -and $Expect -ne 'changed') { [Console]::Out.WriteLine('Nothing to measure.'); exit 1 }
-if ($Seconds -lt 5 -or $Seconds -gt 60) { [Console]::Out.WriteLine('Nothing to measure.'); exit 1 }
-
-if ([Ai01Probe]::SetDpi() -eq [IntPtr]::Zero) { [Console]::Out.WriteLine('Nothing to measure.'); exit 1 }
-$front = [Ai01Probe]::Foreground()
-
-[Console]::Out.WriteLine("Point at $Label and hold it there; I will sample it for $Seconds seconds (expect $Expect).")
-for ($i = 5; $i -ge 1; $i--) { [Console]::Out.WriteLine($i); Start-Sleep -Seconds 1 }
-$place = [Ai01Probe]::Place()
-if ($place -eq $null) { [Console]::Out.WriteLine('Nothing to measure.'); exit 1 }
-[Console]::Out.WriteLine('You may move the mouse away now.')
-
-$status = [Ai01Probe]::Acquire($place[0], $place[1], $PID, $front)
-if ($status -eq 1) { [Console]::Out.WriteLine('The spot is a password box.'); exit 1 }
-if ($status -eq 2) { [Console]::Out.WriteLine('The spot is this helper itself.'); exit 1 }
-if ($status -eq 3) { [Console]::Out.WriteLine('The spot is the window that was in front.'); exit 1 }
-if ($status -ne 0) { [Console]::Out.WriteLine('Nothing to measure.'); exit 1 }
-
-$status = [Ai01Probe]::Run($Seconds)
-if ($status -ne 0) { [Console]::Out.WriteLine('Nothing to measure.'); exit 1 }
-
-[Console]::Out.WriteLine("C2A label=$Label expect=$Expect framework=$([Ai01Probe]::Framework) type=$([Ai01Probe]::TypeId) runtimeid=$([Ai01Probe]::IdWord) samples=$([Ai01Probe]::Same + [Ai01Probe]::Different + [Ai01Probe]::Unknown) same=$([Ai01Probe]::Same) different=$([Ai01Probe]::Different) unknown=$([Ai01Probe]::Unknown) idsame=$([Ai01Probe]::IdSame) typesame=$([Ai01Probe]::TypeSame) boundssame=$([Ai01Probe]::BoundsSame) windowsame=$([Ai01Probe]::WindowSame) replaced=$([Ai01Probe]::Replaced) last=$([Ai01Probe]::Last) firstms=$([Ai01Probe]::FirstMs) maxms=$([Ai01Probe]::MaxMs)")
-exit 0
+catch {
+  [Console]::Out.WriteLine('Nothing to measure.')
+  exit 1
+}
