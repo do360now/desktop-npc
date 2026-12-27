@@ -16,5 +16,10 @@ T4 to T8 run the real functions out of `src/renderer/npc.js`, as `test/overlay.j
 | T9 | limits | `git diff --name-only 5f45476..<candidate>`; no new `console` line has a picture, box or place; `npm test` | Only the allowed files and `docs/roadmap/`; 0 failures, 2 skipped on Linux |
 | T10 | B1, B3, B5, B7 | `xvfb-run -a node scripts/smoke-box.cjs`: the real `index.html`, `npc.js` and style in an Electron window (sandbox and context isolation on, a new temporary profile, every web request refused), with a test preload in place of `src/preload.js`. The picture is 1280 x 720 in a few plain colours, one of them only outside the box. Real mouse input (`sendInputEvent`) drags a box, then Enter in the text box | One `chat` call. The picture sent equals the shown `img.src`, has the size B2 gives, its colours are the ones in the box, and the outside colour is nowhere in it (allowing for JPEG, away from colour edges). The text box still has the focus after the drag. Exit 0; on any failure exit 1. The profile is deleted |
 
-T10 runs neither `src/main.js` nor a brain. It must not run on cmc's desktop: the script refuses to start on Linux
-unless `xvfb-run` started it (check `XAUTHORITY` for `xvfb-run`), and on other systems.
+T10 runs neither `src/main.js` nor a brain. It must not run on cmc's desktop: the script refuses to start unless it is on
+Linux and `XAUTHORITY` shows that `xvfb-run` started it. It passes no `WAYLAND_DISPLAY` on and starts Electron with
+`--ozone-platform=x11`. It never turns the sandbox off, waits on conditions and not on fixed times, and gives up after 45 seconds.
+
+On this workstation the sandbox needs `CHROME_DEVEL_SANDBOX=/usr/share/code/chrome-sandbox` in the environment, which the
+script passes on. The lead checked on 2026-12-27 that Electron 45.7.0 from the clone's `node_modules` starts this way with the
+sandbox on. A fresh clone can use that copy through `ELECTRON_OVERRIDE_DIST_PATH`, as `scripts/smoke-email.cjs` does.
