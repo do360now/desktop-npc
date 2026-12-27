@@ -13,6 +13,8 @@ const NpcChips = require('../src/core/chips.js');
 const NpcCourier = require('../src/core/courier.js');
 const NpcDesk = require('../src/core/desk.js');
 const NpcClick = require('../src/core/click.js');
+const NpcScreen = require('../src/core/screen.js');
+const NpcPoint = require('../src/core/point.js');
 
 const source = fs.readFileSync(path.join(__dirname, '../src/renderer/npc.js'), 'utf8').replace(/\r\n/g, '\n');
 const real = (name) => {
@@ -21,13 +23,16 @@ const real = (name) => {
   return m[0];
 };
 const line = (start) => (source.match(new RegExp(`^${start}\\b.*$`, 'm')) || [''])[0];
-const state = ['let unsaid', 'let offer', 'let answering', 'const offerShowing', 'const offerOpen'].map(line).join('\n');
+const state = ['let unsaid', 'let offer', 'let answering', 'const offerShowing', 'const offerOpen', 'const screenShowing', 'const clickShowing',
+  'const PART_HINT', 'const PART_NOCLICK', 'const BOX_FAIL', 'const BOX_SMALL', 'const BOX_YES'].map(line).join('\n');
 const block = (start, end) => { // a const of more than one line
   const from = source.indexOf(`\n${start}`);
   assert.ok(from >= 0, `${start} is in npc.js`);
   return source.slice(from, source.indexOf(end, from) + end.length);
 };
 const OFFERS = ['dropOffer', 'cancelOffer', 'showOffer', 'showPostOffer', 'showPrivateOffer', 'showClickOffer', 'answerOffer', 'answersOffer', 'showChip'];
+// C3: the box the user drags on a screen offer's picture, run as the real functions.
+const BOX = ['showScreenOffer', 'putShot', 'boxText', 'boxFraction', 'boxStart', 'boxMove', 'boxEnd', 'drawBoxFrame', 'removeBoxFrame', 'dropBoxDrag', 'cutBox', 'boxMade', 'boxToWhole', 'dropShot', 'answerScreen'];
 const maybe = (name) => (source.includes(`function ${name}(`) ? real(name) : '');
 
 // voice: speaks for `talk` ms, its start `lag` ms after being asked. wake: ms to wake the device.
@@ -59,6 +64,7 @@ function app({ voice = true, lag = 20, talk = 1000, wake = 5, starts = 1, engine
     hidden: true, text: '', append() {},
     get textContent() { return this.text; },
     set textContent(t) { this.text = t; note('bubble', t); },
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 0, height: 0, right: 0, bottom: 0 }),
   };
   const speak = async (text, hooks) => {
     const me = talking = {};
@@ -71,9 +77,16 @@ function app({ voice = true, lag = 20, talk = 1000, wake = 5, starts = 1, engine
   };
   const answers = []; // resolvers of api.chat, in order
   const chats = []; // what went to api.chat
-  const element = () => ({ style: {}, append() {}, remove() {}, removeAttribute() {} });
+  const cutResult = { data: 'data:image/jpeg;base64,AAAA' }; // what the fake canvas toDataURL gives (the box test changes it)
+  const element = (tag = '') => (tag === 'canvas'
+    ? { width: 0, height: 0, getContext: () => ({ imageSmoothingEnabled: false, drawImage() {} }), toDataURL: () => cutResult.data }
+    : { style: {}, className: '', alt: '', src: '', hidden: false, tagName: String(tag).toUpperCase(), textContent: '', disabled: false,
+      naturalWidth: 0, naturalHeight: 0,
+      append() {}, remove() {}, removeAttribute() {}, addEventListener() {}, setAttribute() {}, click() {},
+      getBoundingClientRect: () => ({ left: 0, top: 0, width: 0, height: 0, right: 0, bottom: 0 }) });
   const env = {
-    sleep, setTimeout: later, bubbleEl, note, NpcChips, NpcCourier, NpcDesk, NpcClick, Date: { now: () => clock.now },
+    sleep, setTimeout: later, bubbleEl, note, NpcChips, NpcCourier, NpcDesk, NpcClick, NpcScreen, NpcPointCore: NpcPoint, Date: { now: () => clock.now },
+    screenSends: [], clickThrough: [], placeArgs: null,
     codeEl: {}, st: { voice, voiceCfg: { engine }, quiet: false, mode: 'active', x: 0, z: 0, plan: 0 },
     window: { innerWidth: 1000, speechSynthesis: { get speaking() { return Boolean(talking); }, pending: false, cancel() { talking = null; } } },
     document: { createElement: element }, markEl: element(),
@@ -88,7 +101,10 @@ function app({ voice = true, lag = 20, talk = 1000, wake = 5, starts = 1, engine
     }),
     api: {
       chat: (...args) => { chats.push(args); note('sent', args[0].text); return new Promise((done) => answers.push(done)); },
-      screenPlace: () => new Promise((done) => { env.placed = done; }),
+      screenPlace: (...args) => { env.placeArgs = args; return new Promise((done) => { env.placed = done; }); },
+      screenSend: (...args) => { env.screenSends.push(args); return Promise.resolve({ ok: true }); },
+      screenCancel: (id) => note('screen cancel', id),
+      setClickThrough: (on) => env.clickThrough.push(on),
       clickCancel() {},
       cancel: (id) => note('cancel', id),
       speech: (info) => note('speech', JSON.stringify(info)),
@@ -99,27 +115,33 @@ function app({ voice = true, lag = 20, talk = 1000, wake = 5, starts = 1, engine
     },
   };
   const body = `
-    let speech = 0, speechDone = Promise.resolve(), now = 0, overChips = false, generation = 0, codeSpeech = -1, hubEpoch = 0;
+    let speech = 0, speechDone = Promise.resolve(), now = 0, overChips = false, overOwn = false, generation = 0, codeSpeech = -1, hubEpoch = 0;
     ${state}
     const slog = () => {}, stopMoving = () => {}, cameraFor = () => ({}), clamp = (v) => v, showNote = (t) => note('note', t);
+    const dropClipOffer = () => {};
     const release = () => {}, stopCamera = () => {}, moveTo = async () => {}, hubQueue = [], FAR = 9, console = { log() {} };
     const syncBrainState = () => {}, setMood = () => {}, sfx = () => {}, setChips = () => {}, rand = (a) => a;
     const breaker = { report: () => ({ wait: null }) };
     let chips = [], shotImg = null, speakCtl = null, playing = null, spoken = 0, proposing = false, hubbing = false;
+    let boxDrag = null, boxFrameEl = null, drag = null;
+    const sentBoxes = {};
     ${line('const isSpeaking')}
     ${block('const speaker = NpcSpeech.create({', '\n});')}
     ${block('const hubFree', ';\n')}
-    const NpcPoint = { wantsClick: () => true }; // asked only for a turn with a picture and a spot
+    const NpcPoint = { wantsClick: () => true, fromBox: NpcPointCore.fromBox }; // asked only for a turn with a picture and a spot
     const MARK_SECONDS = 4;
     ${['say', 'hideBubble', 'showThinking', 'quiet', 'ask', 'present', 'pointAt', 'play', 'leave', 'clearTurns', 'thinking',
     'dropScreenOffer', 'setResting', 'quietLine', 'onPresence', 'onQuiet', 'stopVoice',
-    'userTurn', 'presentHub', 'endHub', 'deliverHub', 'dueLabel', ...OFFERS].map(real).join('\n')}
+    'userTurn', 'presentHub', 'endHub', 'deliverHub', 'dueLabel', ...OFFERS, ...BOX].map(real).join('\n')}
     ${['clearToSend', 'settleOffer', 'userTurnOpen', 'watchReply'].map(maybe).join('\n')}
     return { say, hideBubble, quiet, ask, answersOffer, showPostOffer, onPresence, onQuiet, userTurn, speaker, clear: clearTurns, leave,
+      showScreenOffer, boxText, boxFraction, boxStart, boxMove, boxEnd, boxMade, boxToWhole, dropShot, dropBoxDrag, answerOffer, showClickOffer,
+      getShot: () => shotImg, getOffer: () => offer, getBox: () => boxDrag, getFrame: () => boxFrameEl, getSentBoxes: () => sentBoxes,
+      setOverOwn: (v) => { overOwn = v; },
       hub: (n) => { hubQueue.push({ ...n, epoch: hubEpoch }); return deliverHub(); }, moveHub: () => { hubEpoch++; } };`;
   const fns = new Function(...Object.keys(env), body)(...Object.values(env));
   return Object.assign(env, fns, {
-    log, run, chats, answers,
+    log, run, chats, answers, cutResult,
     type: (text, more) => fns.userTurn({ kind: 'typed', text, ...more }),
     answer: (say, more) => answers.shift()({ ok: true, say, actions: [], ...more }),
     at: (what, text) => { const e = log.find((l) => l[1] === what && l[2] === text); return e ? e[0] : null; },

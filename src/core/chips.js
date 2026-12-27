@@ -49,6 +49,9 @@
   // rsi-ai01: the offer id; what is 'remember' or 'reminder'
   const forPrivate = (id, what) => row([[what === 'reminder' ? 'setit' : 'keep', id], ['cancel', id]]);
   const forScreen = (id) => row([['shot', id], ['cancel', id]]); // S30: the offer id
+  // C3: a box is on it: Send, Whole picture, Cancel. 'whole' is made only here, beside KINDS,
+  // so the fixed label list is unchanged; it never comes from a reply.
+  const forScreenBox = (id) => [make('shot', id), Object.freeze({ kind: 'whole', label: 'Whole picture', arg: String(id) }), make('cancel', id)];
   const forClick = (id) => row([['click', id], ['cancel', id]]); // S33: the offer id, never a place
   // Code shown under the speech (cmc, 2026-12-16): Copy puts the code alone on the clipboard.
   const forCode = (code) => (String(code || '').trim() ? row([['copy', code]]) : []);
@@ -57,5 +60,5 @@
   // A user's answer worth copying: longer than about COPY_WORDS words.
   const forReply = (say) => (words(say) > COPY_WORDS ? row([['copy', say]]) : []);
 
-  return { KINDS, MAX, COPY_WORDS, make, row, forReminder, forReply, forHub, forPost, forDesk, forFront, forContact, forPrivate, forScreen, forClick, forCode, words };
+  return { KINDS, MAX, COPY_WORDS, make, row, forReminder, forReply, forHub, forPost, forDesk, forFront, forContact, forPrivate, forScreen, forScreenBox, forClick, forCode, words };
 });

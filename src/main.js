@@ -1809,11 +1809,12 @@ ipc.handle('screen:preview', async (e, event) => {
     shooting = false;
   }
 });
-// The yes: an offer id only. { ok: true }: the overlay may send the picture it showed, once.
-ipc.handle('screen:send', (e, id) => {
+// The yes: an offer id only, and whether a box is on the picture (C3). { ok: true }: the
+// overlay may send the picture it showed, once.
+ipc.handle('screen:send', (e, id, boxed) => {
   const offer = fromOverlay(e) ? screenConfirm.take(String(id)) : null;
   const why = FrontShot.refuseSend(offer, frontWindow(), frontState());
-  sentShot = why ? null : { id: offer.id, seen: offer.seen };
+  sentShot = why ? null : { id: offer.id, seen: offer.seen, part: boxed !== false };
   lastClick = null; // S33: an earlier click says nothing about this picture
   console.log(`[screen] ${why ? 'not sent' : 'sent on the yes'}`);
   return why ? { ok: false, say: why } : { ok: true };
@@ -1825,7 +1826,7 @@ ipc.handle('screen:send', (e, id) => {
 // { ok: false, say }: no mark. Nothing here touches the pointer.
 ipc.handle('screen:place', async (e, id, x, y) => {
   if (!fromOverlay(e) || !sentShot || sentShot.id !== String(id)) return { ok: false, say: '' };
-  const { seen } = sentShot;
+  const { seen, part } = sentShot;
   sentShot = null;
   const spot = Point.fromReply({ point: { x, y } }, { screen: true });
   if (!spot || !seen) return { ok: false, say: '' };
@@ -1837,7 +1838,9 @@ ipc.handle('screen:place', async (e, id, x, y) => {
   const inside = Boolean(at) && at.x >= b.x && at.y >= b.y && at.x < b.x + b.width && at.y < b.y + b.height;
   bus.emit('screen', { pointed: inside });
   console.log(`[screen] ${at ? (inside ? 'pointed' : 'pointed off the overlay: no mark') : 'not pointed: the window changed'}`);
-  return at ? { ok: true, x: at.x - b.x, y: at.y - b.y, inside, ...(seen.click ? offerClick(seen, spot) : {}) } : { ok: false, say: Point.MOVED };
+  // C3: a boxed picture is never clicked: the mark is still drawn, the click is refused.
+  const click = seen.click ? (part ? { refused: Click.WHY.part } : offerClick(seen, spot)) : {};
+  return at ? { ok: true, x: at.x - b.x, y: at.y - b.y, inside, ...click } : { ok: false, say: Point.MOVED };
 });
 
 // ---- one click in that window (S33) ----

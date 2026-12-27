@@ -97,6 +97,26 @@
     return { x, y, width, height, out: { width: Math.max(1, Math.round(width * k)), height: Math.max(1, Math.round(height * k)) } };
   }
 
+  // ---- which part of the picture the user boxed (C3) ----
+  // from, to: { x, y } fractions of the picture's own area; size: its natural { width, height }.
+  // Fractions are first limited to 0..1. Gives whole pixels { x, y, width, height } inside the
+  // picture and inside the drawn box: the smaller fraction's edge rounds up, the larger's rounds
+  // down, so nothing outside the box is included. null when any number isn't finite, size isn't
+  // positive whole numbers, or a side is under 32 pixels.
+  function box(from, to, size) {
+    const num = (n) => typeof n === 'number' && Number.isFinite(n);
+    if (!from || !to || !size || !num(from.x) || !num(from.y) || !num(to.x) || !num(to.y)) return null;
+    if (!Number.isInteger(size.width) || !Number.isInteger(size.height) || size.width <= 0 || size.height <= 0) return null;
+    const x0 = Math.min(Math.max(from.x, 0), 1), x1 = Math.min(Math.max(to.x, 0), 1);
+    const y0 = Math.min(Math.max(from.y, 0), 1), y1 = Math.min(Math.max(to.y, 0), 1);
+    const x = Math.ceil(Math.min(x0, x1) * size.width);
+    const right = Math.floor(Math.max(x0, x1) * size.width);
+    const y = Math.ceil(Math.min(y0, y1) * size.height);
+    const bottom = Math.floor(Math.max(y0, y1) * size.height);
+    const width = right - x, height = bottom - y;
+    return width >= 32 && height >= 32 ? { x, y, width, height } : null;
+  }
+
   // ---- the one shot ----
   // front() -> the window now; state() -> allow's options now; canSee() and permitted()
   // may be async; capture(info) -> an image, or null; settle() waits until the helper has
@@ -141,6 +161,6 @@
 
   return {
     MAX_EDGE, DEFAULT_QUESTION, WHY, OFFER_SPOKEN,
-    asks, allow, sameWindow, crop, preview, createConfirm, refuseSend, offerText,
+    asks, allow, sameWindow, crop, box, preview, createConfirm, refuseSend, offerText,
   };
 });

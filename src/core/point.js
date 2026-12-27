@@ -42,6 +42,19 @@
     return { x: at(crop.x, crop.width, point.x), y: at(crop.y, crop.height, point.y) };
   }
 
+  // C3: the brain answered in fractions of the part it saw (the box). Turn those back into
+  // fractions of the whole picture: box.x + point.x * (box.width - 1), over size.width - 1;
+  // the same for y. null for anything invalid, also a size side of 1 or less.
+  function fromBox(point, box, size) {
+    if (!point || !box || !size) return null;
+    if (!fraction(point.x) || !fraction(point.y)) return null;
+    const fin = (n) => typeof n === 'number' && Number.isFinite(n);
+    if (!fin(box.x) || !fin(box.y) || !fin(box.width) || !fin(box.height)) return null;
+    if (box.x < 0 || box.y < 0 || box.width < 1 || box.height < 1) return null;
+    if (!fin(size.width) || !fin(size.height) || size.width <= 1 || size.height <= 1) return null;
+    return { x: (box.x + point.x * (box.width - 1)) / (size.width - 1), y: (box.y + point.y * (box.height - 1)) / (size.height - 1) };
+  }
+
   const edges = (w) => {
     const r = w?.frame || w?.bounds;
     return r ? [r.x, r.y, r.x + r.width, r.y + r.height] : null;
@@ -55,5 +68,5 @@
     return a.every((edge, i) => Math.abs(edge - b[i]) <= SLACK);
   }
 
-  return { SLACK, MOVED, wantsClick, fromReply, area, toScreen, stillThere };
+  return { SLACK, MOVED, wantsClick, fromReply, fromBox, area, toScreen, stillThere };
 });

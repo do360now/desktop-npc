@@ -43,6 +43,7 @@ html, body {
 }
 
 #bubble {
+  position: relative;
   max-width: 340px;
   padding: 8px 12px;
   background: #fdf6e3;
@@ -63,6 +64,12 @@ html, body {
   max-height: 300px;
   margin-top: 6px;
   border: 2px solid #1b1326;
+}
+
+/* C3: only an unboxed screen offer's picture takes the mouse; a boxed one, and a click
+   card's, let clicks through to the window behind */
+#bubble img.screen-shot {
+  pointer-events: auto;
 }
 
 /* S33: the picture on a click offer, with the spot marked on it */
@@ -87,6 +94,14 @@ html, body {
   box-sizing: border-box;
   border: 3px solid #e0245e;
   box-shadow: 0 0 0 1px #fdf6e3;
+}
+
+/* C3: the frame drawn while a box is dragged on the picture; it goes with the box */
+#bubble .box-frame {
+  position: absolute;
+  border: 2px solid #e0245e;
+  box-shadow: 0 0 0 1px #fdf6e3;
+  pointer-events: none;
 }
 
 /* S31: the spot Ai-01 points at in the window the user showed it; a mark, never a click */

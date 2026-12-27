@@ -30,6 +30,7 @@
     unsure: "I couldn't tell whether that's a password box, so I didn't click.",
     failed: "I couldn't click there.",
     unknown: "I couldn't confirm the click. Check the app before trying again.",
+    part: "I don't click from a part of the picture. Ask again and send the whole one.", // C3: the picture was boxed
   });
 
   // ---- which ticked app is it? ----

@@ -765,6 +765,7 @@ function resetBreaker(now) {
 
 function present(tick, result, event, turn) {
   st.retryUntil = 0;
+  if (event?.shot && !result?.point) delete sentBoxes[event.shot]; // C3: the box's numbers go once the reply is handled
   const health = breaker.report(result);
   syncBrainState();
   st.lastThought = now;
@@ -772,7 +773,7 @@ function present(tick, result, event, turn) {
   const skip = st.mode !== 'active'
     || (tick && (!result.ok || st.controlled)) // stay quiet about failed ticks; never fight the user for the controls
     || (tick && (st.reminder || offer)); // a reminder or an offer is on show: don't talk or wander over it
-  if (skip) { timing.done(turn, 'suppressed'); return; }
+  if (skip) { if (event?.shot) delete sentBoxes[event.shot]; timing.done(turn, 'suppressed'); return; }
   if (result.ok) setMood(result.mood);
   if (!tick && result.ok) sfx('blip');
   // S33: asked for a click and given a spot: the words wait a moment for main's card or its no
@@ -792,7 +793,7 @@ function present(tick, result, event, turn) {
   if (result.reminderAt) showNote(`Reminder set for ${dueLabel(result.reminderAt)}`);
   else if (result.reminderAt === 0) showNote("I couldn't set that reminder (too many waiting)");
   if (result.point && event.shot) pointAt(event.shot, result.point, result.actions || [], clickAsk ? { say: result.say, image: event.image } : null, turn);
-  else play(result.actions || []);
+  else { if (event?.shot) delete sentBoxes[event.shot]; play(result.actions || []); }
   // wake mode listens without the wake word a while (S15); after pointAt, whose words are still to come (S47)
   if (!tick) quiet().then(() => api.replied());
 }
@@ -806,8 +807,11 @@ async function pointAt(id, spot, actions, ask = null, turn = null) {
   const plan = ++st.plan;
   const bubble = speech;
   if (ask) unsaid = bubble; // S47: the words come once main has answered
+  const box = sentBoxes[id]; // B9: a spot on a boxed picture maps back to the whole picture, once
+  delete sentBoxes[id];
+  const point = box ? NpcPoint.fromBox(spot, box.box, box.size) : spot; // an unboxed reply goes untouched
   let r;
-  try { r = await api.screenPlace(id, spot.x, spot.y); } catch { r = null; }
+  try { r = point ? await api.screenPlace(id, point.x, point.y) : null; } catch { r = null; }
   if (ask && bubble === speech && st.mode === 'active' && !(r?.click && st.quiet)) { // S33: the card, or the words and why there is none
     if (r?.click) showClickOffer(r.click, ask, spot, turn);
     else if (r?.refused) say(`${ask.say} ${r.refused}`.trim(), {}, turn);
@@ -990,13 +994,37 @@ function showContactOffer(o) {
 // S30: the picture as it would be sent, under the app's name. The yes starts one user turn
 // with it; until then no brain is asked. It lives in the offer and the bubble, nowhere else.
 let shotImg = null;
+// C3: the box the user may drag on the picture. boxDrag is the drag in progress; boxFrameEl
+// the frame it draws; sentBoxes keeps a sent box's numbers (box and size, no pixels) by shot
+// id until its reply is handled. The whole picture stays only on the offer, as now.
+let boxDrag = null;
+let boxFrameEl = null;
+const sentBoxes = {};
+const PART_HINT = 'Drag a box on it to send only that part.';
+const PART_NOCLICK = "I can't click from a part.";
+const BOX_FAIL = "That box didn't work. The whole picture is still selected.";
+const BOX_SMALL = 'That box is too small. The whole picture is still selected.';
+const BOX_YES = 'Let go of the mouse first.';
+// The boxed offer's words: send only the part, and no click from one.
+function boxText(o) {
+  return `${o.app}. Send only this part? Enter sends, Esc cancels.${NpcPoint.wantsClick(o.question) ? ` ${PART_NOCLICK}` : ''}`;
+}
 function showScreenOffer(o, event) {
   dropClipOffer(); // an unanswered /clip must not take the Enter
-  showOffer({ kind: 'screen', id: o.id, until: o.until, app: o.app, image: o.image, asked: event.kind, question: o.question },
-    NpcScreen.offerText(o.app), NpcScreen.OFFER_SPOKEN, NpcChips.forScreen(o.id), 'Not sent (no answer in 30 seconds)');
+  showOffer({ kind: 'screen', id: o.id, until: o.until, app: o.app, image: o.image, whole: o.image, box: null, size: null, asked: event.kind, question: o.question },
+    `${NpcScreen.offerText(o.app)}\n\n${PART_HINT}`, NpcScreen.OFFER_SPOKEN, NpcChips.forScreen(o.id), 'Not sent (no answer in 30 seconds)');
+  putShot(o.image);
+}
+// The picture in the bubble. An unboxed one takes the mouse (B11): the overlay keeps it while
+// a box drag leaves the picture, and gives it back when the drag ends or the picture goes.
+function putShot(src) {
   shotImg = document.createElement('img');
   shotImg.alt = '';
-  shotImg.src = o.image;
+  shotImg.src = src;
+  shotImg.className = 'screen-shot'; // C3: only an unboxed picture takes the mouse
+  shotImg.addEventListener('mousedown', (e) => boxStart(e)); // a box starts on a left press
+  shotImg.addEventListener('mouseenter', () => { if (offer?.kind === 'screen' && !offer.box) api.setClickThrough(false); });
+  shotImg.addEventListener('mouseleave', () => { if (!drag && !boxDrag) api.setClickThrough(true); });
   bubbleEl.append(shotImg);
 }
 // S33: the same picture with the spot marked, and the question. Only the Click button or
@@ -1017,10 +1045,124 @@ function showClickOffer(o, ask, spot, turn = null) {
 }
 // Every frame (syncChips): the picture goes when its offer does.
 function dropShot() {
-  if (!shotImg || offer?.kind === 'screen' || offer?.kind === 'click') return;
+  if (!shotImg) return;
+  if (boxDrag && boxDrag.img !== shotImg) { // C3: a new offer replaced the picture under the drag
+    dropBoxDrag();
+    if (!overOwn) api.setClickThrough(true);
+  }
+  if (offer?.kind === 'screen' || offer?.kind === 'click') return;
+  dropBoxDrag();
   shotImg.remove();
   shotImg.removeAttribute('src');
   shotImg = null;
+  if (!drag && !overOwn) api.setClickThrough(true); // it went away under the pointer: no mouseleave comes
+}
+
+// ---- C3: the box the user drags on the picture ----
+// Fractions are of the picture's own area, inside its 2 px border, read again at each mouse
+// event because the bubble can move.
+function boxFraction(e) {
+  const r = shotImg.getBoundingClientRect();
+  const w = r.width - 4, h = r.height - 4;
+  if (w <= 0 || h <= 0) return { x: 0, y: 0 };
+  const x = (e.clientX - r.left - 2) / w, y = (e.clientY - r.top - 2) / h;
+  return { x: Math.min(1, Math.max(0, x)), y: Math.min(1, Math.max(0, y)) };
+}
+// Left press on a whole picture (no box yet) starts a box drag. Nothing on a boxed or a click
+// picture. preventDefault keeps the focus and stops a native image drag.
+function boxStart(e) {
+  if (e.button !== 0 || !offer || offer.kind !== 'screen' || offer.box) return;
+  if (!shotImg || shotImg.tagName !== 'IMG' || !offerOpen()) return;
+  e.preventDefault();
+  boxDrag = { sx: e.clientX, sy: e.clientY, moved: false, from: boxFraction(e), to: boxFraction(e), img: shotImg };
+  api.setClickThrough(false);
+  boxFrameEl = document.createElement('div');
+  boxFrameEl.className = 'box-frame';
+  bubbleEl.append(boxFrameEl);
+}
+// The far corner follows the pointer; the frame is redrawn each move.
+function boxMove(e) {
+  if (!boxDrag) return;
+  if (!boxDrag.moved && Math.hypot(e.clientX - boxDrag.sx, e.clientY - boxDrag.sy) > 5) boxDrag.moved = true;
+  boxDrag.to = boxFraction(e);
+  drawBoxFrame();
+}
+// Let go: make the box, or note it is too small after a real drag. A plain press does nothing.
+// The mouse is given back unless the pointer is still on the (whole) picture.
+function boxEnd(e) {
+  if (!boxDrag) return;
+  const d = boxDrag;
+  boxDrag = null;
+  removeBoxFrame();
+  if (!screenShowing() || d.img !== shotImg) { if (!overOwn) api.setClickThrough(true); return; } // the offer or picture went meanwhile
+  const size = shotImg?.naturalWidth ? { width: shotImg.naturalWidth, height: shotImg.naturalHeight } : null;
+  const made = size && d ? NpcScreen.box(d.from, d.to, size) : null;
+  if (made) { boxMade(made, size, e); return; } // boxMade gives the mouse back
+  if (d.moved) showNote(BOX_SMALL);
+  if (!(e?.target === shotImg) && !overOwn) api.setClickThrough(true);
+}
+function drawBoxFrame() {
+  if (!boxDrag || !boxFrameEl) return;
+  const r = shotImg.getBoundingClientRect();
+  const p = bubbleEl.getBoundingClientRect();
+  const x0 = Math.min(boxDrag.from.x, boxDrag.to.x), x1 = Math.max(boxDrag.from.x, boxDrag.to.x);
+  const y0 = Math.min(boxDrag.from.y, boxDrag.to.y), y1 = Math.max(boxDrag.from.y, boxDrag.to.y);
+  const left = r.left - p.left + 2, top = r.top - p.top + 2, w = r.width - 4, h = r.height - 4;
+  boxFrameEl.style.left = `${left + x0 * w}px`;
+  boxFrameEl.style.top = `${top + y0 * h}px`;
+  boxFrameEl.style.width = `${(x1 - x0) * w}px`;
+  boxFrameEl.style.height = `${(y1 - y0) * h}px`;
+  boxFrameEl.hidden = false;
+}
+function removeBoxFrame() {
+  if (boxFrameEl) { boxFrameEl.remove(); boxFrameEl = null; }
+}
+function dropBoxDrag() {
+  if (!boxDrag) return;
+  boxDrag = null;
+  removeBoxFrame();
+}
+// B3: a canvas of exactly the box's size takes those pixels 1:1 and gives a jpeg. null on any
+// failure, or anything but a data:image/jpeg;base64, string with content.
+function cutBox(box) {
+  let cut;
+  try {
+    const canvas = document.createElement('canvas');
+    canvas.width = box.width;
+    canvas.height = box.height;
+    const ctx = canvas.getContext('2d');
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(shotImg, box.x, box.y, box.width, box.height, 0, 0, box.width, box.height);
+    cut = canvas.toDataURL('image/jpeg', 0.92);
+  } catch { cut = null; }
+  return /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(cut) ? cut : null;
+}
+// The box is made: the bubble shows the cut, and the offer's picture is the same string, so
+// what is shown is what is sent. On a failed cut the whole picture stays, with a note.
+function boxMade(box, size, e) {
+  const cut = cutBox(box);
+  if (!cut) { showNote(BOX_FAIL); if (!(e?.target === shotImg) && !overOwn) api.setClickThrough(true); return; }
+  offer.box = box;
+  offer.size = size;
+  offer.image = cut;
+  shotImg.src = cut;
+  shotImg.className = ''; // a boxed picture does not take the mouse
+  bubbleEl.textContent = boxText(offer);
+  bubbleEl.append(shotImg); // setting the text removed the picture: put it back
+  setChips(NpcChips.forScreenBox(offer.id));
+  if (!overOwn) api.setClickThrough(true); // a boxed picture does not take the mouse
+}
+// B6: Whole picture brings back the first picture, text and buttons; a new box can be drawn.
+function boxToWhole() {
+  if (!offer || offer.kind !== 'screen' || !offer.box) return;
+  offer.box = null;
+  offer.size = null;
+  offer.image = offer.whole;
+  shotImg.src = offer.whole;
+  shotImg.className = 'screen-shot'; // a whole picture takes the mouse again
+  bubbleEl.textContent = `${NpcScreen.offerText(offer.app)}\n\n${PART_HINT}`;
+  bubbleEl.append(shotImg);
+  setChips(NpcChips.forScreen(offer.id));
 }
 // Quiet, a lock or leaving during the preview: not sent, and not clicked.
 function dropScreenOffer(why) {
@@ -1036,8 +1178,9 @@ const clickShowing = () => offer?.kind === 'click' && offerShowing();
 async function answerScreen(o, yes) {
   if (yes && st.quiet) { api.screenCancel(o.id); hideBubble(); showNote("Not sent: I'm being quiet"); return; }
   if (!yes) { api.screenCancel(o.id); hideBubble(); showNote('Not sent'); return; }
+  const boxed = Boolean(o.box); // C3: a box was on the picture
   let r;
-  try { r = await api.screenSend(o.id); } catch { r = null; }
+  try { r = await api.screenSend(o.id, boxed); } catch { r = null; }
   if (st.mode !== 'active') return;
   if (!r?.ok) { say(r?.say || 'Something went wrong, so nothing was sent.'); return; }
   hideBubble();
@@ -1045,10 +1188,12 @@ async function answerScreen(o, yes) {
     kind: o.asked, text: o.question || NpcScreen.DEFAULT_QUESTION, shared: 'screen', app: o.app, shot: o.id,
     image: o.image.slice(o.image.indexOf(',') + 1), // base64, as a /look picture
   });
-  if (!decision.accepted) showNote(`Not sent. ${decision.note || ''}`.trim());
+  if (!decision.accepted) { showNote(`Not sent. ${decision.note || ''}`.trim()); return; }
+  if (boxed) sentBoxes[o.id] = { box: o.box, size: o.size }; // B9: the box's numbers, until its reply
 }
 
 async function answerOffer(yes) {
+  if (yes && boxDrag) { showNote(BOX_YES); return false; } // C3: a yes mid-drag sends nothing
   answering++;
   try { return await settleOffer(yes); } finally { answering--; }
 }
@@ -1328,8 +1473,8 @@ cardInputEl.addEventListener('keydown', (e) => {
   }
 });
 cardInputEl.addEventListener('blur', () => { if (!st.controlled) api.setKeyboard(false); });
-cardEl.addEventListener('mouseenter', () => api.setClickThrough(false));
-cardEl.addEventListener('mouseleave', () => { if (!drag) api.setClickThrough(true); });
+cardEl.addEventListener('mouseenter', () => { overOwn = true; api.setClickThrough(false); });
+cardEl.addEventListener('mouseleave', () => { overOwn = false; if (!drag && !boxDrag) api.setClickThrough(true); });
 
 api.on('email-card', (r) => {
   if (r?.card) {
@@ -1374,7 +1519,7 @@ function clearTurns() {
 // ---------- chips (S18) ----------
 // The row under the bubble belongs to one speech: it shows while that bubble does and
 // goes with it. Chips come only from NpcChips (fixed kinds), never from a reply.
-let chips = [], chipSpeech = -1, overChips = false;
+let chips = [], chipSpeech = -1, overChips = false, overOwn = false; // overOwn: the pointer on Ai-01, the text box, the chips, the code or the card
 
 function setChips(list) {
   chips = list || [];
@@ -1414,7 +1559,7 @@ function syncChips() {
   chipsEl.replaceChildren();
   if (overChips) { // it vanished under the pointer: mouseleave won't come
     overChips = false;
-    if (!drag) api.setClickThrough(true);
+    if (!drag && !boxDrag) api.setClickThrough(true);
   }
 }
 
@@ -1423,6 +1568,10 @@ async function useChip(chip, button) {
     api.copy(chip.arg);
     button.textContent = 'Copied';
     button.disabled = true;
+    return;
+  }
+  if (chip.kind === 'whole') { // C3: send the whole picture after all, and a new box can be drawn
+    if (offer?.id === chip.arg && offer.kind === 'screen') boxToWhole();
     return;
   }
   if (['post', 'launch', 'bring', 'confirm', 'keep', 'setit', 'shot', 'click', 'cancel'].includes(chip.kind)) {
@@ -1938,8 +2087,8 @@ window.addEventListener('keyup', (e) => { if (KEYMAP[e.code]) keys.delete(KEYMAP
 let drag = null;
 for (const el of [canvas, askEl, chipsEl, codeEl]) {
   const row = el === chipsEl || el === codeEl; // the bubble's own parts: it waits while the pointer is on them
-  el.addEventListener('mouseenter', () => { if (row) overChips = true; api.setClickThrough(false); });
-  el.addEventListener('mouseleave', () => { if (row) overChips = false; if (!drag) api.setClickThrough(true); });
+  el.addEventListener('mouseenter', () => { overOwn = true; if (row) overChips = true; api.setClickThrough(false); });
+  el.addEventListener('mouseleave', () => { overOwn = false; if (row) overChips = false; if (!drag && !boxDrag) api.setClickThrough(true); });
 }
 canvas.addEventListener('mouseenter', () => { if (st.mode === 'active') st.statusUntil = now + 4; });
 
@@ -1957,6 +2106,7 @@ canvas.addEventListener('mousedown', (e) => {
 
 window.addEventListener('mousemove', (e) => {
   st.pointer = { x: e.clientX, y: e.clientY, at: now };
+  if (boxDrag) boxMove(e); // C3: the box's far corner follows the pointer, without `drag`
   if (!drag) return;
   if (!drag.moved && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 5) {
     drag.moved = true;
@@ -1979,6 +2129,7 @@ window.addEventListener('mousemove', (e) => {
 });
 
 window.addEventListener('mouseup', (e) => {
+  if (boxDrag) boxEnd(e); // C3: letting go makes the box, also when it left the picture
   if (!drag) return;
   const { moved } = drag;
   drag = null;
