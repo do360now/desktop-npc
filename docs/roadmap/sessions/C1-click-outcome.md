@@ -22,7 +22,8 @@ and Ai-01 says "I couldn't click there." The click may have happened, so the use
   `#clicked away`, or `#` and one other word of `WORDS` with nothing after it. Settle at once; nothing later
   changes it. Ignore blank lines and a repeated `#ready`. Any other complete line settles `unknown` at once. An
   unfinished last line counts for nothing. Hold at most 4096 characters of unread output: more settles at once,
-  as `failed` with no order before the order, as `unknown` after it.
+  as `failed` with no order before the order, as `unknown` after it. (v2: before the order this counts everything
+  received so far, `#ready` included. If the result is already fixed when `last()` returns, no order is written.)
 - **R3 One order at most.** Never a second write, helper or retry.
 - **R4 Stopped before the result.** On every path after the helper has started, `child.kill()` is called before
   the promise resolves, unless the helper has already closed. No timer is left behind. A late event, or a kill

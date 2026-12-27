@@ -20,6 +20,14 @@ Use the fake child in `test/click.test.js`; short injected timeouts are fine.
 | T10 | all | `npm test` | Exit 0; 0 failed, 0 cancelled; only the 2 known Windows skips |
 | T11 | R8, scope | `git diff --name-only cc9407e..CANDIDATE`, `git diff --check`, read the docs | Allowed files plus the charter, plan, test plan and handoffs; docs match the behaviour |
 | T12 | the tests | In a scratch copy, put back each of: waiting for close, `failed` after the order, `failed` on a lost IPC answer, resolving before the kill, accepting an answer from before the order | The matching test fails each time |
+| T13 | R1, R4 | v2. `close`, and separately `error`, emitted inside `last()`, which then returns a good spot; `#clicked back` afterwards | `failed`; `stdin.end` never got order numbers |
+| T14 | R2 | v2. More than 4096 characters before the order: emitted inside `last()`; in one chunk before `#ready`; in one chunk after `#ready`; built up over several chunks. Each with `#clicked back` afterwards. Also exactly 4096 characters in all, then a normal order and answer | Over the limit: `failed`, no order numbers written. At the limit: `clicked` |
+| T15 | R2 | v2. `#ready` and `#clicked back` in one chunk, and `stdin.end` itself emits one more line end on stdout | Not `clicked` |
+| T16 | R1, R4 | v2. `last()` throws; timeout before ready with a `kill` that throws | `failed`, no order numbers; the promise resolves |
+| T17 | R8 | v2. Read README's Clicks row and `docs/architecture.md` | They say: any outcome after the order without a valid answer is unconfirmed, whether or not the helper has ended |
+
+**Version 2, 2026-12-27:** T13 to T17 added after the review of `e2d8064`, on cmc's yes in the lead's session. T1 to
+T12 are unchanged. T13 to T15 must fail on `e2d8064` first.
 
 **Red first:** the writer shows T1 and T2 failing on the base code before the fix.
 
