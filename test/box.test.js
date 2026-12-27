@@ -322,6 +322,7 @@ test('T6: a plain press, too small, a failed cut, Whole picture, and every endin
     a.dropScreenOffer(why);
     a.boxEnd({ clientX: fx(0.5), clientY: fy(0.5), target: null });
     assert.equal(a.screenSends.length, 0, why);
+    assert.equal(a.getOffer(), null, why);
     assert.equal(a.getBox(), null, why);
     assert.equal(a.getFrame(), null, why);
     a.dropShot(); // what syncChips does on the next frame
@@ -334,10 +335,12 @@ test('T6: a plain press, too small, a failed cut, Whole picture, and every endin
     shown(a);
     a.boxStart({ button: 0, clientX: fx(0.25), clientY: fy(0.25), preventDefault() {} });
     a.boxMove({ clientX: fx(0.5), clientY: fy(0.5) });
+    const old = a.getShot(); // the picture the drag is on
     a.showScreenOffer({ id: 's2', app: 'Notes', image: WHOLE, question: 'what', until: 31000 }, { kind: 'typed', text: '/screen' });
     a.dropShot(); // what syncChips does on the next frame
     assert.equal(a.getBox(), null, 'the old drag is dropped');
     assert.equal(a.getFrame(), null, 'the frame is gone');
+    assert.notEqual(a.getShot(), old, 'the old picture is gone');
     assert.deepEqual(a.clickThrough, [false, true], 'the mouse is given back');
   }
   // a note from main and a reply during a box drag end it; letting go then does nothing
@@ -414,6 +417,29 @@ test('T7: a reply with a spot maps a boxed picture back, once; main refuses a cl
   await c.run(100);
   assert.equal(c.placeCalls, 1, 'placed once without a click question');
   assert.equal(c.getSentBoxes()['s1'], undefined, 'the box numbers are gone');
+
+  // a failed reply, a stale or aborted one, and a cleared turn each drop the numbers too
+  for (const more of [{ ok: false }, { stale: true }, { aborted: true }]) {
+    const d = app({ voice: false });
+    shown(d);
+    drag(d, 0.25, 0.25, 0.5, 0.5);
+    d.answersOffer('yes');
+    await d.run(100);
+    assert.ok(d.getSentBoxes()['s1'], 'the numbers are there before the reply');
+    d.answer('Fine.', more);
+    await d.run(100);
+    assert.equal(d.getSentBoxes()['s1'], undefined, JSON.stringify(more));
+  }
+  {
+    const e = app({ voice: false });
+    shown(e);
+    drag(e, 0.25, 0.25, 0.5, 0.5);
+    e.answersOffer('yes');
+    await e.run(100);
+    assert.ok(e.getSentBoxes()['s1'], 'the numbers are there before clearTurns');
+    e.clear();
+    assert.equal(e.getSentBoxes()['s1'], undefined);
+  }
 
   // main keeps the boxed flag, and offers a click only for exactly false (true, false,
   // missing and 'false'), run out of the real handlers

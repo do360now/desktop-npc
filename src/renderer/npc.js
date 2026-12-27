@@ -737,6 +737,7 @@ async function ask({ id, event, after }) {
     if (!st.hub?.shown) endHub(); // nothing on show: put the envelope away
     api.hubDone();
   } else if (play) present(tick, result, event, turn);
+  if (event.shot) delete sentBoxes[event.shot]; // C3: the box's numbers go once the reply is handled
   if (start) ask(start);
 }
 
@@ -765,7 +766,6 @@ function resetBreaker(now) {
 
 function present(tick, result, event, turn) {
   st.retryUntil = 0;
-  if (event?.shot && !result?.point) delete sentBoxes[event.shot]; // C3: the box's numbers go once the reply is handled
   const health = breaker.report(result);
   syncBrainState();
   st.lastThought = now;
@@ -773,7 +773,7 @@ function present(tick, result, event, turn) {
   const skip = st.mode !== 'active'
     || (tick && (!result.ok || st.controlled)) // stay quiet about failed ticks; never fight the user for the controls
     || (tick && (st.reminder || offer)); // a reminder or an offer is on show: don't talk or wander over it
-  if (skip) { if (event?.shot) delete sentBoxes[event.shot]; timing.done(turn, 'suppressed'); return; }
+  if (skip) { timing.done(turn, 'suppressed'); return; }
   if (result.ok) setMood(result.mood);
   if (!tick && result.ok) sfx('blip');
   // S33: asked for a click and given a spot: the words wait a moment for main's card or its no
@@ -793,7 +793,7 @@ function present(tick, result, event, turn) {
   if (result.reminderAt) showNote(`Reminder set for ${dueLabel(result.reminderAt)}`);
   else if (result.reminderAt === 0) showNote("I couldn't set that reminder (too many waiting)");
   if (result.point && event.shot) pointAt(event.shot, result.point, result.actions || [], clickAsk ? { say: result.say, image: event.image } : null, turn);
-  else { if (event?.shot) delete sentBoxes[event.shot]; play(result.actions || []); }
+  else play(result.actions || []);
   // wake mode listens without the wake word a while (S15); after pointAt, whose words are still to come (S47)
   if (!tick) quiet().then(() => api.replied());
 }
